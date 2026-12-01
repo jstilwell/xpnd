@@ -195,6 +195,18 @@ import Testing
         #expect(!first.isEmpty)
     }
 
+    /// A reader parked at the buffer limit is let go by `close()`, and nothing buffered is handed out after it.
+    @Test func closeReleasesAParkedReader() async throws {
+        let process = try SFTPProcess(executable: URL(filePath: "/usr/bin/yes"), arguments: [])
+        for _ in 0 ..< 3000 where process.bufferedStdoutBytes <= SFTPProcess.stdoutLimit {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(process.bufferedStdoutBytes > SFTPProcess.stdoutLimit)
+        process.close()
+        #expect(process.bufferedStdoutBytes == 0)
+        #expect(try await process.read().isEmpty)
+    }
+
     @Test func serverExitBecomesClosed() async throws {
         let tmp = try makeFolder()
         defer { try? FileManager.default.removeItem(at: tmp) }

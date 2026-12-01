@@ -128,6 +128,9 @@ private final class TailBox: @unchecked Sendable {
 final class SFTPProcess: SFTPTransport, @unchecked Sendable {
     private let process = Process()
     private let stdin = Pipe()
+    /// Read once: `fileDescriptor` raises on a closed handle. The handle closes only in deinit, once no `write` can be
+    /// running, so this number is never reused under one.
+    private let stdinFD: Int32
     private let stdout: ChunkReader
     private let stderr: ChunkReader
     private let tailBox = TailBox()
@@ -153,22 +156,25 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
         try? out.fileHandleForWriting.close() // parent's copies, so readers see EOF when the child exits
         try? err.fileHandleForWriting.close()
         // A write to a dead child must fail with EPIPE, not kill the app with SIGPIPE.
-        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        stdinFD = stdin.fileHandleForWriting.fileDescriptor
+        _ = fcntl(stdinFD, F_SETNOSIGPIPE, 1)
 
         stdout = ChunkReader(out.fileHandleForReading, limit: Self.stdoutLimit, backpressure: true)
         stderr = ChunkReader(err.fileHandleForReading, limit: 65536, backpressure: false) { [tailBox] chunk in tailBox.keep(chunk) }
     }
 
-    deinit { close() }
+    deinit {
+        close()
+        try? stdin.fileHandleForWriting.close()
+    }
 
     private var isClosed: Bool { lock.lock(); defer { lock.unlock() }; return closed }
 
     func write(_ data: Data) async throws(SFTPError) {
         guard !isClosed else { throw .closed(stderrLastLine) }
-        let fd = stdin.fileHandleForWriting.fileDescriptor
         var sent = 0
         while sent < data.count {
-            let n = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress! + sent, data.count - sent) }
+            let n = data.withUnsafeBytes { Darwin.write(stdinFD, $0.baseAddress! + sent, data.count - sent) }
             if n < 0, errno == EINTR { continue }
             guard n > 0 else { throw .closed(stderrLastLine) }
             sent += n
@@ -194,8 +200,8 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
         closed = true
         lock.unlock()
         guard !already else { return }
-        try? stdin.fileHandleForWriting.close()
-        if process.isRunning { process.terminate() }
+        if process.isRunning { process.terminate() } // its exit fails any write still running with EPIPE
+        stdout.stop() // a reader parked at the buffer limit would otherwise wait for room forever
     }
 }
 
