@@ -1,0 +1,282 @@
+import Foundation
+import Testing
+@testable import xpnd
+
+private let path = "/etc/nginx/nginx.conf"
+
+/// Polls `condition` for up to ten seconds.
+@MainActor private func eventually(_ condition: () -> Bool) async -> Bool {
+    for _ in 0..<1000 {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
+}
+
+@MainActor private final class Harness {
+    let user = FakeRemoteFiles()
+    let root = FakeRemoteFiles()
+    let connection = UUID()
+    let folder = FileManager.default.temporaryDirectory.appending(path: "xpnd-remote-\(UUID().uuidString)")
+    var notices: [(Connection.ID, EditNotice)] = []
+    var opened: [(URL, String?)] = []
+    /// Every connection `files` was asked for.
+    var requested: [Connection.ID] = []
+    var answer = true
+    var asked: [EditedFile] = []
+    /// When set, `confirmOverwrite` waits for `answerHeld`.
+    var hold = false
+    private var held: CheckedContinuation<Bool, Never>?
+    private(set) var editing: RemoteEditing!
+
+    init() {
+        user.put(path, "server text\n")
+        root.files = user.files
+        editing = RemoteEditing(
+            files: { [unowned self] id, asRoot throws(SFTPError) -> any RemoteFiles in
+                requested.append(id)
+                let fake = asRoot ? root : user
+                guard id == connection, fake.live else { throw .closed("not connected") }
+                return fake
+            },
+            confirmOverwrite: { [unowned self] file in
+                asked.append(file)
+                guard hold else { return answer }
+                return await withCheckedContinuation { held = $0 }
+            },
+            notify: { [unowned self] in notices.append(($0, $1)) },
+            openApp: { [unowned self] in opened.append(($0, $1)) },
+            root: folder)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    var isHolding: Bool { held != nil }
+    func answerHeld(_ value: Bool) {
+        held?.resume(returning: value)
+        held = nil
+    }
+
+    /// Opens `path` and returns its record.
+    func open(asRoot: Bool = false) async throws -> EditedFile {
+        try await editing.open(path, connectionID: connection, connectionName: "web1", asRoot: asRoot, editor: "com.barebones.bbedit")
+        return try #require(editing.edited.values.first { $0.remotePath == path })
+    }
+
+    func edit(_ file: EditedFile, _ text: String) throws {
+        try Data(text.utf8).write(to: file.localURL)
+    }
+
+    var lastNotice: EditNotice? { notices.last?.1 }
+    func uploads(_ fake: FakeRemoteFiles) -> Int { fake.calls.filter { $0.hasPrefix("overwrite") }.count }
+}
+
+@MainActor struct RemoteEditingTests {
+    @Test func openDownloadsAndOpensEditor() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        #expect(try String(contentsOf: file.localURL, encoding: .utf8) == "server text\n")
+        #expect(file.localURL.standardizedFileURL.path.hasPrefix(h.folder.appending(path: h.connection.uuidString).standardizedFileURL.path + "/"))
+        #expect(h.opened.count == 1)
+        #expect(h.opened.first?.0 == file.localURL)
+        #expect(h.opened.first?.1 == "com.barebones.bbedit")
+        #expect(file.baseline == h.user.files[path]?.1)
+        #expect(file.connectionName == "web1")
+    }
+
+    @Test func openFailureLeavesNoCopy() async throws {
+        let h = Harness()
+        h.user.live = false
+        await #expect(throws: SFTPError.closed("not connected")) {
+            try await h.editing.open(path, connectionID: h.connection, connectionName: "web1", asRoot: false, editor: nil)
+        }
+        #expect(h.editing.edited.isEmpty)
+        #expect(h.opened.isEmpty)
+        let left = try? FileManager.default.contentsOfDirectory(atPath: h.folder.appending(path: h.connection.uuidString).path)
+        #expect(left?.isEmpty ?? true)
+    }
+
+    @Test func unchangedSaveDoesNotUpload() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        await h.editing.saved(file.id)
+        #expect(h.uploads(h.user) == 0)
+        #expect(h.notices.isEmpty)
+    }
+
+    @Test func changedSaveUploadsAndRefreshesBaseline() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.user.text(path) == "mine\n")
+        #expect(h.lastNotice == .saved("Saved nginx.conf to web1"))
+        #expect(h.notices.allSatisfy { $0.0 == h.connection })
+        let after = try #require(h.editing.edited[file.id])
+        #expect(after.baseline == h.user.files[path]?.1)
+        #expect(after.uploadedHash != file.uploadedHash)
+        #expect(h.requested.allSatisfy { $0 == h.connection })
+
+        // The upload's own new mtime is the baseline now, so a second save goes without asking.
+        try h.edit(file, "mine again\n")
+        await h.editing.saved(file.id)
+        #expect(h.user.text(path) == "mine again\n")
+        #expect(h.asked.isEmpty)
+    }
+
+    @Test func serverChangeAsksAndCanRefuse() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.put(path, "theirs\n")
+        h.answer = false
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(!h.asked.isEmpty)
+        #expect(h.user.text(path) == "theirs\n")
+        #expect(h.uploads(h.user) == 0)
+        #expect(h.lastNotice == .failed("Not saved: nginx.conf changed on web1", file: file.id, offerRoot: false))
+        #expect(try String(contentsOf: file.localURL, encoding: .utf8) == "mine\n")
+        #expect(h.editing.hasUnsent(h.connection))
+    }
+
+    @Test func serverChangeCanBeOverwritten() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.touch(path)
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.asked.first?.id == file.id)
+        #expect(h.user.text(path) == "mine\n")
+        #expect(h.lastNotice == .saved("Saved nginx.conf to web1"))
+    }
+
+    @Test func saveToVanishedFileKeepsCopy() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.files[path] = nil
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.lastNotice == .failed("nginx.conf no longer exists on web1", file: file.id, offerRoot: false))
+        #expect(FileManager.default.fileExists(atPath: file.localURL.path))
+        #expect(h.user.files.isEmpty)
+        #expect(h.editing.hasUnsent(h.connection))
+    }
+
+    @Test func saveWaitsWhenConnectionGone() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.live = false
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.lastNotice == .waiting("Not uploaded: web1 isn't connected", file: file.id))
+        #expect(h.user.text(path) == "server text\n")
+
+        h.user.live = true
+        await h.editing.retry(file.id)
+        #expect(h.user.text(path) == "mine\n")
+        #expect(h.lastNotice == .saved("Saved nginx.conf to web1"))
+    }
+
+    @Test func droppedUploadSaysTheServerCopyMayBeIncomplete() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.touch(path)
+        h.hold = true
+        try h.edit(file, "mine\n")
+        let editing = h.editing!
+        let save = Task { @MainActor in await editing.saved(file.id) }
+        #expect(await eventually { h.isHolding })
+        h.user.live = false // the session ends between the check and the write
+        h.answerHeld(true)
+        await save.value
+        #expect(h.lastNotice == .failed("nginx.conf may be incomplete on web1: the upload was cut off", file: file.id, offerRoot: false))
+        #expect(h.editing.hasUnsent(h.connection))
+    }
+
+    @Test func permissionDeniedOffersRoot() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.denied = [path]
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.lastNotice == .failed("Not saved: no permission to write nginx.conf on web1", file: file.id, offerRoot: true))
+        #expect(h.user.text(path) == "server text\n")
+
+        await h.editing.retry(file.id, asRoot: true)
+        #expect(h.root.text(path) == "mine\n")
+        #expect(h.editing.edited[file.id]?.asRoot == true)
+        #expect(h.lastNotice == .saved("Saved nginx.conf to web1"))
+    }
+
+    @Test func permissionDeniedAsRootOffersNothing() async throws {
+        let h = Harness()
+        let file = try await h.open(asRoot: true)
+        h.root.denied = [path]
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.lastNotice == .failed("Not saved: no permission to write nginx.conf on web1", file: file.id, offerRoot: false))
+    }
+
+    @Test func missingCopySkipsSave() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        try FileManager.default.removeItem(at: file.localURL)
+        await h.editing.saved(file.id)
+        #expect(h.notices.isEmpty)
+        #expect(h.uploads(h.user) == 0)
+        #expect(h.editing.edited[file.id] == file)
+
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.user.text(path) == "mine\n")
+    }
+
+    @Test func savesForOneFileDoNotOverlap() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.touch(path)
+        h.hold = true
+        try h.edit(file, "mine\n")
+        let editing = h.editing!
+        let first = Task { @MainActor in await editing.saved(file.id) }
+        #expect(await eventually { h.isHolding })
+        await editing.saved(file.id)
+        #expect(h.asked.count == 1)
+        #expect(h.uploads(h.user) == 0)
+
+        h.answerHeld(true)
+        await first.value
+        #expect(h.asked.count == 1)
+        #expect(h.uploads(h.user) == 1)
+        #expect(h.user.text(path) == "mine\n")
+    }
+
+    @Test func hasUnsentTracksFailedSaves() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        #expect(!h.editing.hasUnsent(h.connection))
+        h.user.live = false
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.editing.hasUnsent(h.connection))
+        #expect(!h.editing.hasUnsent(UUID()))
+
+        h.user.live = true
+        await h.editing.retry(file.id)
+        #expect(!h.editing.hasUnsent(h.connection))
+    }
+
+    @Test func discardRemovesCopies() async throws {
+        let h = Harness()
+        h.user.put("/etc/hosts", "hosts\n")
+        let file = try await h.open()
+        try await h.editing.open("/etc/hosts", connectionID: h.connection, connectionName: "web1", asRoot: false, editor: nil)
+        #expect(h.editing.edited.count == 2)
+
+        h.editing.discard(h.connection)
+        #expect(h.editing.edited.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: file.localURL.path))
+        #expect(!FileManager.default.fileExists(atPath: h.folder.appending(path: h.connection.uuidString).path))
+        #expect(!h.editing.hasUnsent(h.connection))
+    }
+}

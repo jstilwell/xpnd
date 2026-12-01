@@ -321,6 +321,21 @@ struct ConnectionServiceTests {
         ])
     }
 
+    /// For root file access: fetched, never copied; none set is a silent nil (sudo may need no password).
+    @Test func sudoPasswordForFiles() async throws {
+        let aws = Connection(name: "aws", host: "54.1.2.3", credential: key, sudoCredential: sudo)
+        let bare = Connection(name: "bare", host: "10.0.0.1", credential: key)
+        let h = try Harness(aws, bare)
+        let service = h.service()
+        #expect(await service.sudoPassword(for: aws.id) == "secret-sudo")
+        #expect(await service.sudoPassword(for: bare.id) == nil)
+        #expect(h.log.events == ["password sudo"])
+
+        h.provider.passwordFailures["sudo"] = .locked
+        #expect(await service.sudoPassword(for: aws.id) == nil)
+        #expect(h.log.events.last == "notify \(CredentialError.locked.message)")
+    }
+
     @Test func noCredentialCopiesNothingAndSaysNothing() async throws {
         let aws = Connection(name: "aws", host: "54.1.2.3")
         let h = try Harness(aws)
