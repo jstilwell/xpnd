@@ -157,8 +157,8 @@ URL, which must not exist yet: create it 0600.
     - `static func base(socket: String) -> [String]` returns
       `["-F", "/dev/null", "-o", "ControlMaster=no", "-o", "ControlPath=" + socket, "-o", "BatchMode=yes", "-T"]`
     - `static func userArguments(socket:) -> [String]` returns `base + ["-s", "xpnd", "sftp"]`
-    - `static func rootArguments(socket:) -> [String]` returns `base + ["xpnd", "--", rootCommand]`
-    - `static func shellFolderArguments(socket:) -> [String]` returns `base + ["xpnd", "--", shellFolderCommand]`
+    - `static func rootArguments(socket:) -> [String]` returns `base + ["--", "xpnd", rootCommand]` (`--` before the host, so ssh parses nothing after it)
+    - `static func shellFolderArguments(socket:) -> [String]` returns `base + ["--", "xpnd", shellFolderCommand]`
     - `static let sudoPrompt = "xpnd-sudo-prompt:"` and `static let readyMarker = "xpnd-sftp-ready\n"`
     - `static func shellFolder(from output: Data) -> String?` returns the first NUL-ended field when it starts with
       `/` and has no control characters, else nil.
@@ -183,9 +183,10 @@ static let shellFolderCommand = #"/bin/sh -c 'p=$$; while [ "$p" -gt 1 ]; do cas
 
 - [ ] **Step 1: Write the failing tests.**
   - `argumentsRideTheSocketOnly`: `userArguments(socket: "/tmp/s")` equals the exact array above. `rootArguments`
-    ends with `["xpnd", "--", SFTPLaunch.rootCommand]`.
-  - `fixedCommandsHoldNoInput`: neither command contains `{` placeholders, and both contain `sudoPrompt` or
-    `/proc` as expected. This pins that the commands never get spliced.
+    ends with `["--", "xpnd", SFTPLaunch.rootCommand]`.
+  - `fixedCommandsHoldNoInput`: for two different sockets, the last argument of `rootArguments` and
+    `shellFolderArguments` is identical to `rootCommand` / `shellFolderCommand` (nothing is spliced in);
+    `rootCommand` contains `sudoPrompt` and `shellFolderCommand` contains `/proc/`.
   - `shellFolderParsing`: `"/etc/nginx\0/home/me\0"` gives `/etc/nginx`. `"relative\0"`, `""` and
     `"/a\u{1b}b\0"` give nil.
   - Handshake unit tests: a prompt then the marker gives `.sendPassword` then `.ready(pending:)`, carrying bytes
@@ -216,8 +217,8 @@ static let shellFolderCommand = #"/bin/sh -c 'p=$$; while [ "$p" -gt 1 ]; do cas
   - `TerminalSessions.runInSelectedShell(_ command: SSHCommand, for connection: Connection.ID) -> TerminalSession.ID?`.
     It records `runConnectionID` on success.
   - `TerminalSession.runConnectionID: Connection.ID?`
-  - `TerminalSession.filesConnectionID: Connection.ID?` is `connectionID` when the session is a terminal, else
-    `runConnectionID`. Either way it is nil unless `host.uploadSocket != nil`.
+  - `TerminalSession.filesConnectionID: Connection.ID?` is `connectionID ?? runConnectionID`, and nil unless
+    `kind == .terminal && host.uploadSocket != nil`.
   - `TerminalSessions.fileSocket(for connection: Connection.ID, preferring: TerminalSession.ID?) -> String?`. It
     returns the preferred session's socket when its `filesConnectionID` matches, else any live match.
 
