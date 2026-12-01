@@ -304,9 +304,11 @@ actor SFTPClient: RemoteFiles {
         var entries: [SFTPEntry] = []
         try await withHandle(.opendir(path)) { (h) throws(SFTPError) in
             while true {
-                let reply = try await self.request(.readdir(h))
-                guard case .name(_, let batch) = reply else { break } // EOF
-                entries += batch.filter { $0.name != "." && $0.name != ".." }
+                switch try await self.request(.readdir(h)) {
+                case .name(_, let batch): entries += batch.filter { $0.name != "." && $0.name != ".." }
+                case .status(_, SFTPStatus.eof, _): return
+                default: throw .protocolError("expected NAME")
+                }
             }
         }
         for i in entries.indices where entries[i].attributes.isSymlink {
@@ -329,13 +331,16 @@ actor SFTPClient: RemoteFiles {
             return try await withHandle(.open(path, flags: SFTPOpenFlag.read)) { (h) throws(SFTPError) in
                 var offset: UInt64 = 0
                 while true {
-                    guard case .data(_, let bytes) = try await self.request(.read(h, offset: offset, length: UInt32(Self.chunk))) else { break }
-                    do { try local.write(contentsOf: bytes) } catch {
-                        throw .status(code: SFTPStatus.failure, message: "cannot write local file")
+                    switch try await self.request(.read(h, offset: offset, length: UInt32(Self.chunk))) {
+                    case .data(_, let bytes) where !bytes.isEmpty:
+                        do { try local.write(contentsOf: bytes) } catch {
+                            throw .status(code: SFTPStatus.failure, message: "cannot write local file")
+                        }
+                        offset += UInt64(bytes.count)
+                    case .status(_, SFTPStatus.eof, _): return try await self.attributes(.fstat(h))
+                    default: throw .protocolError("expected DATA") // an empty DATA would never advance
                     }
-                    offset += UInt64(bytes.count)
                 }
-                return try await self.attributes(.fstat(h))
             }
         } catch {
             try? FileManager.default.removeItem(at: url)

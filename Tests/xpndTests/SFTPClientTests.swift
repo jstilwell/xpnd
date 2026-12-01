@@ -210,6 +210,86 @@ import Testing
     }
 }
 
+/// A server that answers each request with whatever `respond` gives for its type (3 OPEN, 5 READ, 8 FSTAT, 11 OPENDIR,
+/// 12 READDIR, ...), its id, and how many of that type came before it. Records the request types in order.
+private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var out = Data()
+    private var seen: [UInt8: Int] = [:]
+    private(set) var types: [UInt8] = []
+    private let respond: @Sendable (UInt8, UInt32, Int) -> Data
+
+    init(_ respond: @escaping @Sendable (UInt8, UInt32, Int) -> Data) { self.respond = respond }
+
+    func write(_ data: Data) async throws(SFTPError) {
+        let bytes = [UInt8](data)
+        let type = bytes[4]
+        let id = bytes[5 ..< 9].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        lock.withLock {
+            types.append(type)
+            let count = seen[type, default: 0]
+            seen[type] = count + 1
+            out += type == 1 ? Self.packet([2] + Self.u32(3)) : respond(type, id, count)
+        }
+    }
+
+    func read() async throws(SFTPError) -> Data { lock.withLock { defer { out = Data() }; return out } }
+    func close() {}
+
+    static func u32(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24), UInt8(v >> 16 & 0xff), UInt8(v >> 8 & 0xff), UInt8(v & 0xff)] }
+    static func packet(_ body: [UInt8]) -> Data { Data(u32(UInt32(body.count)) + body) }
+    static func status(_ id: UInt32, _ code: UInt32) -> Data { packet([101] + u32(id) + u32(code) + u32(0) + u32(0)) }
+    static func handle(_ id: UInt32) -> Data { packet([102] + u32(id) + u32(1) + [7]) }
+    static func data(_ id: UInt32, _ bytes: [UInt8]) -> Data { packet([103] + u32(id) + u32(UInt32(bytes.count)) + bytes) }
+    static func attrs(_ id: UInt32) -> Data { packet([105] + u32(id) + u32(0)) }
+}
+
+@Suite struct SFTPClientReplyTests {
+    private func download(_ server: ScriptedServer) async throws -> (SFTPAttributes, URL) {
+        let url = FileManager.default.temporaryDirectory.appending(path: "xpnd-scripted-\(UUID().uuidString)")
+        let client = try await SFTPClient(transport: server)
+        return (try await client.download("/f", to: url), url)
+    }
+
+    /// Anything but DATA or STATUS(EOF) is a broken reply, never the end of a (then truncated) file.
+    @Test func downloadRefusesAnUnexpectedReply() async throws {
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 5: count == 0 ? ScriptedServer.data(id, [1, 2, 3]) : ScriptedServer.attrs(id)
+            case 8: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        await #expect(throws: SFTPError.protocolError("expected DATA")) { _ = try await download(server) }
+    }
+
+    /// An empty DATA would never advance the offset.
+    @Test func downloadRefusesEmptyData() async throws {
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 5: count < 5 ? ScriptedServer.data(id, []) : ScriptedServer.status(id, SFTPStatus.eof) // bounded for RED
+            case 8: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        await #expect(throws: SFTPError.protocolError("expected DATA")) { _ = try await download(server) }
+    }
+
+    @Test func listRefusesAnUnexpectedReply() async throws {
+        let server = ScriptedServer { type, id, _ in
+            switch type {
+            case 11: ScriptedServer.handle(id)
+            case 12: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let client = try await SFTPClient(transport: server)
+        await #expect(throws: SFTPError.protocolError("expected NAME")) { _ = try await client.list("/") }
+    }
+}
+
 private extension SFTPError {
     var statusMessage: String { if case .status(_, let m) = self { m } else { "" } }
 }
