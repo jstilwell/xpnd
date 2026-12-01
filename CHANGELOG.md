@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.6.0 - 12-01-2026
 
 ### Changed
 - The built-in terminal runs on Ghostty's libghostty instead of SwiftTerm: GPU rendering, Ghostty's font handling (JetBrains Mono built in), and its 800-odd colour themes.
