@@ -18,7 +18,8 @@ import GhosttyKit
     var onDropFiles: (([URL]) -> Void)?
     /// This tab's connection-sharing socket (`SSHUpload`): an ssh tab's own ssh, or one a shell tab runs for a pick,
     /// is its master. nil when the temporary folder's path is too long for one.
-    private var controlSocket = SSHUpload.socketPath()
+    private var sockets = SocketStage(current: SSHUpload.socketPath())
+    private var controlSocket: String? { sockets.current }
 
     /// The user's login shell in `directory`; xpnd passes libghostty no command.
     init(directory: URL) {
@@ -35,9 +36,19 @@ import GhosttyKit
         isLocal ? SSHUpload.socketPath() : current
     }
 
+    /// A socket in use and the one a pending `sharing` minted.
+    @MainActor struct SocketStage {
+        private(set) var current: String?
+        private(set) var staged: String?
+        init(current: String?) { self.current = current; staged = current }
+        mutating func stage(isLocal: Bool) { staged = GhosttyTerminalHost.nextSocket(isLocal: isLocal, current: current) }
+        mutating func commit() { current = staged }
+    }
+
     func sharing(_ command: SSHCommand) -> SSHCommand {
-        controlSocket = Self.nextSocket(isLocal: isLocal, current: controlSocket)
-        return controlSocket.map { SSHUpload.multiplexed(command, socket: $0) } ?? command
+        // Stages a shell tab's fresh socket; `run` installs it only if the line goes in, so a refused pick leaves the running ssh's socket alone.
+        sockets.stage(isLocal: isLocal)
+        return sockets.staged.map { SSHUpload.multiplexed(command, socket: $0) } ?? command
     }
 
     /// The socket while its ssh runs. ssh removes it when it ends; in a shell tab, ssh must also be what's running now.
@@ -64,6 +75,7 @@ import GhosttyKit
     func run(_ line: String) -> Bool {
         guard isLocal, !exited, !needsCloseConfirmation, Self.mayRun(lastRun: lastRun, now: .now), let surfaceView else { return false }
         lastRun = .now
+        sockets.commit()
         surfaceView.sendControl(UInt32(kVK_ANSI_E), "e")
         surfaceView.sendControl(UInt32(kVK_ANSI_U), "u")
         surfaceView.sendCommitted(text: line)
@@ -115,7 +127,7 @@ import GhosttyKit
 
     init(command: SSHCommand) {
         isLocal = false
-        let command = controlSocket.map { SSHUpload.multiplexed(command, socket: $0) } ?? command
+        let command = sockets.current.map { SSHUpload.multiplexed(command, socket: $0) } ?? command
         var environment = SSHExec.environment(
             arguments: Array(command.arguments.dropFirst()), statusFile: statusFile,
             executable: Bundle.main.executablePath ?? CommandLine.arguments[0])

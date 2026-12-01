@@ -137,6 +137,7 @@ extension TerminalHost {
     /// nil for a local shell.
     let connectionID: Connection.ID?
     /// The connection the shell tab's current ssh run was started for.
+    /// Only meaningful while `host.uploadSocket` is non-nil: it isn't cleared when the run ends.
     var runConnectionID: Connection.ID?
     /// The connection whose files this tab can show: nil unless its ssh is up (a shell tab's run may be over).
     var filesConnectionID: Connection.ID? {
