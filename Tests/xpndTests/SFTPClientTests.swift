@@ -277,6 +277,22 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
         await #expect(throws: SFTPError.protocolError("expected DATA")) { _ = try await download(server) }
     }
 
+    /// The baseline is taken before the bytes are read, so a change during the download shows at the next save.
+    @Test func downloadTakesTheBaselineBeforeReading() async throws {
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 5: count == 0 ? ScriptedServer.data(id, [1]) : ScriptedServer.status(id, SFTPStatus.eof)
+            case 8: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let (_, url) = try await download(server)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try Data(contentsOf: url) == Data([1]))
+        #expect(server.types == [1, 3, 8, 5, 5, 4])
+    }
+
     @Test func listRefusesAnUnexpectedReply() async throws {
         let server = ScriptedServer { type, id, _ in
             switch type {

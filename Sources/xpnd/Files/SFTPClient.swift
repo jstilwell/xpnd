@@ -329,6 +329,8 @@ actor SFTPClient: RemoteFiles {
         let local = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         do {
             return try await withHandle(.open(path, flags: SFTPOpenFlag.read)) { (h) throws(SFTPError) in
+                // Before reading: a change made mid-download then counts as a change, and the next save asks.
+                let baseline = try await self.attributes(.fstat(h))
                 var offset: UInt64 = 0
                 while true {
                     switch try await self.request(.read(h, offset: offset, length: UInt32(Self.chunk))) {
@@ -337,7 +339,7 @@ actor SFTPClient: RemoteFiles {
                             throw .status(code: SFTPStatus.failure, message: "cannot write local file")
                         }
                         offset += UInt64(bytes.count)
-                    case .status(_, SFTPStatus.eof, _): return try await self.attributes(.fstat(h))
+                    case .status(_, SFTPStatus.eof, _): return baseline
                     default: throw .protocolError("expected DATA") // an empty DATA would never advance
                     }
                 }
