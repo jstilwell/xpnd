@@ -90,12 +90,22 @@ private final class ChunkReader: @unchecked Sendable {
         return finished ? Data() : nil
     }
 
+    /// Cancelling the waiting task wakes it with empty `Data`; unread chunks stay queued.
     func next() async -> Data {
-        await withCheckedContinuation { cont in
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { cont in
+                cond.lock()
+                if let out = take() { cond.unlock(); cont.resume(returning: out) }
+                // One consumer only: never overwrite. The flag is set before onCancel runs, so no waiter is missed.
+                else if waiter != nil || Task.isCancelled { cond.unlock(); cont.resume(returning: Data()) }
+                else { waiter = cont; cond.unlock() }
+            }
+        } onCancel: {
             cond.lock()
-            if let out = take() { cond.unlock(); cont.resume(returning: out) }
-            else if waiter != nil { cond.unlock(); cont.resume(returning: Data()) } // one consumer only: never overwrite
-            else { waiter = cont; cond.unlock() }
+            let w = waiter
+            waiter = nil
+            cond.unlock()
+            w?.resume(returning: Data())
         }
     }
 }
