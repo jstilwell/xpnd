@@ -34,6 +34,9 @@ enum EditNotice: Equatable {
     /// Files with an upload running, and those saved again meanwhile: one more upload follows, never a second at once.
     @ObservationIgnored private var uploading: Set<UUID> = []
     @ObservationIgnored private var again: Set<UUID> = []
+    /// A write failed after the OPEN truncated the server file: its size and time are xpnd's own, so the next upload
+    /// rewrites without the conflict question.
+    @ObservationIgnored private var damaged: Set<UUID> = []
 
     init(files: @escaping @MainActor (Connection.ID, Bool) async throws(SFTPError) -> any RemoteFiles,
          confirmOverwrite: @escaping @MainActor (EditedFile) async -> Bool,
@@ -85,6 +88,7 @@ enum EditNotice: Equatable {
     func discard(_ connectionID: Connection.ID) {
         for file in edited.values where file.connectionID == connectionID {
             watchers.removeValue(forKey: file.id)?.cancel()
+            damaged.remove(file.id)
             edited[file.id] = nil
         }
         EditFolder.clear(connectionID: connectionID, root: root)
@@ -98,7 +102,8 @@ enum EditNotice: Equatable {
         do throws(SFTPError) {
             let remote = try await files(file.connectionID, file.asRoot)
             let now = try await remote.stat(file.remotePath)
-            if now.size != file.baseline.size || now.mtime != file.baseline.mtime, !(await confirmOverwrite(file)) {
+            if !damaged.contains(id), now.size != file.baseline.size || now.mtime != file.baseline.mtime,
+               !(await confirmOverwrite(file)) {
                 again.remove(id) // saves made while the question was up would only ask again
                 return notify(file.connectionID, .failed("Not saved: \(name) changed on \(server)", file: id, offerRoot: false))
             }
@@ -106,18 +111,31 @@ enum EditNotice: Equatable {
             let attrs = try await remote.overwrite(file.remotePath, from: file.localURL)
             edited[id]?.baseline = attrs
             edited[id]?.uploadedHash = hash
+            damaged.remove(id)
             notify(file.connectionID, .saved("Saved \(name) to \(server)"))
         } catch {
+            // Only the OPEN gives these, so the server file is untouched; any other error mid-write may have truncated it.
+            let truncated = switch error {
+            case .status(SFTPStatus.noSuchFile, _), .status(SFTPStatus.permissionDenied, _): false
+            default: writing
+            }
+            if truncated {
+                edited[id]?.uploadedHash = Data() // matches no hash, so the copy counts as unsent even if reverted
+                damaged.insert(id)
+            }
             let notice: EditNotice = switch error {
+            case _ where truncated:
+                .failed("\(name) may be incomplete on \(server): the upload was cut off", file: id, offerRoot: false)
             case .status(SFTPStatus.noSuchFile, _):
                 .failed("\(name) no longer exists on \(server)", file: id, offerRoot: false)
             case .status(SFTPStatus.permissionDenied, _):
                 .failed("Not saved: no permission to write \(name) on \(server)", file: id, offerRoot: !file.asRoot)
             case .status(_, let message):
                 .failed("Not saved: \(name) on \(server): \(message)", file: id, offerRoot: false)
-            case .closed, .protocolError:
-                writing ? .failed("\(name) may be incomplete on \(server): the upload was cut off", file: id, offerRoot: false)
-                    : .waiting("Not uploaded: \(server) isn't connected", file: id)
+            case .closed:
+                .waiting("Not uploaded: \(server) isn't connected", file: id)
+            case .protocolError:
+                .failed("Not uploaded: \(server) stopped responding properly", file: id, offerRoot: false)
             }
             notify(file.connectionID, notice)
         }

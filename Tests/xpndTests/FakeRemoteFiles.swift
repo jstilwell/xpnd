@@ -7,6 +7,10 @@ import Foundation
     var files: [String: (Data, SFTPAttributes)] = [:]
     var live = true
     var denied: Set<String> = []
+    /// Thrown by that operation ("stat", "list", ...) after the checks above.
+    var failures: [String: SFTPError] = [:]
+    /// `overwrite` truncates the file, as the OPEN does, then fails with this mid-write.
+    var failWrite: SFTPError?
     private(set) var calls: [String] = []
     /// The mtime the next write gets.
     private var clock: UInt32 = 1_000_000
@@ -28,6 +32,7 @@ import Foundation
         calls.append("\(op) \(path)")
         guard live else { throw .closed("not connected") }
         if denied.contains(path) { throw .status(code: SFTPStatus.permissionDenied, message: "Permission denied") }
+        if let failure = failures[op] { throw failure }
     }
 
     private func existing(_ path: String) throws(SFTPError) -> (Data, SFTPAttributes) {
@@ -75,6 +80,13 @@ import Foundation
     func overwrite(_ path: String, from url: URL) async throws(SFTPError) -> SFTPAttributes {
         try check("overwrite", path)
         _ = try existing(path)
+        if let failWrite {
+            clock += 1
+            files[path]?.0 = Data()
+            files[path]?.1.size = 0
+            files[path]?.1.mtime = clock
+            throw failWrite
+        }
         return try write(path, from: url)
     }
 

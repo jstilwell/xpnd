@@ -193,6 +193,63 @@ private let path = "/etc/nginx/nginx.conf"
         #expect(h.editing.hasUnsent(h.connection))
     }
 
+    /// A failure after the OPEN truncated the file (disk full) must not read as "the server file is intact".
+    @Test func failedWriteSaysServerMayBeIncomplete() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.failWrite = .status(code: SFTPStatus.failure, message: "disk full")
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.lastNotice == .failed("nginx.conf may be incomplete on web1: the upload was cut off", file: file.id, offerRoot: false))
+        #expect(h.user.text(path) == "")
+        #expect(h.editing.hasUnsent(h.connection))
+    }
+
+    /// xpnd's own partial write moved the mtime, so Retry rewrites without asking.
+    @Test func retryAfterCutOffRewritesWithoutAsking() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.failWrite = .closed("connection reset")
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        h.user.failWrite = nil
+        await h.editing.retry(file.id)
+        #expect(h.asked.isEmpty)
+        #expect(h.user.text(path) == "mine\n")
+        #expect(h.lastNotice == .saved("Saved nginx.conf to web1"))
+
+        // Cleared by the upload: a later server change asks again.
+        h.user.touch(path)
+        try h.edit(file, "mine again\n")
+        await h.editing.saved(file.id)
+        #expect(h.asked.count == 1)
+    }
+
+    @Test func revertedCopyStaysUnsentAfterCutOff() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.failWrite = .status(code: SFTPStatus.failure, message: "quota exceeded")
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        h.user.failWrite = nil
+        try h.edit(file, "server text\n")
+        #expect(h.editing.hasUnsent(h.connection))
+
+        await h.editing.saved(file.id)
+        #expect(h.user.text(path) == "server text\n")
+        #expect(!h.editing.hasUnsent(h.connection))
+    }
+
+    @Test func protocolErrorBeforeWriteSaysServerStoppedResponding() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.failures["stat"] = .protocolError("bad packet")
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.lastNotice == .failed("Not uploaded: web1 stopped responding properly", file: file.id, offerRoot: false))
+        #expect(h.user.text(path) == "server text\n")
+    }
+
     @Test func permissionDeniedOffersRoot() async throws {
         let h = Harness()
         let file = try await h.open()
