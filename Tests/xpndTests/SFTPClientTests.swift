@@ -62,8 +62,7 @@ import Testing
         #expect(localMode == 0o600)
         await #expect(throws: SFTPError.self) { _ = try await client.download(remote.path, to: local) }
 
-        try Data("brand new".utf8).write(to: local)
-        let attrs = try await client.overwrite(remote.path, from: local)
+        let attrs = try await client.overwrite(remote.path, data: Data("brand new".utf8))
         #expect(try Data(contentsOf: remote) == Data("brand new".utf8))
         #expect(attrs.size == 9)
         let mode = try FileManager.default.attributesOfItem(atPath: remote.path)[.posixPermissions] as? Int
@@ -74,11 +73,9 @@ import Testing
     @Test func overwriteOfMissingFileFails() async throws {
         let tmp = try makeFolder()
         defer { try? FileManager.default.removeItem(at: tmp) }
-        let local = tmp.appending(path: "local")
-        try Data("x".utf8).write(to: local)
         let (client, _) = try await connect()
         do {
-            _ = try await client.overwrite(tmp.path + "/gone", from: local)
+            _ = try await client.overwrite(tmp.path + "/gone", data: Data("x".utf8))
             Issue.record("expected a failure")
         } catch {
             #expect(error == .status(code: SFTPStatus.noSuchFile, message: error.statusMessage))
@@ -92,12 +89,10 @@ import Testing
     @Test func overwriteRefusedAtOpenIsAStatus() async throws {
         let tmp = try makeFolder()
         defer { try? FileManager.default.removeItem(at: tmp) }
-        let local = tmp.appending(path: "local")
-        try Data("x".utf8).write(to: local)
         try FileManager.default.createDirectory(at: tmp.appending(path: "d"), withIntermediateDirectories: false)
         let (client, _) = try await connect()
         do {
-            _ = try await client.overwrite(tmp.path + "/d", from: local)
+            _ = try await client.overwrite(tmp.path + "/d", data: Data("x".utf8))
             Issue.record("expected a failure")
         } catch {
             guard case .status = error else { Issue.record("expected .status, got \(error)"); return }
@@ -111,12 +106,10 @@ import Testing
         defer { try? FileManager.default.removeItem(at: tmp) }
         let remote = tmp.appending(path: "a.txt")
         try Data("old".utf8).write(to: remote)
-        let local = tmp.appending(path: "local")
-        try Data("new".utf8).write(to: local)
         let (client, _) = try await connect()
         await client.close()
         do {
-            _ = try await client.overwrite(remote.path, from: local)
+            _ = try await client.overwrite(remote.path, data: Data("new".utf8))
             Issue.record("expected a failure")
         } catch {
             guard case .closed = error else { Issue.record("expected .closed, got \(error)"); return }
@@ -138,8 +131,7 @@ import Testing
             let local = work.appending(path: "copy")
             _ = try await client.download(tmp.path + "/" + name, to: local)
             #expect(try Data(contentsOf: local) == Data(name.utf8))
-            try Data("new \(name)".utf8).write(to: local)
-            _ = try await client.overwrite(tmp.path + "/" + name, from: local)
+            _ = try await client.overwrite(tmp.path + "/" + name, data: Data("new \(name)".utf8))
             #expect(try Data(contentsOf: tmp.appending(path: name)) == Data("new \(name)".utf8))
             try FileManager.default.removeItem(at: local)
         }
@@ -159,6 +151,10 @@ import Testing
         let up = tmp.appending(path: "big-up")
         try await client.create(up.path, from: local)
         #expect(try Data(contentsOf: up) == bytes)
+        let reversed = Data(bytes.reversed())
+        let written = try await client.overwrite(up.path, data: reversed)
+        #expect(try Data(contentsOf: up) == reversed)
+        #expect(written.size == 200_000)
         await client.close()
     }
 

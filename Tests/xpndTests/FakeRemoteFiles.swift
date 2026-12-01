@@ -11,6 +11,8 @@ import Foundation
     var failures: [String: SFTPError] = [:]
     /// `overwrite` truncates the file, as the OPEN does, then fails mid-write with `.incompleteWrite` of this message.
     var failWrite: String?
+    /// Runs as `overwrite` starts: an editor saving again while the upload is under way.
+    var beforeWrite: (() -> Void)?
     private(set) var calls: [String] = []
     /// The mtime the next write gets.
     private var clock: UInt32 = 1_000_000
@@ -50,8 +52,7 @@ import Foundation
         return entry
     }
 
-    private func write(_ path: String, from url: URL) throws(SFTPError) -> SFTPAttributes {
-        guard let data = try? Data(contentsOf: url) else { throw .status(code: SFTPStatus.failure, message: "cannot read local file") }
+    @discardableResult private func write(_ path: String, _ data: Data) -> SFTPAttributes {
         clock += 1
         var attrs = files[path]?.1 ?? SFTPAttributes(permissions: 0o100644)
         attrs.size = UInt64(data.count)
@@ -90,9 +91,10 @@ import Foundation
         return attrs
     }
 
-    func overwrite(_ path: String, from url: URL) async throws(SFTPError) -> SFTPAttributes {
+    func overwrite(_ path: String, data: Data) async throws(SFTPError) -> SFTPAttributes {
         try check("overwrite", path)
         _ = try existing(path)
+        beforeWrite?()
         if let failWrite {
             clock += 1
             files[path]?.0 = Data()
@@ -100,12 +102,13 @@ import Foundation
             files[path]?.1.mtime = clock
             throw .incompleteWrite(failWrite)
         }
-        return try write(path, from: url)
+        return write(path, data)
     }
 
     func create(_ path: String, from url: URL) async throws(SFTPError) {
         try check("create", path)
-        _ = try write(path, from: url)
+        guard let data = try? Data(contentsOf: url) else { throw .status(code: SFTPStatus.failure, message: "cannot read local file") }
+        write(path, data)
     }
 
     func makeFolder(_ path: String) async throws(SFTPError) {

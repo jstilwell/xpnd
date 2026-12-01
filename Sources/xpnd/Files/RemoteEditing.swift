@@ -97,7 +97,10 @@ enum EditNotice: Equatable {
 
     private func upload(_ id: UUID) async {
         // Missing or unreadable mid-replace: the watcher fires again once the editor's save lands.
-        guard let file = edited[id], let hash = Self.hash(file.localURL), hash != file.uploadedHash else { return }
+        // Read once: the bytes hashed are the bytes sent, even if the editor saves again mid-upload.
+        guard let file = edited[id], let data = try? Data(contentsOf: file.localURL) else { return }
+        let hash = Self.hash(data)
+        guard hash != file.uploadedHash else { return }
         let name = Self.name(file.remotePath), server = file.connectionName
         do throws(SFTPError) {
             let remote = try await files(file.connectionID, file.asRoot)
@@ -107,7 +110,7 @@ enum EditNotice: Equatable {
                 again.remove(id) // saves made while the question was up would only ask again
                 return notify(file.connectionID, .failed("Not saved: \(name) changed on \(server)", file: id, offerRoot: false))
             }
-            let attrs = try await remote.overwrite(file.remotePath, from: file.localURL)
+            let attrs = try await remote.overwrite(file.remotePath, data: data)
             edited[id]?.baseline = attrs
             edited[id]?.uploadedHash = hash
             damaged.remove(id)
@@ -137,7 +140,7 @@ enum EditNotice: Equatable {
 
     private static func name(_ remotePath: String) -> String { (remotePath as NSString).lastPathComponent }
 
-    private static func hash(_ url: URL) -> Data? {
-        (try? Data(contentsOf: url)).map { Data(SHA256.hash(data: $0)) }
-    }
+    private static func hash(_ url: URL) -> Data? { (try? Data(contentsOf: url)).map(hash) }
+
+    private static func hash(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
 }

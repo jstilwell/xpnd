@@ -207,6 +207,18 @@ private let path = "/etc/nginx/nginx.conf"
         #expect(h.editing.hasUnsent(h.connection))
     }
 
+    /// The editor saves again while the upload runs: the server gets exactly the bytes that were hashed, and the
+    /// newer save still counts as unsent rather than "Saved" over a prefix.
+    @Test func uploadSendsTheHashedSnapshot() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        try h.edit(file, "mine\n")
+        h.user.beforeWrite = { try? h.edit(file, "later, and longer\n") }
+        await h.editing.saved(file.id)
+        #expect(h.user.text(path) == "mine\n")
+        #expect(h.editing.hasUnsent(h.connection))
+    }
+
     /// xpnd's own partial write moved the mtime, so Retry rewrites without asking.
     @Test func retryAfterCutOffRewritesWithoutAsking() async throws {
         let h = Harness()
