@@ -144,6 +144,11 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
             let shape = action.action.mouse_shape
             onMain { GhosttyRuntime.shared.view(view.raw)?.setMouseShape(shape) }
             return true
+        case GHOSTTY_ACTION_SCROLLBAR:
+            let bar = action.action.scrollbar
+            let scrollbar = GhosttySurfaceView.Scrollbar(total: bar.total, offset: bar.offset, len: bar.len)
+            onMain { GhosttyRuntime.shared.view(view.raw)?.onScrollbar?(scrollbar) }
+            return true
         case GHOSTTY_ACTION_MOUSE_VISIBILITY:
             if action.action.mouse_visibility == GHOSTTY_MOUSE_HIDDEN { onMain { NSCursor.setHiddenUntilMouseMoves(true) } }
             return true

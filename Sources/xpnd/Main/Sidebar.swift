@@ -306,6 +306,12 @@ struct Sidebar: View {
             if sessions.session(for: id) != nil {
                 Button("Show Session") { connections.showSession(id) }
             }
+            if let session = sessions.session(for: id), sessions.canUpload(session.id) {
+                Button("Upload File…") {
+                    connections.showSession(id)
+                    sessions.chooseFilesToUpload(to: session.id)
+                }
+            }
             if !sessions.liveConnectionIDs.contains(id) {
                 Button("Connect") { connections.connect(id, false) }
             }

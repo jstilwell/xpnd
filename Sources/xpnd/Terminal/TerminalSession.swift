@@ -23,6 +23,8 @@ enum TabRequest: Equatable {
 /// What a session runs in: its view and process (or connection). The live ones wrap libghostty and FreeRDP.
 @MainActor protocol TerminalHost: AnyObject {
     var view: NSView { get }
+    /// The view in `view` that takes the keyboard.
+    var focusView: NSView { get }
     /// Called once, on the main actor: exit status 0–255, or nil for a signal or a failed start.
     var onExit: ((Int32?) -> Void)? { get set }
     /// A remote desktop's end, on the main actor: nil when clean, else the reason to show. May come
@@ -44,6 +46,12 @@ enum TabRequest: Equatable {
     var needsCloseConfirmation: Bool { get }
     /// Types `line` and Return into a local shell at its prompt; false (and nothing typed) otherwise.
     func run(_ line: String) -> Bool
+    /// `command` as this tab runs it: sharing its login for uploads (`SSHUpload`) when it can.
+    func sharing(_ command: SSHCommand) -> SSHCommand
+    /// The socket of the login an upload can share, while it's up; nil otherwise.
+    var uploadSocket: String? { get }
+    /// Files dropped on `view`, when `uploadSocket` let it take them.
+    var onDropFiles: (([URL]) -> Void)? { get set }
 }
 
 extension TerminalHost {
@@ -57,12 +65,20 @@ extension TerminalHost {
         set {}
     }
 
+    var focusView: NSView { view }
     func reconnect() {}
     func noteCommandUsed() {}
     var isEstablished: Bool { true }
     func sendPassword(_ password: String) -> Bool { false }
     var needsCloseConfirmation: Bool { true }
     func run(_ line: String) -> Bool { false }
+    func sharing(_ command: SSHCommand) -> SSHCommand { command }
+    var uploadSocket: String? { nil }
+
+    var onDropFiles: (([URL]) -> Void)? {
+        get { nil }
+        set {}
+    }
 }
 
 /// A password waiting to go into a tab. Ends once: sent, cancelled, superseded, or after `lifetime`.
@@ -128,6 +144,12 @@ extension TerminalHost {
     var copiedNotice: (text: String, until: Date)?
     /// A password to send into this tab, shown over the terminal.
     var passwordOffer: PasswordOffer?
+    enum UploadNotice: Equatable { case running(String), done(String), failed(String) }
+    /// An upload's progress or outcome, at the bottom of the terminal.
+    var uploadNotice: UploadNotice?
+    var uploadTask: Task<Void, Never>?
+    /// Where the last upload went, for the next one to start from.
+    var lastUploadFolder = "~"
 
     var isLive: Bool { state == .running }
     /// A disconnected desktop is over but still holds its session and passwords until it's terminated.
@@ -182,10 +204,10 @@ extension TerminalHost {
         return add(session, replacing: replacing ?? replacements.removeValue(forKey: connection.id))
     }
 
-    /// Runs `line` in the selected tab when it's a local shell at its prompt, and returns that tab; nil otherwise.
-    func runInSelectedShell(_ line: String) -> TerminalSession.ID? {
+    /// Runs `command` in the selected tab when it's a local shell at its prompt, and returns that tab; nil otherwise.
+    func runInSelectedShell(_ command: SSHCommand) -> TerminalSession.ID? {
         guard let session = selectedSession, session.connectionID == nil, session.kind == .terminal, session.isLive,
-              session.host.run(line) else { return nil }
+              session.host.run(session.host.sharing(command).shellLine) else { return nil }
         return session.id
     }
 
@@ -203,6 +225,7 @@ extension TerminalHost {
         session.host.onExit = { [weak self] status in self?.ended(id, status) }
         session.host.onDisconnect = { [weak self] reason in self?.disconnected(id, reason) }
         session.host.onReconnecting = { [weak self] in self?.reconnecting(id) }
+        session.host.onDropFiles = { [weak self] urls in self?.upload(urls, to: id) }
         if let index = sessions.firstIndex(where: { $0.id == old }), case .ended = sessions[index].state {
             sessions[index] = session // an ended host has nothing left to terminate
         } else {

@@ -26,7 +26,7 @@ struct TerminalWorkspace: View {
                 // Per-session ids, so switching tabs swaps the view and the new one takes the keyboard.
                 // Both fill the tab: the terminal pads itself in its own background (Settings → Terminal), and a
                 // desktop has its notch, inside the id, so a tab switch resets the hover.
-                TerminalHostView(view: session.host.view)
+                TerminalHostView(view: session.host.view, focus: session.host.focusView)
                     .overlay {
                         // A desktop draws black until it's up, and through an automatic retry.
                         if session.kind == .remoteDesktop, session.state == .running, !session.host.isEstablished {
@@ -37,6 +37,7 @@ struct TerminalWorkspace: View {
                     .overlay(alignment: .top) {
                         if let offer = session.passwordOffer { offerBanner(offer, session) } else { copiedBanner(session) }
                     }
+                    .overlay(alignment: .bottom) { uploadBanner(session) }
                     .id(session.id)
                     .overlay(alignment: .leading) { edgeOverlay }
                 switch session.state {
@@ -87,6 +88,38 @@ struct TerminalWorkspace: View {
                     .padding(.top, 6)
                     .accessibilityElement(children: .combine)
                 }
+            }
+        }
+    }
+
+    /// An upload under way (with Cancel) or its outcome, which a finished upload clears after a few seconds.
+    @ViewBuilder private func uploadBanner(_ session: TerminalSession) -> some View {
+        if let notice = session.uploadNotice {
+            HStack(spacing: 8) {
+                switch notice {
+                case .running(let text):
+                    ProgressView().controlSize(.small)
+                    Text(text)
+                    Button("Cancel") { session.uploadTask?.cancel() }
+                case .done(let text):
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Text(text)
+                case .failed(let text):
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Text(text)
+                    Button("OK") { session.uploadNotice = nil }
+                }
+            }
+            .controlSize(.small)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.regularMaterial, in: Capsule())
+            .shadow(radius: 2)
+            .padding(.bottom, 10)
+            .accessibilityElement(children: .combine)
+            .task(id: notice) {
+                guard case .done = notice, (try? await Task.sleep(for: .seconds(5))) != nil else { return }
+                if session.uploadNotice == notice { session.uploadNotice = nil }
             }
         }
     }
@@ -159,6 +192,12 @@ struct TerminalWorkspace: View {
         .background(isSelected ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contextMenu {
             Button("Duplicate") { duplicate(session.connectionID) }
+            if sessions.canUpload(session.id) {
+                Button("Upload File…") {
+                    sessions.selected = session.id
+                    sessions.chooseFilesToUpload(to: session.id)
+                }
+            }
             Button("Close") { close(session) }
         }
     }
@@ -228,7 +267,7 @@ extension TerminalSessions {
 
     /// Gives the selected tab's terminal the keyboard.
     func focusSelected() {
-        guard let view = selectedSession?.host.view else { return }
+        guard let view = selectedSession?.host.focusView else { return }
         view.window?.makeFirstResponder(view)
     }
 
@@ -259,9 +298,12 @@ extension TerminalSessions {
 /// is when a tab is opened or selected.
 private struct TerminalHostView: NSViewRepresentable {
     let view: NSView
+    /// The view in `view` that takes the keyboard.
+    let focus: NSView
 
     func makeNSView(context: Context) -> FocusingContainer {
         let container = FocusingContainer()
+        container.focus = focus
         view.frame = container.bounds
         view.autoresizingMask = [.width, .height]
         container.addSubview(view)
@@ -271,9 +313,11 @@ private struct TerminalHostView: NSViewRepresentable {
     func updateNSView(_ nsView: FocusingContainer, context: Context) {}
 
     final class FocusingContainer: NSView {
+        weak var focus: NSView?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window, let terminal = subviews.first { window.makeFirstResponder(terminal) }
+            if let window, let focus { window.makeFirstResponder(focus) }
         }
     }
 }

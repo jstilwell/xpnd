@@ -6,21 +6,45 @@ import GhosttyKit
 /// is logged or stored.
 @MainActor final class GhosttyTerminalHost: TerminalHost {
     private let surfaceView: GhosttySurfaceView?
+    /// The surface in a `GhosttyScrollView`, or a label when it couldn't start.
     let view: NSView
+    var focusView: NSView { surfaceView ?? view }
     /// Where the helper writes ssh's exit status, since login(1) reports 0 whatever happened.
     private let statusFile = FileManager.default.temporaryDirectory.appending(path: "xpnd-ssh-\(UUID().uuidString)")
     /// A local shell: no helper, no status file, no passwords; it ends (and its tab closes) when the shell exits.
     private let isLocal: Bool
     private var exited = false
     var onExit: ((Int32?) -> Void)?
+    var onDropFiles: (([URL]) -> Void)?
+    /// This tab's connection-sharing socket (`SSHUpload`): an ssh tab's own ssh, or one a shell tab runs for a pick,
+    /// is its master. nil when the temporary folder's path is too long for one.
+    private let controlSocket = SSHUpload.socketPath()
 
     /// The user's login shell in `directory`; xpnd passes libghostty no command.
     init(directory: URL) {
         isLocal = true
         surfaceView = GhosttySurfaceView(runtime: .shared, command: nil, workingDirectory: directory.path, environment: [:])
-        view = surfaceView ?? Self.failureLabel()
+        view = surfaceView.map { GhosttyScrollView(surfaceView: $0) } ?? Self.failureLabel()
         surfaceView?.onChildExited = { [weak self] in self?.finish(0) }
         if surfaceView == nil { DispatchQueue.main.async { [weak self] in self?.finish(nil) } }
+        acceptDrops()
+    }
+
+    func sharing(_ command: SSHCommand) -> SSHCommand {
+        controlSocket.map { SSHUpload.multiplexed(command, socket: $0) } ?? command
+    }
+
+    /// The socket while its ssh runs. ssh removes it when it ends; in a shell tab, ssh must also be what's running now.
+    var uploadSocket: String? {
+        guard let controlSocket, !exited, FileManager.default.fileExists(atPath: controlSocket),
+              isLocal ? foregroundName == "ssh" : true else { return nil }
+        return controlSocket
+    }
+
+    private func acceptDrops() {
+        guard let scrollView = view as? GhosttyScrollView else { return }
+        scrollView.acceptsFiles = { [weak self] in self?.uploadSocket != nil }
+        scrollView.onDropFiles = { [weak self] in self?.onDropFiles?($0) }
     }
 
     /// A local shell asks before it ends only when something runs in it; an ssh tab always asks.
@@ -85,6 +109,7 @@ import GhosttyKit
 
     init(command: SSHCommand) {
         isLocal = false
+        let command = controlSocket.map { SSHUpload.multiplexed(command, socket: $0) } ?? command
         var environment = SSHExec.environment(
             arguments: Array(command.arguments.dropFirst()), statusFile: statusFile,
             executable: Bundle.main.executablePath ?? CommandLine.arguments[0])
@@ -93,9 +118,10 @@ import GhosttyKit
             environment["LANG"] = Self.posixLocale(Locale.current.identifier)
         }
         surfaceView = GhosttySurfaceView(runtime: .shared, command: SSHExec.command, environment: environment)
-        view = surfaceView ?? Self.failureLabel()
+        view = surfaceView.map { GhosttyScrollView(surfaceView: $0) } ?? Self.failureLabel()
         surfaceView?.onChildExited = { [weak self] in self?.childExited() }
         if surfaceView == nil { DispatchQueue.main.async { [weak self] in self?.finish(nil) } }
+        acceptDrops()
     }
 
     deinit {

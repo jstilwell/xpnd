@@ -9,6 +9,9 @@ import GhosttyKit
     private(set) var surface: ghostty_surface_t?
     /// The process ended (libghostty's child-exited action).
     var onChildExited: (() -> Void)?
+    /// libghostty's scrollbar: `total` rows of scrollback and screen, `len` of them shown from row `offset` down.
+    struct Scrollbar: Equatable, Sendable { var total, offset, len: UInt64 }
+    var onScrollbar: ((Scrollbar) -> Void)?
     private var pointer: UnsafeMutableRawPointer { Unmanaged.passUnretained(self).toOpaque() }
     private var markedText = NSMutableAttributedString()
     /// Non-nil while `keyDown` runs `interpretKeyEvents`: text the input method committed for this key.
