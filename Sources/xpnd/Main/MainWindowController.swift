@@ -38,7 +38,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let sessions = TerminalSessions { request in
             switch request {
             case .terminal(let command):
-                LiveTerminalHost(command: command, settings: AppSettings.shared.builtInTerminal)
+                GhosttyTerminalHost(command: command)
             case .remoteDesktop(let config, let password, let gatewayPassword):
                 RDPHost(config: config, password: password, gatewayPassword: gatewayPassword, presentIn: { presenter })
             }

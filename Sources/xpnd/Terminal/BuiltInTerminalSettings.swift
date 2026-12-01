@@ -1,18 +1,67 @@
 import Foundation
 
-/// How the built-in terminal looks and behaves. A plain value type, stored in UserDefaults as JSON.
+/// How the built-in terminal looks and behaves. A plain value type, stored in UserDefaults as JSON; keys a
+/// version didn't have decode to their defaults, so an older stored value keeps working.
 struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
     enum Scheme: String, Codable, CaseIterable, Sendable { case system, light, dark }
     enum Cursor: String, Codable, CaseIterable, Sendable { case block, bar, underline }
+    /// Which Option key types Alt (Meta) instead of special characters; `automatic` is Ghostty's choice for
+    /// the keyboard layout (both keys on U.S. layouts, neither elsewhere).
+    enum OptionAsAlt: String, Codable, CaseIterable, Sendable { case automatic, both, left, right, off }
 
-    /// nil is the system monospaced font.
+    /// nil is JetBrains Mono, which Ghostty has built in.
     var fontName: String?
     var fontSize: Double
     var scheme: Scheme
     var cursor: Cursor
     var cursorBlinks: Bool
     var scrollback: Int
+    /// Ghostty theme names (files in its themes folder); nil is plain black on white, or white on black.
+    var lightTheme: String? = nil
+    var darkTheme: String? = nil
+    var ligatures = true
+    var fontThicken = false
+    /// Line height in percent of the font's own.
+    var lineHeight = 100
+    /// Space around the text, in points.
+    var padding = 4
+    var optionAsAlt = OptionAsAlt.automatic
+    var copyOnSelect = false
+    var hideMouseWhileTyping = false
+    /// Asks before pasting text with a newline, which a shell would run.
+    var pasteProtection = true
 
     static let standard = BuiltInTerminalSettings(
         fontName: nil, fontSize: 13, scheme: .system, cursor: .block, cursorBlinks: true, scrollback: 10_000)
+
+    init(fontName: String?, fontSize: Double, scheme: Scheme, cursor: Cursor, cursorBlinks: Bool, scrollback: Int) {
+        self.fontName = fontName
+        self.fontSize = fontSize
+        self.scheme = scheme
+        self.cursor = cursor
+        self.cursorBlinks = cursorBlinks
+        self.scrollback = scrollback
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let s = Self.standard
+        self.init(
+            fontName: try c.decodeIfPresent(String.self, forKey: .fontName),
+            fontSize: try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? s.fontSize,
+            scheme: try c.decodeIfPresent(Scheme.self, forKey: .scheme) ?? s.scheme,
+            cursor: try c.decodeIfPresent(Cursor.self, forKey: .cursor) ?? s.cursor,
+            cursorBlinks: try c.decodeIfPresent(Bool.self, forKey: .cursorBlinks) ?? s.cursorBlinks,
+            scrollback: try c.decodeIfPresent(Int.self, forKey: .scrollback) ?? s.scrollback)
+        lightTheme = try c.decodeIfPresent(String.self, forKey: .lightTheme)
+        darkTheme = try c.decodeIfPresent(String.self, forKey: .darkTheme)
+        ligatures = try c.decodeIfPresent(Bool.self, forKey: .ligatures) ?? s.ligatures
+        fontThicken = try c.decodeIfPresent(Bool.self, forKey: .fontThicken) ?? s.fontThicken
+        lineHeight = try c.decodeIfPresent(Int.self, forKey: .lineHeight) ?? s.lineHeight
+        padding = try c.decodeIfPresent(Int.self, forKey: .padding) ?? s.padding
+        optionAsAlt = try c.decodeIfPresent(OptionAsAlt.self, forKey: .optionAsAlt) ?? s.optionAsAlt
+        copyOnSelect = try c.decodeIfPresent(Bool.self, forKey: .copyOnSelect) ?? s.copyOnSelect
+        hideMouseWhileTyping = try c.decodeIfPresent(Bool.self, forKey: .hideMouseWhileTyping) ?? s.hideMouseWhileTyping
+        pasteProtection = try c.decodeIfPresent(Bool.self, forKey: .pasteProtection) ?? s.pasteProtection
+    }
 }

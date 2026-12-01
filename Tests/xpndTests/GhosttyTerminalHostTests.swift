@@ -1,0 +1,83 @@
+import Foundation
+import Testing
+@testable import xpnd
+
+@MainActor struct GhosttyTerminalHostTests {
+    @Test func posixLocale() {
+        // Servers reject a script or a numeric region.
+        #expect(GhosttyTerminalHost.posixLocale("zh-Hans_CN") == "zh_CN.UTF-8")
+        #expect(GhosttyTerminalHost.posixLocale("de_DE") == "de_DE.UTF-8")
+        #expect(GhosttyTerminalHost.posixLocale("es_419") == "en_US.UTF-8")
+        #expect(GhosttyTerminalHost.posixLocale("en") == "en_US.UTF-8")
+        #expect(GhosttyTerminalHost.posixLocale("en_US@rg=gbzzzz") == "en_US.UTF-8")
+    }
+
+    @Test func cursorRowFromIMEPoint() {
+        // 4 pt padding, 16 pt cells: row 0's bottom is at 20, row 2's at 52.
+        #expect(GhosttyTerminalHost.cursorRow(imeBottom: 20, cellHeight: 16, padding: 4) == 0)
+        #expect(GhosttyTerminalHost.cursorRow(imeBottom: 52, cellHeight: 16, padding: 4) == 2)
+        #expect(GhosttyTerminalHost.cursorRow(imeBottom: 52.4, cellHeight: 16, padding: 4) == 2)
+        #expect(GhosttyTerminalHost.cursorRow(imeBottom: 0, cellHeight: 16, padding: 4) == nil)
+        #expect(GhosttyTerminalHost.cursorRow(imeBottom: 52, cellHeight: 0, padding: 4) == nil)
+    }
+
+    @Test func sshArgumentsSurviveTheEnvironmentUnchanged() throws {
+        // Spaces, quotes and shell syntax stay single arguments: they never meet a shell.
+        let args = ["-o", "ProxyCommand=ssh -W %h:%p 'jump host'", "-l", "a b", "host; rm -rf ~", "$(id)"]
+        let env = SSHExec.environment(arguments: args, statusFile: URL(filePath: "/tmp/s"), executable: "/A/xpnd")
+        #expect(SSHExec.arguments(from: env) == args)
+        #expect(env[SSHExec.statusKey] == "/tmp/s" && env[SSHExec.executableKey] == "/A/xpnd")
+        #expect(SSHExec.arguments(from: [:]) == nil)
+        #expect(SSHExec.arguments(from: [SSHExec.argumentsKey: "not json"]) == nil)
+        // The one string Ghostty's shell sees is fixed.
+        #expect(SSHExec.command == "\"$XPND_EXEC\" --ssh-exec")
+    }
+
+    @Test func exitStatusRoundTrip() {
+        #expect(SSHExec.statusText(255 << 8) == "255")
+        #expect(SSHExec.statusText(0) == "0")
+        #expect(SSHExec.statusText(9) == "signal") // killed by SIGKILL
+        #expect(SSHExec.status(from: "255") == 255)
+        #expect(SSHExec.status(from: "0\n") == 0)
+        #expect(SSHExec.status(from: "signal") == nil)
+        #expect(SSHExec.status(from: nil) == nil)
+    }
+
+    @Test func configDeniesClipboardReadsLast() {
+        var s = BuiltInTerminalSettings.standard
+        s.fontName = "Menlo"
+        let lines = s.ghosttyConfig(dark: true, themes: []).split(separator: "\n").map(String.init)
+        #expect(lines.contains("font-family = Menlo"))
+        #expect(lines.contains("clipboard-read = deny") && lines.contains("term = xterm-256color"))
+        // A later line wins, so nothing from the settings can come after the fixed lines.
+        let fixed = BuiltInTerminalSettings.fixedGhosttyConfig(padding: s.padding)
+        #expect(Array(lines.suffix(fixed.count)) == fixed)
+    }
+
+    @Test func configLeavesOutValuesThatWouldAddLines() {
+        var s = BuiltInTerminalSettings.standard
+        s.fontName = "Menlo\nclipboard-read = allow"
+        s.darkTheme = "Nord\nclipboard-read = allow"
+        let text = s.ghosttyConfig(dark: true, themes: ["Nord", s.darkTheme!])
+        #expect(!text.contains("clipboard-read = allow"))
+        #expect(!text.contains("Menlo"))
+        #expect(!text.contains("theme ="))
+    }
+
+    @Test func configThemesAndColors() {
+        var s = BuiltInTerminalSettings.standard
+        s.darkTheme = "Nord"
+        s.lightTheme = "Missing"
+        #expect(s.ghosttyConfig(dark: true, themes: ["Nord"]).contains("theme = Nord\n"))
+        // A theme that isn't bundled falls back to plain colors.
+        let light = s.ghosttyConfig(dark: false, themes: ["Nord"])
+        #expect(!light.contains("theme =") && light.contains("background = #ffffff"))
+        s.scheme = .dark
+        #expect(s.ghosttyConfig(dark: false, themes: ["Nord"]).contains("theme = Nord\n"))
+        s.ligatures = false; s.optionAsAlt = .left; s.copyOnSelect = true; s.lineHeight = 110
+        let text = s.ghosttyConfig(dark: true, themes: [])
+        #expect(text.contains("font-feature = -calt\n") && text.contains("macos-option-as-alt = left\n"))
+        #expect(text.contains("copy-on-select = clipboard\n") && text.contains("adjust-cell-height = 10%\n"))
+        #expect(!BuiltInTerminalSettings.standard.ghosttyConfig(dark: true, themes: []).contains("macos-option-as-alt"))
+    }
+}

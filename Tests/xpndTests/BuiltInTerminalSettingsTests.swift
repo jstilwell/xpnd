@@ -15,6 +15,13 @@ struct BuiltInTerminalSettingsTests {
         #expect(try JSONDecoder().decode(BuiltInTerminalSettings.self, from: data) == s)
     }
 
+    @Test func olderStoredSettingsDecodeWithNewDefaults() throws {
+        let old = #"{"fontName":"Menlo","fontSize":15,"scheme":"dark","cursor":"bar","cursorBlinks":false,"scrollback":2000}"#
+        let s = try JSONDecoder().decode(BuiltInTerminalSettings.self, from: Data(old.utf8))
+        #expect(s.fontName == "Menlo" && s.fontSize == 15 && s.scheme == .dark && s.cursor == .bar && s.scrollback == 2000)
+        #expect(s.ligatures && s.lineHeight == 100 && s.optionAsAlt == .automatic && s.pasteProtection && s.darkTheme == nil)
+    }
+
     @MainActor @Test func appSettingsPersists() {
         let defaults = UserDefaults(suiteName: "BuiltInTerminalSettingsTests-\(UUID())")!
         let settings = AppSettings(defaults: defaults)

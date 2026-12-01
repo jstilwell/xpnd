@@ -7,7 +7,6 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
         .package(url: "https://github.com/jpsim/Yams", exact: "6.2.2"),
-        .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.99.2"),
     ],
     targets: [
         .executableTarget(
@@ -15,12 +14,20 @@ let package = Package(
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "Yams", package: "Yams"),
-                .product(name: "SwiftTerm", package: "SwiftTerm"),
+                "GhosttyKit",
                 "xpndRDP",
             ],
-            // Sparkle.framework goes in the app's Contents/Frameworks.
-            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
+            linkerSettings: [
+                // Sparkle.framework goes in the app's Contents/Frameworks.
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
+                // What libghostty (Zig, static) links against: its renderer, fonts and keyboard layouts.
+                .linkedFramework("Metal"), .linkedFramework("QuartzCore"), .linkedFramework("CoreText"),
+                .linkedFramework("CoreVideo"), .linkedFramework("IOSurface"), .linkedFramework("Carbon"),
+                .linkedLibrary("c++"),
+            ]
         ),
+        // libghostty, built by `make ghostty` (bin/build-ghostty.sh); git-ignored.
+        .binaryTarget(name: "GhosttyKit", path: "vendor/GhosttyKit.xcframework"),
         // Static FreeRDP and OpenSSL, built by `make freerdp` (bin/build-freerdp.sh); git-ignored.
         .binaryTarget(name: "FreeRDP", path: "vendor/FreeRDP.xcframework"),
         // The only target that includes FreeRDP's headers.
