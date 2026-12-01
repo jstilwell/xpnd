@@ -222,7 +222,9 @@ private struct MainView: View {
                     details
                 } else {
                     TerminalWorkspace(sessions: sessions, duplicate: duplicate, settings: AppSettings.shared.builtInTerminal,
-                                      saveDisplay: connections.saveDisplay)
+                                      saveDisplay: connections.saveDisplay,
+                                      sidebarShown: model.sidebarVisible(hasTabs: true),
+                                      toggleSidebar: { model.setSidebarVisible(!model.sidebarVisible(hasTabs: true)) })
                         .overlay { if model.editorShown { editorCard } }
                 }
             }

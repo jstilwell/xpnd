@@ -10,6 +10,9 @@ struct TerminalWorkspace: View {
     let settings: BuiltInTerminalSettings
     /// Writes a desktop's display choice to its connection (the notch's "Set as default").
     let saveDisplay: (Connection.ID, RDPOptions.Display) -> Bool
+    /// The sidebar button at the start of the tab bar: the window has no toolbar to hold one.
+    let sidebarShown: Bool
+    let toggleSidebar: () -> Void
     /// A `.system` scheme is read when `apply` runs, so an appearance change re-applies too.
     @Environment(\.colorScheme) private var colorScheme
 
@@ -113,11 +116,20 @@ struct TerminalWorkspace: View {
     }
 
     private var tabBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                ForEach(sessions.sessions) { tab($0) }
+        HStack(spacing: 0) {
+            Button(action: toggleSidebar) {
+                Image(systemName: "sidebar.left").frame(width: 28, height: 24)
             }
-            .padding(.horizontal, 6)
+            .buttonStyle(.borderless)
+            .help(sidebarShown ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar: snippets and connections (⌃⌘S)")
+            .accessibilityLabel(sidebarShown ? "Hide Sidebar" : "Show Sidebar")
+            .padding(.leading, 6)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(sessions.sessions) { tab($0) }
+                }
+                .padding(.horizontal, 6)
+            }
         }
         .padding(.vertical, 4)
     }
