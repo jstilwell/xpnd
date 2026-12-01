@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.9.1 - Unreleased
+## 0.9.1 - 12-01-2026
 
 ### Fixed
 - A folder or connection colour now tints its icon, not its name, in the sidebar, the tabs, the launcher and the quick menu: yellow, green and orange names were hard to read, and a blue name all but vanished on the selection.
