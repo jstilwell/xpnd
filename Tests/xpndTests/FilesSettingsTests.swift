@@ -11,6 +11,17 @@ struct FilesSettingsTests {
         #expect(FilesSettings.ruleKey(for: "a.tar.gz") == "gz")
     }
 
+    /// What Settings → Files' Add Rule accepts: one extension, with or without its dot, in any case.
+    @Test func typedRuleKeys() {
+        #expect(FilesSettings.ruleKey(typed: "conf") == "conf")
+        #expect(FilesSettings.ruleKey(typed: " .YML ") == "yml")
+        #expect(FilesSettings.ruleKey(typed: "") == nil)
+        #expect(FilesSettings.ruleKey(typed: ".") == nil)
+        #expect(FilesSettings.ruleKey(typed: "tar.gz") == nil) // only "gz" would ever match
+        #expect(FilesSettings.ruleKey(typed: "a/b") == nil)
+        #expect(FilesSettings.ruleKey(typed: "a b") == nil)
+    }
+
     @Test func editorPrefersRule() {
         let settings = FilesSettings(defaultEditor: "com.microsoft.VSCode", rules: ["conf": "com.barebones.bbedit"])
         #expect(settings.editor(for: "x.conf") == "com.barebones.bbedit")

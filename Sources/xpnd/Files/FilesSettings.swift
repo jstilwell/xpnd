@@ -28,6 +28,13 @@ struct FilesSettings: Codable, Equatable, Sendable {
         (fileName as NSString).pathExtension.lowercased()
     }
 
+    /// The rule key for an extension typed in Settings (`conf`, `.YML`), or nil when it isn't one extension.
+    static func ruleKey(typed: String) -> String? {
+        let ext = typed.trimmingCharacters(in: .whitespaces).drop { $0 == "." }.lowercased()
+        guard !ext.isEmpty, ext.allSatisfy({ $0.isLetter || $0.isNumber || "-_+~".contains($0) }) else { return nil }
+        return ext
+    }
+
     /// The bundle id to open `fileName` with: its rule, else the default editor; nil means the Mac's default.
     func editor(for fileName: String) -> String? {
         rules[Self.ruleKey(for: fileName)] ?? defaultEditor

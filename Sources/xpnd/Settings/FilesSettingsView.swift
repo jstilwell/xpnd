@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// The Files drawer on SSH tabs, and which apps open which files. Saves at once.
 struct FilesSettingsView: View {
     @Bindable var settings: AppSettings
+    @State private var newExtension = ""
 
     var body: some View {
         Form {
@@ -29,13 +30,15 @@ struct FilesSettingsView: View {
             }
             Section {
                 if settings.files.rules.isEmpty {
-                    Text("No rules yet. Use “Always Open .ext Files With” in the Files drawer to add one.")
+                    Text("No rules yet. Add one below, or use “Always Open .ext Files With” in the Files drawer.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(settings.files.rules.keys.sorted(), id: \.self) { key in
                     LabeledContent(key.isEmpty ? "No extension" : ".\(key)") {
                         HStack {
                             AppLabel(bundleID: settings.files.rules[key], fallback: "Mac default")
+                            Button("Change…") { if let id = Self.chooseApp() { settings.files.rules[key] = id } }
+                                .accessibilityLabel("Change the app for \(key.isEmpty ? "files with no extension" : ".\(key) files")")
                             Button { settings.files.rules[key] = nil } label: {
                                 Image(systemName: "minus.circle")
                             }
@@ -43,6 +46,17 @@ struct FilesSettingsView: View {
                             .accessibilityLabel("Remove rule for \(key.isEmpty ? "files with no extension" : ".\(key) files")")
                         }
                     }
+                }
+                HStack {
+                    TextField("Extension", text: $newExtension, prompt: Text("conf"))
+                        .labelsHidden()
+                        .accessibilityLabel("Extension for a new rule")
+                    Button("Add Rule…") {
+                        guard let key = FilesSettings.ruleKey(typed: newExtension), let id = Self.chooseApp() else { return }
+                        settings.files.rules[key] = id
+                        newExtension = ""
+                    }
+                    .disabled(FilesSettings.ruleKey(typed: newExtension) == nil)
                 }
             } header: {
                 Text("Open by extension")
