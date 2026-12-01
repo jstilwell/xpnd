@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - Terminal tabs have a scrollbar: it shows while you're scrolled back through the history or the pointer is at the right edge, and its knob drags.
+- Upload files to an SSH server: drop Finder files or folders on its tab, or choose Upload File… from the tab's menu or the connection's in the sidebar. xpnd asks which folder (starting at `~`, then the last one) and copies them with scp over the tab's own login, so no password is asked again. Tabs opened before this update need to reconnect first.
+- Upload File… on a Windows desktop tab copies files into its `xpnd` drive, as a drop on the toolbar does.
 
 ## 0.8.0 - 12-01-2026
 

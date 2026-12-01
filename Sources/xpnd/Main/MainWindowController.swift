@@ -120,7 +120,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         model.hideEditor()
         show(selecting: nil)
         if mayReuseShell, case .terminal(let command) = request, AppSettings.shared.builtInTerminal.connectInCurrentTab,
-           let id = sessions.runInSelectedShell(command.shellLine) {
+           let id = sessions.runInSelectedShell(command) {
             sessions.focusSelected()
             return id
         }

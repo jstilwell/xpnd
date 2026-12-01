@@ -127,8 +127,10 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   libghostty app: its config comes from `BuiltInTerminalSettings.ghosttyConfig` (fixed lines last, among them
   `clipboard-read = deny`, which refuses OSC 52 and Kitty reads inside libghostty, and a cleared keymap with only
   copy, paste, select all, font size, clear and scrolling), and it answers libghostty's callbacks (paste, copy,
-  child exited, cursor shape, web links only). `GhosttySurfaceView` is a surface's NSView (keys, input methods,
-  mouse; trimmed from Ghostty's own). `GhosttyTerminalHost` starts a surface whose command is the fixed
+  child exited, cursor shape, scrollbar, web links only). `GhosttySurfaceView` is a surface's NSView (keys, input
+  methods, mouse; trimmed from Ghostty's own), inside a `GhosttyScrollView`: the host's `view`, with an `NSScroller`
+  beside the surface (libghostty owns the surface's layer) that sends `scroll_to_row:N`; `TerminalHost.focusView` is
+  the surface. `GhosttyTerminalHost` starts a surface whose command is the fixed
   `SSHExec.command`: libghostty runs every command through `login(1)` and `bash -c`, and login reports 0 whatever
   happened, so the command starts xpnd itself with `--ssh-exec` (`main.swift`), which reads ssh's argv from the
   environment as JSON, clears login's banner, runs `/usr/bin/ssh` as its child, and writes its exit status to a
@@ -145,6 +147,11 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   row (from libghostty's IME point, so the padding isn't balanced), once per screen. `GhosttyTheme` reads a
   theme file for Settings' previews. `MainWindowController` owns `TerminalSessions` and shows `TerminalWorkspace`
   (tab bar, ended bar, shortcuts, `confirmTerminate`) when any exist, with the editor as an overlay card.
+  Uploads (`TerminalUpload.swift`): every Ghostty host has a socket in the temporary folder (`SSHUpload.socketPath`),
+  and its ssh, or the one a shell tab runs for a pick (`TerminalHost.sharing`), is that socket's master (`-M -S`).
+  A Finder drop on `GhosttyScrollView` (only while the socket is up) or Upload File… (tab and sidebar menus) asks
+  for a folder on the server and runs `/usr/bin/scp` over the socket alone (`SSHUpload.arguments`). On a desktop
+  tab the same calls go to `RDPNotchModel.dropOnNotch`.
   `LaunchPlanner.plan(... preferBuiltIn:)` yields `LaunchPlan.builtInTab` (also the
   `NoTerminalAction.builtIn` choice), which `ConnectionService` hands to its `openTab` closure.
   `ExpansionTargeting` lets snippets expand inside a focused tab, and typed activations there open a new tab.

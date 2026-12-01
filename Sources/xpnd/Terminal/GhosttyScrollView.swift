@@ -11,6 +11,9 @@ import GhosttyKit
     private var bar = GhosttySurfaceView.Scrollbar(total: 0, offset: 0, len: 0)
     private var hovering = false
     private var strip: NSTrackingArea?
+    /// Whether a Finder drag may drop here now: an SSH tab whose login an upload can share.
+    var acceptsFiles: () -> Bool = { false }
+    var onDropFiles: (([URL]) -> Void)?
 
     init(surfaceView: GhosttySurfaceView) {
         self.surfaceView = surfaceView
@@ -26,6 +29,8 @@ import GhosttyKit
         scroller.action = #selector(scrolled)
         scroller.isHidden = true
         addSubview(scroller)
+        // The surface registers no drag types, so a drag over it is offered to this view.
+        registerForDraggedTypes([.fileURL])
         surfaceView.onScrollbar = { [weak self] in
             self?.bar = $0
             self?.refresh()
@@ -51,6 +56,24 @@ import GhosttyKit
     override func mouseExited(with event: NSEvent) {
         hovering = false
         refresh()
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        acceptsFiles() && !Self.files(sender).isEmpty ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        let files = Self.files(sender)
+        guard acceptsFiles(), !files.isEmpty, let onDropFiles else { return false }
+        // After the drag ends: what follows asks where to put them, in a sheet.
+        DispatchQueue.main.async { onDropFiles(files) }
+        return true
+    }
+
+    private static func files(_ info: any NSDraggingInfo) -> [URL] {
+        info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
 
     private func refresh() {

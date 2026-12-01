@@ -68,18 +68,18 @@ import Testing
     @Test func aConnectionRunsInTheSelectedIdleShell() {
         let shell = sessions.openLocal(URL(filePath: "/tmp"))
         hosts.all[0].takesLines = true
-        #expect(sessions.runInSelectedShell("ssh web") == shell)
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "web"])) == shell)
         #expect(hosts.all[0].lines == ["ssh web"])
         hosts.all[0].takesLines = false // busy now
-        #expect(sessions.runInSelectedShell("ssh db") == nil)
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "db"])) == nil)
         #expect(hosts.all[0].lines == ["ssh web"])
     }
 
     @Test func aConnectionNeverRunsInAnSSHTabOrWithNoSelection() {
-        #expect(sessions.runInSelectedShell("ssh web") == nil)
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "web"])) == nil)
         open("web")
         hosts.all[0].takesLines = true // even if a host would take it, only a local tab is asked
-        #expect(sessions.runInSelectedShell("ssh db") == nil)
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "db"])) == nil)
         #expect(hosts.all[0].lines.isEmpty)
     }
 
