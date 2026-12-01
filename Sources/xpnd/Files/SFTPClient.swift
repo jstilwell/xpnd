@@ -234,11 +234,13 @@ actor SFTPClient: RemoteFiles {
         if turns.isEmpty { busy = false } else { turns.removeFirst().resume() } // the turn passes with busy still set
     }
 
-    private func request(_ request: SFTPRequest) async throws(SFTPError) -> SFTPReply {
+    /// `sent` runs once the request is fully written: a failed write never reached the server.
+    private func request(_ request: SFTPRequest, sent: () -> Void = {}) async throws(SFTPError) -> SFTPReply {
         await acquire()
         defer { release() }
         nextID += 1
         try await transport.write(request.encoded(id: nextID))
+        sent()
         let reply = try await nextReply()
         let id: UInt32
         switch reply {
@@ -261,14 +263,15 @@ actor SFTPClient: RemoteFiles {
         return attrs
     }
 
-    private func handle(_ request: SFTPRequest) async throws(SFTPError) -> Data {
-        guard case .handle(_, let h) = try await self.request(request) else { throw .protocolError("expected HANDLE") }
+    private func handle(_ request: SFTPRequest, sent: () -> Void = {}) async throws(SFTPError) -> Data {
+        guard case .handle(_, let h) = try await self.request(request, sent: sent) else { throw .protocolError("expected HANDLE") }
         return h
     }
 
     /// Runs `body` with an open handle and always closes it; the body's error wins over the close's.
-    private func withHandle<T>(_ request: SFTPRequest, _ body: (Data) async throws(SFTPError) -> T) async throws(SFTPError) -> T {
-        let h = try await handle(request)
+    private func withHandle<T>(_ request: SFTPRequest, sent: () -> Void = {},
+                               _ body: (Data) async throws(SFTPError) -> T) async throws(SFTPError) -> T {
+        let h = try await handle(request, sent: sent)
         let result: T
         do { result = try await body(h) } catch {
             _ = try? await self.request(.close(h))
@@ -341,16 +344,16 @@ actor SFTPClient: RemoteFiles {
             throw .status(code: SFTPStatus.failure, message: "cannot read local file")
         }
         defer { try? local.close() }
-        var opened = false
+        var sent = false, opened = false
         do {
-            return try await withHandle(.open(path, flags: flags)) { (h) throws(SFTPError) in
+            return try await withHandle(.open(path, flags: flags), sent: { sent = true }) { (h) throws(SFTPError) in
                 opened = true
                 return try await self.writeChunks(h, from: local)
             }
         } catch {
-            // A status answer to the OPEN means it was refused and truncated nothing; anything later, or no answer, may have.
+            // An OPEN never sent, or answered with a status, truncated nothing; anything later, or no answer, may have.
             switch error {
-            case .status where !opened, .incompleteWrite: throw error
+            case .status where !opened, .closed where !sent, .incompleteWrite: throw error
             case .status(_, let message), .protocolError(let message), .closed(let message): throw .incompleteWrite(message)
             }
         }

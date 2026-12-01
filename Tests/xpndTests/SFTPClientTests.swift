@@ -104,6 +104,25 @@ import Testing
         await client.close()
     }
 
+    /// The OPEN never went out, so nothing was truncated: a plain `.closed`, never `.incompleteWrite`.
+    @Test func overwriteAfterCloseIsClosed() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let remote = tmp.appending(path: "a.txt")
+        try Data("old".utf8).write(to: remote)
+        let local = tmp.appending(path: "local")
+        try Data("new".utf8).write(to: local)
+        let (client, _) = try await connect()
+        await client.close()
+        do {
+            _ = try await client.overwrite(remote.path, from: local)
+            Issue.record("expected a failure")
+        } catch {
+            guard case .closed = error else { Issue.record("expected .closed, got \(error)"); return }
+        }
+        #expect(try Data(contentsOf: remote) == Data("old".utf8))
+    }
+
     @Test func oddNamesRoundTrip() async throws {
         let tmp = try makeFolder()
         defer { try? FileManager.default.removeItem(at: tmp) }
