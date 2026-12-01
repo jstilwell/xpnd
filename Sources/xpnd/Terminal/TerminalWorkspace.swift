@@ -18,8 +18,8 @@ struct TerminalWorkspace: View {
             Divider()
             if let session = sessions.selectedSession {
                 // Per-session ids, so switching tabs swaps the view and the new one takes the keyboard.
-                // A little room around the text; the margin matches the terminal's own background. A
-                // desktop fills the tab, with its notch: inside the id, so a tab switch resets the hover.
+                // Both fill the tab: the terminal pads itself in its own background (Settings → Terminal), and a
+                // desktop has its notch, inside the id, so a tab switch resets the hover.
                 TerminalHostView(view: session.host.view)
                     .overlay {
                         // A desktop draws black until it's up, and through an automatic retry.
@@ -32,8 +32,6 @@ struct TerminalWorkspace: View {
                         if let offer = session.passwordOffer { offerBanner(offer, session) } else { copiedBanner(session) }
                     }
                     .id(session.id)
-                    .padding(session.kind == .remoteDesktop ? 0 : 8)
-                    .background(Color(nsColor: settings.colors.background))
                 switch session.state {
                 case .running: EmptyView()
                 case .ended(let status):

@@ -1,0 +1,129 @@
+import AppKit
+import GhosttyKit
+
+/// Runs `/usr/bin/ssh` in a libghostty surface, through the `SSHExec` helper. Nothing the session shows or types
+/// is logged or stored.
+@MainActor final class GhosttyTerminalHost: TerminalHost {
+    private let surfaceView: GhosttySurfaceView?
+    let view: NSView
+    /// Where the helper writes ssh's exit status, since login(1) reports 0 whatever happened.
+    private let statusFile = FileManager.default.temporaryDirectory.appending(path: "xpnd-ssh-\(UUID().uuidString)")
+    private var exited = false
+    var onExit: ((Int32?) -> Void)?
+
+    init(command: SSHCommand) {
+        var environment = SSHExec.environment(
+            arguments: Array(command.arguments.dropFirst()), statusFile: statusFile,
+            executable: Bundle.main.executablePath ?? CommandLine.arguments[0])
+        // ssh sends LANG on; an app started by launchd usually has none.
+        if ProcessInfo.processInfo.environment["LANG"] == nil {
+            environment["LANG"] = Self.posixLocale(Locale.current.identifier)
+        }
+        surfaceView = GhosttySurfaceView(runtime: .shared, command: SSHExec.command, environment: environment)
+        if let surfaceView {
+            view = surfaceView
+        } else {
+            let label = NSTextField(labelWithString: "The terminal couldn't start.")
+            label.alignment = .center
+            view = label
+        }
+        surfaceView?.onChildExited = { [weak self] in self?.childExited() }
+        if surfaceView == nil { DispatchQueue.main.async { [weak self] in self?.finish(nil) } }
+    }
+
+    deinit {
+        // A tab that ended is removed without `terminate`; its surface still has to go.
+        let view = UncheckedView(view: surfaceView)
+        let file = statusFile
+        DispatchQueue.main.async {
+            view.view?.close()
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// `ll_CC.UTF-8` from a Mac locale identifier. ssh sends LANG on, and a server rejects `zh-Hans_CN` or `es_419`
+    /// ("setlocale: cannot change locale"), so a script or a region that isn't two letters falls back to en_US.
+    static func posixLocale(_ identifier: String) -> String {
+        let parts = identifier.split(separator: "@", maxSplits: 1)[0].split(separator: "_")
+        let language = parts.first?.split(separator: "-").first ?? ""
+        let region = parts.count > 1 ? parts[parts.count - 1] : ""
+        let ok = (2...3).contains(language.count) && language.allSatisfy { $0.isASCII && $0.isLowercase }
+            && region.count == 2 && region.allSatisfy { $0.isASCII && $0.isUppercase }
+        return ok ? "\(language)_\(region).UTF-8" : "en_US.UTF-8"
+    }
+
+    func terminate() {
+        surfaceView?.close()
+        try? FileManager.default.removeItem(at: statusFile)
+    }
+
+    func apply(_ settings: BuiltInTerminalSettings) { GhosttyRuntime.shared.apply(settings) }
+
+    private func childExited() {
+        let status = SSHExec.status(from: try? String(contentsOf: statusFile, encoding: .utf8))
+        try? FileManager.default.removeItem(at: statusFile)
+        finish(status)
+    }
+
+    private func finish(_ status: Int32?) {
+        guard !exited else { return }
+        exited = true
+        onExit?(status)
+    }
+
+    /// The screen above and including the prompt a password last went to, so one prompt never gets two.
+    private var lastPasswordScreen: String?
+
+    func sendPassword(_ password: String) -> Bool {
+        guard let surfaceView, let surface = surfaceView.surface,
+              let screen = Self.screenToCursor(surface, padding: Double(GhosttyRuntime.shared.settings.padding)),
+              screen != lastPasswordScreen,
+              let line = screen.split(separator: "\n", omittingEmptySubsequences: false).last,
+              Self.isPasswordPrompt(String(line)) else { return false }
+        lastPasswordScreen = screen
+        surfaceView.sendCommitted(text: password)
+        surfaceView.sendReturn()
+        return true
+    }
+
+    /// The active screen's text from the top to the end of the cursor's row, which ends it.
+    private static func screenToCursor(_ surface: ghostty_surface_t, padding: Double) -> String? {
+        var x = 0.0, y = 0.0, width = 0.0, height = 0.0
+        ghostty_surface_ime_point(surface, &x, &y, &width, &height)
+        let size = ghostty_surface_size(surface)
+        guard let row = cursorRow(imeBottom: y, cellHeight: height, padding: padding), row < Int(size.rows) else { return nil }
+        let selection = ghostty_selection_s(
+            top_left: ghostty_point_s(tag: GHOSTTY_POINT_ACTIVE, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0),
+            bottom_right: ghostty_point_s(
+                tag: GHOSTTY_POINT_ACTIVE, coord: GHOSTTY_POINT_COORD_EXACT,
+                x: UInt32(max(Int(size.columns) - 1, 0)), y: UInt32(row)),
+            rectangle: false)
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(surface, selection, &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        return String(cString: text.text)
+    }
+
+    /// libghostty gives the cursor as the IME point: the bottom of its cell, in points, below `padding` (unbalanced).
+    static func cursorRow(imeBottom: Double, cellHeight: Double, padding: Double) -> Int? {
+        guard cellHeight > 0 else { return nil }
+        let row = Int(((imeBottom - padding) / cellHeight).rounded()) - 1
+        return row >= 0 ? row : nil
+    }
+
+    /// "[sudo] password for jesse:", "jesse@host's password:", "Password:", and the same in the languages sudo and
+    /// PAM speak (LANG goes to the server). Anything else (a shell prompt above all) would run the password as a
+    /// command and keep it in the shell's history.
+    static func isPasswordPrompt(_ line: String) -> Bool {
+        let line = line.trimmingCharacters(in: .whitespaces).lowercased()
+        return (line.hasSuffix(":") || line.hasSuffix("：")) && passwordWords.contains { line.contains($0) }
+    }
+
+    private static let passwordWords = [
+        "password", "passwort", "mot de passe", "contraseña", "senha", "wachtwoord", "lösenord", "adgangskode",
+        "passord", "salasana", "hasło", "heslo", "parola", "jelszó", "пароль", "κωδικός", "パスワード", "密码", "密碼", "암호",
+    ]
+}
+
+/// The surface view, for the main-queue cleanup in `deinit`.
+private struct UncheckedView: @unchecked Sendable { let view: GhosttySurfaceView? }

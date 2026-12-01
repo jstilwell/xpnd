@@ -18,7 +18,7 @@ enum TabRequest: Equatable {
     }
 }
 
-/// What a session runs in: its view and process (or connection). The live ones wrap SwiftTerm and FreeRDP.
+/// What a session runs in: its view and process (or connection). The live ones wrap libghostty and FreeRDP.
 @MainActor protocol TerminalHost: AnyObject {
     var view: NSView { get }
     /// Called once, on the main actor: exit status 0–255, or nil for a signal or a failed start.
@@ -212,7 +212,7 @@ extension TerminalHost {
         session.passwordOffer?.finish(sent: false)
         let offer = PasswordOffer(label: label, password: password, automatic: automatic)
         session.passwordOffer = offer
-        // shortcut: polls the screen 4×/s while an offer is open; upgrade to SwiftTerm's output handler if it shows in profiles
+        // shortcut: polls the screen 4×/s while an offer is open; upgrade to a libghostty output callback if one appears and this shows in profiles
         let start = ContinuousClock.now // the window runs from the offer, however late the watch first runs
         let watch = Task { @MainActor [weak session] in
             while ContinuousClock.now < start + PasswordOffer.lifetime, !offer.isFinished, let session, session.isLive {

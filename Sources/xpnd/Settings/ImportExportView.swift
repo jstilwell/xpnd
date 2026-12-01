@@ -65,8 +65,6 @@ private struct SnippetImportExport: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460)
-        .frame(minHeight: 320)
         .sheet(isPresented: $previewing) {
             SnippetImportSheet(snippets: incoming?.groups.flatMap(\.snippets) ?? [], risky: risky, taken: taken, cancel: cancelImport) {
                 previewing = false
@@ -272,8 +270,6 @@ private struct ConnectionImportExport: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460)
-        .frame(minHeight: 320)
         .alert(conflicts.count == 1 ? "1 activation string already exists" : "\(conflicts.count) activation strings already exist",
                isPresented: $resolvingConflicts) {
             Button("Skip") { showPreview(.skip) }.keyboardShortcut(.defaultAction)

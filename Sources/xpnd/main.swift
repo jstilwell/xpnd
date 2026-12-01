@@ -1,5 +1,8 @@
 import AppKit
 
+// A built-in terminal tab starts the app again as its ssh helper (SSHExec).
+if CommandLine.arguments.dropFirst().first == SSHExec.flag { SSHExec.runHelper() }
+
 let delegate = AppDelegate()
 let app = NSApplication.shared
 app.delegate = delegate

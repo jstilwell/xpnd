@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Changed
+- The built-in terminal runs on Ghostty's libghostty instead of SwiftTerm: GPU rendering, Ghostty's font handling (JetBrains Mono built in), and its 800-odd colour themes.
+- Settings is a sidebar window like System Settings, with a header on each pane. The terminal's look has its own pane, Appearance, with a live preview; Password Manager is now Passwords and Import/Export is Import & Export.
+
+### Added
+- Settings → Appearance: separate light and dark themes from a searchable list with swatches, line height, ligatures on or off, thicker text, and padding.
+- Settings → Terminal: Option key as Alt (automatic, both, left, right or never), copy selected text, hide the pointer while typing, and asking before pasting several lines into a tab.
+- ⌘+, ⌘− and ⌘0 change a tab's font size; ⌘K clears it.
+
+### Security
+- A link a server prints in a tab opens only if it is a web page (http or https), never a file or another app's URL.
+
 ## 0.5.0 - 11-21-2026
 
 ### Added

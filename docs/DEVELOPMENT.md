@@ -2,7 +2,8 @@
 
 ## Build and run
 
-Requires Xcode (the Makefile uses `xcrun swift`) and CMake (Homebrew's is fine).
+Requires Xcode (the Makefile uses `xcrun swift`) with its Metal toolchain (`xcodebuild -downloadComponent
+MetalToolchain`, for Ghostty's shaders), CMake (Homebrew's is fine), and Apple silicon.
 
 `make freerdp` runs `bin/build-freerdp.sh`: it downloads FreeRDP 3.33.0 and OpenSSL 3.5.9, checks their
 SHA-256s, and builds both static for arm64 and x86_64 into `vendor/FreeRDP.xcframework` (about 5 minutes
@@ -13,6 +14,13 @@ environment and fences Homebrew and MacPorts out of FreeRDP's configure, pins ev
 off (JSON, AAD, Kerberos, smart card, Opus and others, so a stray `certificates.json` or a host library
 can't change the build), and aborts if the configured cache differs. `make app` copies the FreeRDP and
 OpenSSL licences from `vendor/licenses/` into the bundle.
+
+`make ghostty` runs `bin/build-ghostty.sh`: it downloads Ghostty 1.4.0 and Zig 0.17.1 (the Apple silicon build),
+checks their SHA-256s, and builds libghostty universal into `vendor/GhosttyKit.xcframework` (about 3.5 minutes),
+with Ghostty's colour themes in `vendor/ghostty-resources/themes` and every licence libghostty links in
+`vendor/licenses/`. Zig checks each dependency Ghostty fetches against its `build.zig.zon` hashes. Sentry is built
+out. `make app` copies the themes to `Contents/Resources/ghostty/themes`. libghostty's embedding API changes between
+releases: a Ghostty bump means re-reading `include/ghostty.h` against `Sources/xpnd/Terminal/Ghostty*.swift`.
 
 ```sh
 ./bin/run.sh # build it (Apple silicon only) and launch it; --log also streams what it does
@@ -73,8 +81,9 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   (`ConflictChoice`), lists `RiskyAction`s for the import preview (which every import shows), and words the outcome.
 - `PickerPanel` is the search panel opened by the `GlobalShortcut` hotkey (Carbon); `PickerFilter`
   filters it. `AppSettings` keeps preferences in UserDefaults.
-- Settings (`SettingsWindowController`): `GeneralSettingsView`, `TerminalSettingsView`,
-  `RemoteDesktopSettingsView` (with `RDPFields`), `PasswordManagerSettingsView`, and `ImportExportView`. `ShortcutRecorder` records the picker and
+- Settings (`SettingsWindowController`, a `SettingsRootView` sidebar over `SettingsSection`s): `GeneralSettingsView`,
+  `TerminalSettingsView`, `TerminalAppearanceSettingsView` (preview and theme browser), `RemoteDesktopSettingsView`
+  (with `RDPFields`), `PasswordManagerSettingsView`, and `ImportExportView`. `ShortcutRecorder` records the picker and
   launcher hotkeys.
 - The main window (`MainWindowController`): `Sidebar` (with a search that filters snippets through
   `PickerFilter` and connections through `ConnectionFilter`) and `DetailsPane`. Snippets are edited
@@ -113,12 +122,19 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   SSH key item is picked or refreshed) and by `ConnectionService` (when one is missing at connect),
   both through `SSHCommandBuilder.writeKeyFile`. `SSHCommandBuilder` refuses jump-host chains longer
   than `maxJumpHops` (5), because the quoting grows about fourfold per hop.
-- The built-in terminal (`Sources/xpnd/Terminal/`, the only app code that imports SwiftTerm):
-  `TerminalSessions` owns the `TerminalSession`s, each backed by a `TerminalHost`; `LiveTerminalHost`
-  wraps SwiftTerm's `LocalProcessTerminalView` and runs `/usr/bin/ssh` with the argv from
-  `SSHCommandBuilder`; its `ClipboardReadGuard` is the view's `terminalDelegate` and denies the remote
-  host's clipboard reads (OSC 52, OSC 5522). `BuiltInTerminalSettings` (with `+SwiftTerm` mapping) holds font, colors,
-  cursor and scrollback. `MainWindowController` owns `TerminalSessions` and shows `TerminalWorkspace`
+- The built-in terminal (`Sources/xpnd/Terminal/`, the only app code that imports GhosttyKit):
+  `TerminalSessions` owns the `TerminalSession`s, each backed by a `TerminalHost`. `GhosttyRuntime` is the one
+  libghostty app: its config comes from `BuiltInTerminalSettings.ghosttyConfig` (fixed lines last, among them
+  `clipboard-read = deny`, which refuses OSC 52 and Kitty reads inside libghostty, and a cleared keymap with only
+  copy, paste, select all, font size, clear and scrolling), and it answers libghostty's callbacks (paste, copy,
+  child exited, cursor shape, web links only). `GhosttySurfaceView` is a surface's NSView (keys, input methods,
+  mouse; trimmed from Ghostty's own). `GhosttyTerminalHost` starts a surface whose command is the fixed
+  `SSHExec.command`: libghostty runs every command through `login(1)` and `bash -c`, and login reports 0 whatever
+  happened, so the command starts xpnd itself with `--ssh-exec` (`main.swift`), which reads ssh's argv from the
+  environment as JSON, clears login's banner, runs `/usr/bin/ssh` as its child, and writes its exit status to a
+  temporary file the host reads when libghostty says the child exited. A password goes in only on the cursor's
+  row (from libghostty's IME point, so the padding isn't balanced), once per screen. `GhosttyTheme` reads a
+  theme file for Settings' previews. `MainWindowController` owns `TerminalSessions` and shows `TerminalWorkspace`
   (tab bar, ended bar, shortcuts, `confirmTerminate`) when any exist, with the editor as an overlay card.
   `LaunchPlanner.plan(... preferBuiltIn:)` yields `LaunchPlan.builtInTab` (also the
   `NoTerminalAction.builtIn` choice), which `ConnectionService` hands to its `openTab` closure.
