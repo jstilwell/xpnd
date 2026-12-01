@@ -147,15 +147,58 @@ struct FilesDrawerModelTests {
         await m.go(to: "/d")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        await m.upload([dir], into: "/d")
+        await m.upload([dir], into: "/d", replace: { _, _ in .replace })
         #expect(m.problem?.contains("Upload File…") == true)
         #expect(h.user.calls.filter { $0.hasPrefix("create") }.isEmpty)
 
         let file = try url("up.txt", "hello")
-        await m.upload([file], into: "/d")
+        await m.upload([file], into: "/d", replace: { _, _ in Issue.record("nothing to replace"); return .skip })
         #expect(h.user.text("/d/up.txt") == "hello")
         #expect(m.rows.map(\.id) == ["/d/up.txt"])
         #expect(m.problem == nil)
+    }
+
+    @MainActor final class Answers {
+        var asked: [String] = []
+        var answer = FilesDrawerModel.ReplaceChoice.skip
+        func ask(_ name: String, _ more: Bool) -> FilesDrawerModel.ReplaceChoice {
+            asked.append("\(name)\(more ? " +" : "")")
+            return answer
+        }
+    }
+
+    @Test func uploadAsksBeforeReplacing() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        h.user.put("/d/a.txt", "theirs")
+        let m = h.model()
+        await m.go(to: "/d")
+        let answers = Answers()
+
+        await m.upload([try url("a.txt", "mine")], into: "/d", replace: answers.ask)
+        #expect(answers.asked == ["a.txt"])
+        #expect(h.user.text("/d/a.txt") == "theirs")
+        #expect(!h.user.calls.contains("create /d/a.txt"))
+
+        answers.answer = .replace
+        await m.upload([try url("a.txt", "mine")], into: "/d", replace: answers.ask)
+        #expect(answers.asked == ["a.txt", "a.txt"])
+        #expect(h.user.text("/d/a.txt") == "mine")
+        #expect(m.problem == nil)
+    }
+
+    @Test func replaceAllAsksOnce() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        h.user.put("/d/a", "old")
+        h.user.put("/d/b", "old")
+        let m = h.model()
+        await m.go(to: "/d")
+        let answers = Answers()
+        answers.answer = .replaceAll
+        await m.upload([try url("a", "new"), try url("new", "new"), try url("b", "new")], into: "/d", replace: answers.ask)
+        #expect(answers.asked == ["a +"])
+        #expect(h.user.text("/d/a") == "new" && h.user.text("/d/b") == "new" && h.user.text("/d/new") == "new")
     }
 
     @Test func downloadReplacesOnlyWhenWhole() async throws {

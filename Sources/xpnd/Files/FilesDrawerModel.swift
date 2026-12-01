@@ -156,20 +156,44 @@ import Observation
         }
     }
 
-    func upload(_ urls: [URL], into folder: String) async {
+    enum ReplaceChoice { case replace, skip, replaceAll }
+
+    /// Sends Finder files into `folder`. A name already there is replaced only when `replace` (asked with the name, and
+    /// whether more files follow) says so: OpenSSH answers an exclusive create of an existing file with a bare FAILURE,
+    /// so each target is looked up first.
+    func upload(_ urls: [URL], into folder: String, replace: (_ name: String, _ more: Bool) async -> ReplaceChoice) async {
         await act { files in
             var refusal: String?
-            for url in urls {
+            var replaceAll = false
+            for (index, url) in urls.enumerated() {
                 let name = url.lastPathComponent
+                let target = Self.child(folder, name)
                 if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                     refusal = "“\(name)” is a folder. Use Upload File… to send files."
                 } else if !Self.isSendable(name) {
                     refusal = Self.unusable
                 } else {
-                    try await files.create(Self.child(folder, name), from: url)
+                    if !replaceAll, try await Self.exists(target, files) {
+                        switch await replace(name, index < urls.count - 1) {
+                        case .skip: continue
+                        case .replaceAll: replaceAll = true
+                        case .replace: break
+                        }
+                    }
+                    try await files.create(target, from: url)
                 }
             }
             return refusal
+        }
+    }
+
+    private static func exists(_ path: String, _ files: any RemoteFiles) async throws(SFTPError) -> Bool {
+        do throws(SFTPError) {
+            _ = try await files.stat(path)
+            return true
+        } catch {
+            if case .status(SFTPStatus.noSuchFile, _) = error { return false }
+            throw error
         }
     }
 

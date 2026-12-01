@@ -247,13 +247,28 @@ private struct FilesList: View {
         Task {
             let response = if let window { await panel.beginSheetModal(for: window) } else { panel.runModal() }
             guard response == .OK else { return }
-            await model.upload(panel.urls, into: folder)
+            await model.upload(panel.urls, into: folder, replace: askReplace)
         }
     }
 
     private func upload(_ urls: [URL], into folder: String) {
         guard !urls.isEmpty else { return }
-        Task { await model.upload(urls, into: folder) }
+        Task { await model.upload(urls, into: folder, replace: askReplace) }
+    }
+
+    /// "Replace “name” on web1?" with Skip (the default), Replace, and Replace All while more files follow.
+    private func askReplace(_ name: String, more: Bool) async -> FilesDrawerModel.ReplaceChoice {
+        let alert = NSAlert()
+        alert.messageText = "Replace “\(name)” on \(connectionName)?"
+        alert.informativeText = "A file with that name is already there. Replacing it overwrites its contents."
+        alert.addButton(withTitle: "Skip")
+        alert.addButton(withTitle: "Replace").hasDestructiveAction = true
+        if more { alert.addButton(withTitle: "Replace All").hasDestructiveAction = true }
+        return switch await ask(alert, in: window) {
+        case .alertSecondButtonReturn: .replace
+        case .alertThirdButtonReturn: .replaceAll
+        default: .skip
+        }
     }
 
     /// Where New Folder, an upload or a drop on `row` goes: into a folder row, else beside the row's file.
