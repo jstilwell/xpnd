@@ -247,7 +247,7 @@ private struct MainView: View {
                                       saveDisplay: connections.saveDisplay,
                                       sidebarShown: model.sidebarShowing(hasTabs: true, mode: mode),
                                       toggleSidebar: { model.toggleSidebar(hasTabs: true, mode: mode) },
-                                      edgeOverlay: mode == .hover ? AnyView(HoverSidebar(shown: $model.overlayShown) { floatingSidebar }) : nil)
+                                      edgeOverlay: edgeOverlay(mode))
                         .overlay { if model.editorShown { editorCard } }
                 }
             }
@@ -268,6 +268,12 @@ private struct MainView: View {
         .onChange(of: editing.store.library) { reselect() }
         .onChange(of: connections.library) { reselectConnection() }
         .onChange(of: model.selection, initial: true) { remember() }
+    }
+
+    /// At the terminal's left edge: the sliding sidebar in mouse-over mode, else a tab that shows the hidden column.
+    private func edgeOverlay(_ mode: SidebarMode) -> AnyView? {
+        if mode == .hover { return AnyView(HoverSidebar(shown: $model.overlayShown) { floatingSidebar }) }
+        return model.sidebarShown ? nil : AnyView(SidebarEdgeTab { model.toggleSidebar(hasTabs: true, mode: mode) })
     }
 
     private var details: some View {
@@ -353,6 +359,34 @@ private struct MainView: View {
 /// Mouse-over mode: a thin strip at the terminal's left edge that, after a pause, slides the sidebar out over the
 /// terminal (no column, so the shell never reflows); it goes when the pointer leaves it. The pause keeps a text
 /// selection started at the edge from opening it.
+/// Pointing at the window's left edge, with the sidebar column hidden, slides out a tab that shows it again.
+/// The hover zone widens to the tab while it shows, so moving onto the tab doesn't end the hover.
+private struct SidebarEdgeTab: View {
+    let show: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Color.clear
+            if hovering {
+                Button(action: show) {
+                    Image(systemName: "sidebar.left").frame(width: 24, height: 52)
+                }
+                .buttonStyle(.plain)
+                .background(.regularMaterial, in: UnevenRoundedRectangle(bottomTrailingRadius: 8, topTrailingRadius: 8))
+                .shadow(color: .black.opacity(0.25), radius: 3, x: 1)
+                .help("Show Sidebar (⌃⌘S)")
+                .accessibilityLabel("Show Sidebar")
+                .transition(.move(edge: .leading))
+            }
+        }
+        .frame(width: hovering ? 32 : 6)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { inside in withAnimation(.easeOut(duration: 0.15)) { hovering = inside } }
+    }
+}
+
 private struct HoverSidebar<Content: View>: View {
     @Binding var shown: Bool
     @ViewBuilder let content: () -> Content
