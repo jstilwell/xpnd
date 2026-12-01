@@ -123,7 +123,11 @@ enum SFTPConnector {
         return try await withTaskCancellationHandler { () async throws(SFTPError) -> Data in
             while true {
                 let bytes = await process.readStdout()
-                guard !bytes.isEmpty else { throw .closed(state.failure ?? endReason(process)) }
+                if bytes.isEmpty {
+                    if let failure = state.failure { throw .closed(failure) }
+                    await process.stderrEnd(within: .milliseconds(500))
+                    throw .closed(state.failure ?? endReason(process))
+                }
                 switch state.stdout(bytes) {
                 case .ready(let pending): return pending
                 case .failed(let message): throw .closed(message)
@@ -133,7 +137,7 @@ enum SFTPConnector {
         } onCancel: { state.fail("Cancelled.") }
     }
 
-    /// stdout can end before the watcher reads stderr's last chunk, so the reason comes from the tail.
+    /// stdout can end before the watcher reads stderr's last chunk, so the reason comes from the whole tail.
     private static func endReason(_ process: SFTPProcess) -> String {
         var probe = SudoHandshake()
         if case .failed(let message) = probe.stderr(Data(process.stderrTail.utf8)) { return message }

@@ -124,6 +124,15 @@ import Testing
         }
     }
 
+    /// stdout ends first and sudo's complaint reaches stderr after it: the reason still comes from stderr.
+    @Test func connectWaitsForStderrAfterStdoutEnds() async {
+        let script = #"printf 'xpnd-sudo-prompt:' >&2; read pw; exec 1>&-; sleep 0.05; echo 'sudo: 1 incorrect password attempt' >&2; exit 1"#
+        await #expect(throws: SFTPError.closed("The sudo password was refused.")) {
+            _ = try await SFTPConnector.connect(
+                executable: URL(filePath: "/bin/sh"), arguments: ["-c", script], asRoot: true, password: { "nope" })
+        }
+    }
+
     @Test func connectTimesOut() async {
         let start = ContinuousClock.now
         await #expect(throws: SFTPError.closed("sudo didn't finish starting the file server.")) {

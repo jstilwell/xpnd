@@ -60,6 +60,8 @@ private final class ChunkReader: @unchecked Sendable {
     }
 
     var bufferedBytes: Int { cond.lock(); defer { cond.unlock() }; return buffered }
+    /// True once the stream has ended, every chunk passed to `onChunk` by then.
+    var hasEnded: Bool { cond.lock(); defer { cond.unlock() }; return finished }
 
     private func waitForRoom() {
         cond.lock()
@@ -193,6 +195,14 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
 
     /// Wakes a pending `readStderr()` with empty `Data`, and every later one. `stderrTail` keeps updating.
     func stopReadingStderr() { stderr.stop() }
+
+    /// Waits up to `limit` for stderr to end, so `stderrTail` holds all the process wrote; stdout may end first.
+    func stderrEnd(within limit: Duration) async {
+        let deadline = ContinuousClock.now + limit
+        while !stderr.hasEnded, ContinuousClock.now < deadline {
+            do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
+        }
+    }
 
     func close() {
         lock.lock()
