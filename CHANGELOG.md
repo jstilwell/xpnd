@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.7.0 - 12-01-2026
 
 ### Added
 - xpnd opens into a terminal: a launch other than at login opens the window with a shell tab in your home folder, or the folder set in Settings → Terminal → "Start new terminals in". "Open a terminal tab when xpnd starts" turns it off.
