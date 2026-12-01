@@ -27,6 +27,8 @@ import Foundation
 
     /// What `realpath(".")` answers.
     var home = "."
+    /// Makes `list` suspend, so two calls can overlap.
+    var listDelay = Duration.zero
 
     /// Someone else changed the file on the server.
     func touch(_ path: String) {
@@ -60,11 +62,13 @@ import Foundation
 
     func realpath(_ path: String) async throws(SFTPError) -> String {
         try check("realpath", path)
-        return path == "." ? home : path
+        if path == "." { return home }
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     func list(_ path: String) async throws(SFTPError) -> [SFTPEntry] {
         try check("list", path)
+        try? await Task.sleep(for: listDelay)
         if path != "/", files[path]?.1.isDirectory != true { throw .status(code: SFTPStatus.noSuchFile, message: "No such file") }
         let prefix = path.hasSuffix("/") ? path : path + "/"
         return files.filter { $0.key.hasPrefix(prefix) && !$0.key.dropFirst(prefix.count).contains("/") }

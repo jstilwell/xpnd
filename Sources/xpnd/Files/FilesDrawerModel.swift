@@ -27,6 +27,10 @@ import Observation
     @ObservationIgnored private var expandedPaths: Set<String> = []
     /// Bumped by every action that replaces the rows, so a slower one that finishes later is dropped.
     @ObservationIgnored private var generation = 0
+    /// Folders whose rows are being fetched, so a second tap doesn't insert them twice.
+    @ObservationIgnored private var expanding: Set<String> = []
+
+    private enum Outcome { case shown, failed, superseded }
 
     init(
         client: @escaping @MainActor (Bool) async throws(SFTPError) -> any RemoteFiles,
@@ -43,27 +47,40 @@ import Observation
     // MARK: Browsing
 
     func start() async {
+        var began = generation
         var failure: String?
         var candidates: [String] = []
         if let folder = await shellFolder() { candidates.append(folder) }
         if let lastFolder { candidates.append(lastFolder) }
+        // Anything that moved the view while the shell was asked wins.
+        guard generation == began else { return }
         for folder in candidates {
-            if await show(folder, missing: "No such folder.") { return }
-            failure = problem
+            switch await show(folder) {
+            case .shown, .superseded: return
+            case .failed:
+                failure = problem
+                began = generation
+            }
         }
         do {
             let files = try await client(asRoot)
             let home = try await files.realpath(".")
-            if await show(home, missing: "No such folder.") { return }
+            guard generation == began else { return }
+            if await show(home) != .failed { return }
         } catch { failure = Self.text(error, missing: "No such folder.") }
-        problem = problem ?? failure
+        if generation == began { problem = problem ?? failure }
     }
 
-    func go(to folder: String) async { _ = await show(folder, missing: "No such folder.") }
+    /// `folder` is what the user typed or picked: `~`, a relative path and a trailing slash all work.
+    func go(to folder: String) async {
+        let typed = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return }
+        _ = await show(typed, typed: true)
+    }
 
     func up() async { await go(to: Self.parent(of: path)) }
 
-    func refresh() async { _ = await show(path, missing: "No such folder.", keepingOpenFolders: true) }
+    func refresh() async { _ = await show(path, keepingOpenFolders: true) }
 
     func goToShellFolder() async {
         guard let folder = await shellFolder() else {
@@ -77,10 +94,10 @@ import Observation
         guard on != asRoot else { return }
         let before = asRoot
         asRoot = on
-        if await show(path, missing: "No such folder.", keepingOpenFolders: true) { return }
+        guard await show(path, keepingOpenFolders: true) == .failed else { return }
         let reason = problem
         asRoot = before
-        if before != on, before { _ = await show(path, missing: "No such folder.", keepingOpenFolders: true) }
+        if before { _ = await show(path, keepingOpenFolders: true) }
         problem = reason
     }
 
@@ -93,6 +110,8 @@ import Observation
             rows.removeSubrange((at + 1) ..< end)
             return
         }
+        guard expanding.insert(row.id).inserted else { return }
+        defer { expanding.remove(row.id) }
         let mine = generation
         loading = true
         defer { if mine == generation { loading = false } }
@@ -174,7 +193,7 @@ import Observation
     }
 
     /// Lists `folder` and, on success, makes it the current one. A failure leaves everything as it was.
-    private func show(_ folder: String, missing: String, keepingOpenFolders: Bool = false) async -> Bool {
+    private func show(_ folder: String, typed: Bool = false, keepingOpenFolders: Bool = false) async -> Outcome {
         generation += 1
         let mine = generation
         loading = true
@@ -183,19 +202,32 @@ import Observation
         if !keepingOpenFolders { expandedPaths = [] }
         do {
             let files = try await client(asRoot)
-            let list = try await rowsIn(folder, depth: 0, files: files)
-            guard mine == generation else { return false }
-            path = folder
+            let target = typed ? try await resolve(folder, files) : folder
+            let list = try await rowsIn(target, depth: 0, files: files)
+            guard mine == generation else { return .superseded }
+            path = target
             rows = list
             problem = nil
-            return true
+            return .shown
         } catch {
-            if mine == generation {
-                expandedPaths = saved
-                problem = Self.text(error, missing: missing)
-            }
-            return false
+            guard mine == generation else { return .superseded }
+            expandedPaths = saved
+            problem = Self.text(error, missing: "No such folder.")
+            return .failed
         }
+    }
+
+    /// A typed path as an absolute, normalised one: `~` is the home folder, a relative path starts at the current folder.
+    private func resolve(_ typed: String, _ files: any RemoteFiles) async throws(SFTPError) -> String {
+        var full = typed
+        if typed == "~" || typed.hasPrefix("~/") {
+            let home = try await files.realpath(".")
+            full = typed == "~" ? home : Self.child(home, String(typed.dropFirst(2)))
+        } else if !typed.hasPrefix("/") {
+            full = Self.child(path, typed)
+        }
+        while full.count > 1, full.hasSuffix("/") { full.removeLast() }
+        return try await files.realpath(full)
     }
 
     /// The rows of `folder`, with each folder in `expandedPaths` followed by its own rows. A folder that can't be read

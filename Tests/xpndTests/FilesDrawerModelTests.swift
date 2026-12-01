@@ -8,6 +8,7 @@ struct FilesDrawerModelTests {
         let user = FakeRemoteFiles()
         let root = FakeRemoteFiles()
         var shell: String?
+        var shellDelay = Duration.zero
         var rootError: SFTPError?
         private(set) var requested: [Bool] = []
 
@@ -18,7 +19,10 @@ struct FilesDrawerModelTests {
                     if asRoot, let rootError { throw rootError }
                     return asRoot ? root : user
                 },
-                shellFolder: { [self] in shell },
+                shellFolder: { [self] in
+                    try? await Task.sleep(for: shellDelay)
+                    return shell
+                },
                 lastFolder: last)
         }
     }
@@ -234,5 +238,63 @@ struct FilesDrawerModelTests {
         let ids = m.rows.map(\.id)
         #expect(ids == ["/d/sub"] || ids == ["/d/sub", "/d/sub/f"])
         #expect(m.rows[0].expanded == (ids.count == 2))
+    }
+
+    @Test func typedPathsAreResolved() async {
+        let h = Harness()
+        h.user.home = "/home/me"
+        h.user.folder("/home/me")
+        h.user.folder("/home/me/x")
+        h.user.folder("/d")
+        h.user.folder("/d/sub")
+        h.user.put("/d/f", "")
+        let m = h.model()
+        await m.go(to: "~/x")
+        #expect(m.path == "/home/me/x")
+        await m.go(to: "~")
+        #expect(m.path == "/home/me")
+        await m.go(to: "/d/")
+        #expect(m.path == "/d")
+        #expect(m.rows.map(\.id) == ["/d/sub", "/d/f"])
+        await m.go(to: "sub")
+        #expect(m.path == "/d/sub")
+        await m.up()
+        #expect(m.path == "/d")
+        await m.go(to: "  ")
+        #expect(m.path == "/d")
+        #expect(m.problem == nil)
+        await m.go(to: "nope")
+        #expect(m.path == "/d")
+        #expect(m.problem == "No such folder.")
+    }
+
+    @Test func navigationDuringStartWins() async throws {
+        let h = Harness()
+        h.user.folder("/srv")
+        h.user.folder("/mine")
+        h.shell = "/srv"
+        h.shellDelay = .milliseconds(300)
+        let m = h.model(last: "/mine")
+        async let started: Void = m.start()
+        try await Task.sleep(for: .milliseconds(50))
+        await m.go(to: "/mine")
+        await started
+        #expect(m.path == "/mine")
+        #expect(!h.user.calls.contains("list /srv"))
+    }
+
+    @Test func doubleExpandInsertsOnce() async {
+        let h = Harness()
+        h.user.folder("/d")
+        h.user.folder("/d/sub")
+        h.user.put("/d/sub/f", "")
+        let m = h.model()
+        await m.go(to: "/d")
+        let row = m.rows[0]
+        h.user.listDelay = .milliseconds(50)
+        async let a: Void = m.toggle(row)
+        async let b: Void = m.toggle(row)
+        _ = await (a, b)
+        #expect(m.rows.map(\.id) == ["/d/sub", "/d/sub/f"])
     }
 }
