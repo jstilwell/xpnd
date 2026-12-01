@@ -84,4 +84,25 @@ struct EditFolderTests {
         while counter.n < 2 && Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
         #expect(counter.n >= 2)
     }
+
+    @Test @MainActor func watcherSeesInPlaceWrite() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "xpnd-watch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "a.txt")
+        try Data("one".utf8).write(to: file)
+        let counter = Counter()
+        let watcher = SaveWatcher(file: file) { counter.n += 1 }
+        defer { watcher.cancel() }
+        for _ in 1...2 {
+            try await Task.sleep(for: .seconds(1))
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data("more".utf8))
+            try handle.close()
+        }
+        let deadline = Date().addingTimeInterval(30)
+        while counter.n < 2 && Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(counter.n >= 2)
+    }
 }

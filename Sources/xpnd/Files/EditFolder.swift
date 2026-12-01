@@ -41,35 +41,63 @@ enum EditFolder {
     }
 }
 
-/// Calls `onSave` (on the main actor, after a quiet `debounce`) when something in the file's folder changes.
-/// The folder is watched, not the file: most editors save by renaming a new file over the old one, which would
-/// leave a descriptor on the file pointing at the replaced inode.
+/// Calls `onSave` (on the main actor, after a quiet `debounce`) when the file may have been saved. Two signals:
+/// the file's folder (a rename over the file, which leaves a descriptor on the file itself on the old inode) and
+/// a 1 s poll of the file's date and size (an in-place write, which a folder event never reports). If the folder
+/// can't be opened the poll alone runs. Spurious fires are fine; a missed save is not.
 final class SaveWatcher: @unchecked Sendable {
-    private let source: DispatchSourceFileSystemObject
+    private let source: DispatchSourceFileSystemObject?
+    private let timer: DispatchSourceTimer
     private let lock = NSLock()
     private var pending: Task<Void, Never>?
+    private var lastSeen: [Int64]
+    private let file: URL
+    private let debounce: Duration
+    private let onSave: @MainActor () -> Void
 
     init(file: URL, debounce: Duration = .milliseconds(300), onSave: @escaping @MainActor () -> Void) {
+        self.file = file
+        self.debounce = debounce
+        self.onSave = onSave
+        lastSeen = Self.stamp(file)
         let fd = open(file.deletingLastPathComponent().path, O_EVTONLY)
-        source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .global())
-        source.setEventHandler { [weak self] in
+        source = fd < 0 ? nil : DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .global())
+        timer = DispatchSource.makeTimerSource(queue: .global())
+        source?.setEventHandler { [weak self] in self?.fire() }
+        source?.setCancelHandler { close(fd) }
+        source?.resume()
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in
             guard let self else { return }
-            lock.lock(); defer { lock.unlock() }
-            pending?.cancel()
-            pending = Task { @MainActor in
-                try? await Task.sleep(for: debounce)
-                if !Task.isCancelled { onSave() }
-            }
+            let now = Self.stamp(file)
+            lock.lock(); let changed = now != lastSeen; lastSeen = now; lock.unlock()
+            if changed { fire() }
         }
-        source.setCancelHandler { close(fd) }
-        source.resume()
+        timer.resume()
+    }
+
+    private static func stamp(_ file: URL) -> [Int64] {
+        var info = stat()
+        guard stat(file.path, &info) == 0 else { return [] }
+        return [Int64(info.st_mtimespec.tv_sec), Int64(info.st_mtimespec.tv_nsec), Int64(info.st_size)]
+    }
+
+    private func fire() {
+        lock.lock(); defer { lock.unlock() }
+        pending?.cancel()
+        let (debounce, onSave) = (debounce, onSave)
+        pending = Task { @MainActor in
+            try? await Task.sleep(for: debounce)
+            if !Task.isCancelled { onSave() }
+        }
     }
 
     func cancel() {
-        source.cancel()
+        source?.cancel()
+        timer.cancel()
         lock.lock(); defer { lock.unlock() }
         pending?.cancel()
     }
 
-    deinit { source.cancel() }
+    deinit { cancel() }
 }
