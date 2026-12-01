@@ -49,6 +49,9 @@ final class MainWindowModel {
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let model: MainWindowModel
     let sessions: TerminalSessions
+    private let fileSessions: FileSessions
+    /// Files opened from the drawer, app-wide: each save goes back over a live tab of the connection it came from.
+    let remoteEditing: RemoteEditing
     private let cancelPasswordPhase: () -> Void
     private let connectionEditing: ConnectionEditing
     private let snippetEditing: SnippetEditing
@@ -56,7 +59,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     init(store: SnippetStore, connections: ConnectionStore, provider: @escaping @MainActor () -> any CredentialProvider,
          preferredAccount: @escaping @MainActor () -> String?, keysDirectory: URL,
          connect: @escaping (Connection.ID, _ sudo: Bool) -> Void, duplicate: @escaping (Connection.ID?) -> Void,
-         cancelPasswordPhase: @escaping () -> Void, openSettings: @escaping () -> Void) {
+         cancelPasswordPhase: @escaping () -> Void, openSettings: @escaping () -> Void,
+         sudoPassword: @escaping @MainActor (Connection.ID) async -> String?) {
         let model = MainWindowModel()
         self.model = model
         weak var presenter: NSWindow? // set below, once the window exists
@@ -72,12 +76,43 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         self.sessions = sessions
         self.cancelPasswordPhase = cancelPasswordPhase
+        let fileSessions = FileSessions(sudoPassword: sudoPassword)
+        self.fileSessions = fileSessions
+        weak var edits: RemoteEditing? // set below, for notify
+        let remoteEditing = RemoteEditing(
+            files: { id, asRoot throws(SFTPError) in
+                guard let socket = sessions.fileSocket(for: id, preferring: sessions.selected) else { throw .closed("not connected") }
+                return try await fileSessions.client(socket: socket, asRoot: asRoot, connectionID: id)
+            },
+            confirmOverwrite: { file in
+                let alert = NSAlert()
+                alert.messageText = "“\((file.remotePath as NSString).lastPathComponent)” changed on \(file.connectionName)"
+                alert.informativeText = "It changed on the server after you opened it. Overwrite it with your copy, or keep yours on this Mac without uploading?"
+                alert.addButton(withTitle: "Overwrite")
+                alert.addButton(withTitle: "Keep Mine")
+                if await ask(alert, in: presenter) == .alertFirstButtonReturn { return true }
+                NSWorkspace.shared.activateFileViewerSelecting([file.localURL])
+                return false
+            },
+            notify: { id, notice in
+                switch notice {
+                case .waiting(_, let file), .failed(_, let file, _):
+                    guard edits?.edited[file] != nil else { return } // discarded meanwhile: a Retry would do nothing
+                case .saved: break
+                }
+                let socket = sessions.fileSocket(for: id, preferring: sessions.selected)
+                let tab = socket.flatMap { socket in sessions.sessions.first { $0.host.uploadSocket == socket } } ?? sessions.selectedSession
+                tab?.editNotice = notice
+            },
+            openApp: Self.open)
+        edits = remoteEditing
+        self.remoteEditing = remoteEditing
         let editing = ConnectionEditing(
             store: connections, snippets: store, provider: provider, preferredAccount: preferredAccount,
             keysDirectory: keysDirectory, connect: connect,
             disconnect: { id in
                 guard let session = sessions.session(for: id), session.isLive else { return }
-                confirmTerminate(count: 1, in: NSApp.keyWindow) { sessions.close(session.id) }
+                confirmClose(session, in: sessions, editing: remoteEditing, window: NSApp.keyWindow)
             },
             showSession: { id in
                 guard let session = sessions.session(for: id) else { return }
@@ -90,7 +125,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         self.snippetEditing = snippetEditing
         let host = NSHostingController(rootView: MainView(
             model: model, connections: editing, editing: snippetEditing, sessions: sessions,
-            duplicate: duplicate, openSettings: openSettings))
+            duplicate: duplicate, openSettings: openSettings, fileSessions: fileSessions, remoteEditing: remoteEditing))
         // The SwiftUI minimum becomes the window's; the user sizes it from there.
         host.sizingOptions = [.minSize]
         let window = NSWindow(contentViewController: host)
@@ -101,6 +136,47 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         presenter = window
         super.init(window: window)
         window.delegate = self
+        followTabs()
+    }
+
+    /// `url` in `bundleID`'s app; a rule whose app is gone falls back to the default editor, then the Mac's default
+    /// app for the file, then for plain text.
+    private static func open(_ url: URL, with bundleID: String?) {
+        let workspace = NSWorkspace.shared
+        let app = bundleID.flatMap(workspace.urlForApplication(withBundleIdentifier:))
+            ?? AppSettings.shared.files.defaultEditor.flatMap(workspace.urlForApplication(withBundleIdentifier:))
+            ?? workspace.urlForApplication(toOpen: url) ?? workspace.urlForApplication(toOpen: .plainText)
+        guard let app else { return _ = workspace.open(url) }
+        workspace.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// On every change of tabs: closes the file sessions of logins that ended, and deletes a connection's copies once
+    /// it has no tab and every edit reached the server.
+    private func followTabs() {
+        let referenced = withObservationTracking {
+            Set(sessions.sessions.compactMap { $0.connectionID ?? $0.runConnectionID })
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followTabs() }
+        }
+        fileSessions.prune(liveSockets: Set(sessions.sessions.compactMap(\.host.uploadSocket)))
+        for id in Set(remoteEditing.edited.values.map(\.connectionID)).subtracting(referenced) where !remoteEditing.hasUnsent(id) {
+            remoteEditing.discard(id)
+        }
+    }
+
+    /// The servers with edits that haven't reached them, for the quit question; `withTabs`, only those of connections
+    /// with a tab, for closing the window.
+    func unsentServers(withTabs: Bool = false) -> [String] {
+        let tabs = Set(sessions.sessions.compactMap { $0.connectionID ?? $0.runConnectionID })
+        return Dictionary(grouping: remoteEditing.edited.values, by: \.connectionID)
+            .compactMap { id, copies in (!withTabs || tabs.contains(id)) && remoteEditing.hasUnsent(id) ? copies.first?.connectionName : nil }
+            .sorted()
+    }
+
+    /// The selected tab, while View → Show/Hide Files applies to it.
+    var filesTab: TerminalSession? {
+        guard window?.isVisible == true, let tab = sessions.selectedSession, tab.offersFiles else { return nil }
+        return tab
     }
 
     @available(*, unavailable)
@@ -184,6 +260,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        let servers = unsentServers(withTabs: true)
+        if !servers.isEmpty {
+            confirmUnsentEdits(on: servers, in: sender) { [weak self] in
+                self?.sessions.terminateAll()
+                self?.cancelPasswordPhase()
+                sender.close()
+            }
+            return false
+        }
         guard sessions.confirmCount > 0 else {
             sessions.terminateAll() // idle shells end with the window, unasked
             return true
@@ -209,6 +294,8 @@ private struct MainView: View {
     let sessions: TerminalSessions
     let duplicate: (Connection.ID?) -> Void
     let openSettings: () -> Void
+    let fileSessions: FileSessions
+    let remoteEditing: RemoteEditing
     /// A reload from disk gives snippets new ids, so the selected group or snippet is found again by
     /// its name or keyword.
     @State private var selectedName: String?
@@ -247,7 +334,8 @@ private struct MainView: View {
                                       saveDisplay: connections.saveDisplay,
                                       sidebarShown: model.sidebarShowing(hasTabs: true, mode: mode),
                                       toggleSidebar: { model.toggleSidebar(hasTabs: true, mode: mode) },
-                                      edgeOverlay: edgeOverlay(mode))
+                                      edgeOverlay: edgeOverlay(mode), fileSessions: fileSessions, editing: remoteEditing,
+                                      connectionName: { connections.library.connection($0)?.name ?? "the server" })
                         .overlay { if model.editorShown { editorCard } }
                 }
             }

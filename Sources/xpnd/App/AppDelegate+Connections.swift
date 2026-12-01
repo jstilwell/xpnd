@@ -78,7 +78,8 @@ extension AppDelegate {
                     Task { await self?.connectExclusively(id, from: nil, preferBuiltIn: true, newTab: true) }
                 },
                 cancelPasswordPhase: { [weak self] in self?.service.cancelPasswordPhase() },
-                openSettings: { [weak self] in self?.showSettings() })
+                openSettings: { [weak self] in self?.showSettings() },
+                sudoPassword: { [weak self] id in await self?.service.sudoPassword(for: id) })
         }
         mainWindow?.show(selecting: item)
     }

@@ -126,9 +126,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// A synchronous modal (no window passed), so the answer is known before returning.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let sessions = mainWindow?.sessions, sessions.confirmCount > 0 else { return .terminateNow }
+        guard let window = mainWindow else { return .terminateNow }
+        let sessions = window.sessions, servers = window.unsentServers()
+        guard sessions.confirmCount > 0 || !servers.isEmpty else { return .terminateNow }
         var confirmed = false
-        confirmTerminate(count: sessions.confirmCount, in: nil) { confirmed = true }
+        if servers.isEmpty {
+            confirmTerminate(count: sessions.confirmCount, in: nil) { confirmed = true }
+        } else {
+            confirmUnsentEdits(on: servers, in: nil) { confirmed = true }
+        }
         guard confirmed else { return .terminateCancel }
         sessions.terminateAll()
         service.cancelPasswordPhase()
@@ -257,7 +263,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ]
         let viewMenu = NSMenu(title: "View")
         // Titled by validateMenuItem, which knows whether the sidebar is shown.
-        viewMenu.items = [item("Hide Sidebar", #selector(toggleSidebar), "s", [.command, .control], target: self)]
+        viewMenu.items = [
+            item("Hide Sidebar", #selector(toggleSidebar), "s", [.command, .control], target: self),
+            item("Show Files", #selector(toggleFiles), "f", [.command, .option], target: self),
+        ]
         let windowMenu = NSMenu(title: "Window")
         windowMenu.items = [
             item("Minimize", #selector(minimizeWindow), "m", target: self),
@@ -372,6 +381,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item.title = mainWindow?.sidebarShown == false ? "Show Sidebar" : "Hide Sidebar"
             return mainWindow?.window?.isVisible == true
         }
+        if item.action == #selector(toggleFiles) {
+            let tab = mainWindow?.filesTab
+            item.title = tab?.filesShown == true ? "Hide Files" : "Show Files"
+            return tab != nil
+        }
         guard let action = item.action, Self.desktopKeys.contains(action) else { return true }
         return MainWindowController.menuTakesKeys(focusedSessionKind: mainWindow?.focusedSessionKind)
     }
@@ -391,6 +405,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func toggleSidebar() {
         mainWindow?.toggleSidebar()
+    }
+
+    @objc private func toggleFiles() {
+        mainWindow?.filesTab?.filesShown.toggle()
     }
 
     @objc private func newSnippet() {

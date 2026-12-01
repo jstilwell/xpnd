@@ -15,9 +15,15 @@ struct TerminalWorkspace: View {
     let toggleSidebar: () -> Void
     /// Mouse-over mode's sidebar, over the terminal below the tab bar.
     var edgeOverlay: AnyView?
+    let fileSessions: FileSessions
+    let editing: RemoteEditing
+    let connectionName: (Connection.ID) -> String
     /// A `.system` scheme is read when `apply` runs, so an appearance change re-applies too.
     @Environment(\.colorScheme) private var colorScheme
     @State private var hoveredTab: TerminalSession.ID?
+    @AppStorage("filesDrawerWidth") private var drawerWidth = 280.0
+    /// The width when a resize drag began.
+    @State private var dragStartWidth: Double?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,21 +32,35 @@ struct TerminalWorkspace: View {
             if let session = sessions.selectedSession {
                 // Per-session ids, so switching tabs swaps the view and the new one takes the keyboard.
                 // Both fill the tab: the terminal pads itself in its own background (Settings → Terminal), and a
-                // desktop has its notch, inside the id, so a tab switch resets the hover.
-                TerminalHostView(view: session.host.view, focus: session.host.focusView)
-                    .overlay {
-                        // A desktop draws black until it's up, and through an automatic retry.
-                        if session.kind == .remoteDesktop, session.state == .running, !session.host.isEstablished {
-                            ProgressView("Connecting…").controlSize(.large).foregroundStyle(.white).colorScheme(.dark)
+                // desktop has its notch, inside the id, so a tab switch resets the hover. The Files drawer sits beside it.
+                HStack(spacing: 0) {
+                    TerminalHostView(view: session.host.view, focus: session.host.focusView)
+                        .overlay {
+                            // A desktop draws black until it's up, and through an automatic retry.
+                            if session.kind == .remoteDesktop, session.state == .running, !session.host.isEstablished {
+                                ProgressView("Connecting…").controlSize(.large).foregroundStyle(.white).colorScheme(.dark)
+                            }
                         }
+                        .overlay(alignment: .top) { notch(session) }
+                        .overlay(alignment: .top) {
+                            if let offer = session.passwordOffer { offerBanner(offer, session) } else { copiedBanner(session) }
+                        }
+                        .overlay(alignment: .bottom) {
+                            VStack(spacing: 6) {
+                                uploadBanner(session)
+                                editBanner(session)
+                            }
+                            .padding(.bottom, 10)
+                        }
+                        .id(session.id)
+                        .overlay(alignment: .leading) { edgeOverlay }
+                    if AppSettings.shared.files.enabled, session.filesShown {
+                        drawerHandle
+                        FilesDrawer(session: session, fileSessions: fileSessions, editing: editing, connectionName: connectionName)
+                            .frame(width: drawerWidth)
+                            .id(session.id)
                     }
-                    .overlay(alignment: .top) { notch(session) }
-                    .overlay(alignment: .top) {
-                        if let offer = session.passwordOffer { offerBanner(offer, session) } else { copiedBanner(session) }
-                    }
-                    .overlay(alignment: .bottom) { uploadBanner(session) }
-                    .id(session.id)
-                    .overlay(alignment: .leading) { edgeOverlay }
+                }
                 switch session.state {
                 case .running: EmptyView()
                 case .ended(let status):
@@ -116,13 +136,76 @@ struct TerminalWorkspace: View {
             .padding(.vertical, 6)
             .background(.regularMaterial, in: Capsule())
             .shadow(radius: 2)
-            .padding(.bottom, 10)
             .accessibilityElement(children: .combine)
             .task(id: notice) {
                 guard case .done = notice, (try? await Task.sleep(for: .seconds(5))) != nil else { return }
                 if session.uploadNotice == notice { session.uploadNotice = nil }
             }
         }
+    }
+
+    /// A save of a file opened from the drawer: Retry (and Save as Root on a refusal) when it didn't reach the server.
+    @ViewBuilder private func editBanner(_ session: TerminalSession) -> some View {
+        if let notice = session.editNotice {
+            HStack(spacing: 8) {
+                switch notice {
+                case .saved(let text):
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Text(text)
+                case .waiting(let text, let file):
+                    Image(systemName: "clock.fill").foregroundStyle(.orange)
+                    Text(text)
+                    retryButtons(session, file, offerRoot: false)
+                case .failed(let text, let file, let offerRoot):
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Text(text)
+                    retryButtons(session, file, offerRoot: offerRoot)
+                }
+            }
+            .controlSize(.small)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.regularMaterial, in: Capsule())
+            .shadow(radius: 2)
+            .accessibilityElement(children: .combine)
+            .task(id: notice) {
+                guard case .saved = notice, (try? await Task.sleep(for: .seconds(5))) != nil else { return }
+                if session.editNotice == notice { session.editNotice = nil }
+            }
+        }
+    }
+
+    @ViewBuilder private func retryButtons(_ session: TerminalSession, _ file: UUID, offerRoot: Bool) -> some View {
+        Button("Retry") {
+            session.editNotice = nil
+            Task { await editing.retry(file) }
+        }
+        if offerRoot {
+            Button("Save as Root") {
+                session.editNotice = nil
+                Task { await editing.retry(file, asRoot: true) }
+            }
+        }
+        Button("OK") { session.editNotice = nil }
+    }
+
+    /// The drawer's left edge: drag to resize it.
+    private var drawerHandle: some View {
+        Divider()
+            .overlay {
+                Color.clear
+                    .frame(width: 8)
+                    .contentShape(Rectangle())
+                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .onChanged { drag in
+                            let start = dragStartWidth ?? drawerWidth
+                            dragStartWidth = start
+                            drawerWidth = min(600, max(220, start - drag.translation.width))
+                        }
+                        .onEnded { _ in dragStartWidth = nil })
+            }
+            .accessibilityHidden(true)
     }
 
     /// Send Password (⌘⇧P), or for an automatic offer a note that it goes in at the prompt.
@@ -166,6 +249,20 @@ struct TerminalWorkspace: View {
                     ForEach(sessions.sessions) { tab($0) }
                 }
                 .padding(.horizontal, 6)
+            }
+            if let session = sessions.selectedSession {
+                // Polled, like the drawer: the button follows the tab's login, which nothing observes.
+                TimelineView(.periodic(from: .now, by: 2)) { _ in
+                    if session.offersFiles {
+                        Button { session.filesShown.toggle() } label: {
+                            Image(systemName: session.filesShown ? "folder.fill" : "folder").frame(width: 28, height: 24)
+                        }
+                        .buttonStyle(.borderless)
+                        .help(session.filesShown ? "Hide Files (⌥⌘F)" : "Show Files: browse and edit this server's files (⌥⌘F)")
+                        .accessibilityLabel(session.filesShown ? "Hide Files" : "Show Files")
+                        .padding(.trailing, 6)
+                    }
+                }
             }
         }
         .padding(.vertical, 4)
@@ -217,7 +314,7 @@ struct TerminalWorkspace: View {
             Text(text)
             Spacer()
             Button("Reconnect", action: reconnect)
-            Button("Close") { sessions.close(session.id) }
+            Button("Close") { close(session) }
         }
         .padding(8)
         .background(.bar)
@@ -256,8 +353,7 @@ struct TerminalWorkspace: View {
     }
 
     private func close(_ session: TerminalSession) {
-        guard session.isLive else { return sessions.close(session.id) }
-        confirmTerminate(count: 1, in: session.host.view.window) { sessions.close(session.id) }
+        confirmClose(session, in: sessions, editing: editing, window: session.host.view.window)
     }
 
     private func applySettings() {
@@ -287,6 +383,18 @@ extension TerminalSessions {
               (window.firstResponder as? NSView)?.isDescendant(of: view) == true else { return }
         window.makeFirstResponder(nil)
     }
+}
+
+/// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
+/// asks to be terminated.
+@MainActor func confirmClose(_ session: TerminalSession, in sessions: TerminalSessions, editing: RemoteEditing, window: NSWindow?) {
+    if let id = session.connectionID ?? session.runConnectionID,
+       TerminalSessions.lastTab(of: id, closing: session.id, in: sessions.sessions), editing.hasUnsent(id) {
+        let server = editing.edited.values.first { $0.connectionID == id }?.connectionName ?? session.name
+        return confirmUnsentEdits(on: [server], in: window) { sessions.close(session.id) }
+    }
+    guard session.isLive else { return sessions.close(session.id) }
+    confirmTerminate(count: 1, in: window) { sessions.close(session.id) }
 }
 
 /// "Terminate N sessions?" with Terminate / Cancel, as a sheet on `window` when there is one.

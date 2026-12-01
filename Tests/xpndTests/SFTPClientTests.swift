@@ -84,6 +84,7 @@ import Testing
             #expect(error == .status(code: SFTPStatus.noSuchFile, message: error.statusMessage))
         }
         #expect(!FileManager.default.fileExists(atPath: tmp.path + "/gone"))
+        #expect(await !client.isBroken) // a refusal leaves the session usable
         await client.close()
     }
 
@@ -209,6 +210,7 @@ import Testing
         } catch {
             guard case .closed = error else { Issue.record("expected .closed, got \(error)"); return }
         }
+        #expect(await client.isBroken)
     }
 }
 

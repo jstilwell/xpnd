@@ -55,7 +55,7 @@ struct FilesSettingsView: View {
     }
 
     /// The bundle id of an app picked from /Applications, or nil.
-    private static func chooseApp() -> String? {
+    static func chooseApp() -> String? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")

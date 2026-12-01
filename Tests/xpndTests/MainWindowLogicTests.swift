@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import xpnd
 
@@ -42,7 +42,28 @@ private struct TwoAccountProvider: CredentialProvider {
     return (editing, directory)
 }
 
+@MainActor private final class StubHost: TerminalHost {
+    let view = NSView()
+    var onExit: ((Int32?) -> Void)?
+    func terminate() {}
+    func apply(_ settings: BuiltInTerminalSettings) {}
+}
+
 @Suite struct MainWindowLogicTests {
+    @MainActor @Test func lastTabOfConnection() {
+        let a = Connection(name: "a", host: "a"), b = Connection(name: "b", host: "b")
+        func tab(_ connection: Connection?) -> TerminalSession {
+            TerminalSession(connection: connection, name: connection?.name ?? "~", kind: .terminal, color: nil, host: StubHost())
+        }
+        let first = tab(a), second = tab(a), other = tab(b), shell = tab(nil)
+        #expect(!TerminalSessions.lastTab(of: a.id, closing: first.id, in: [first, second, other]))
+        #expect(TerminalSessions.lastTab(of: a.id, closing: first.id, in: [first, other, shell]))
+        #expect(!TerminalSessions.lastTab(of: a.id, closing: other.id, in: [first, other]))
+        shell.runConnectionID = a.id
+        #expect(!TerminalSessions.lastTab(of: a.id, closing: first.id, in: [first, shell]))
+        #expect(TerminalSessions.lastTab(of: a.id, closing: shell.id, in: [shell, other]))
+    }
+
     @MainActor @Test func withNoTabsTheSidebarShows() {
         let model = MainWindowModel(defaults: UserDefaults(suiteName: "sidebar-\(UUID())")!)
         model.toggleSidebar(hasTabs: true, mode: .always)

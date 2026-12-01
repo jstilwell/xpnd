@@ -173,6 +173,28 @@ import Observation
         }
     }
 
+    /// Download…: the server file to `destination`, which is replaced only once the download is whole.
+    func download(_ row: Row, to destination: URL) async {
+        guard row.isUsable else { return problem = Self.unusable }
+        let manager = FileManager.default
+        do {
+            let folder = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true)
+            defer { try? manager.removeItem(at: folder) }
+            let whole = folder.appending(path: destination.lastPathComponent)
+            _ = try await client(asRoot).download(row.id, to: whole)
+            if manager.fileExists(atPath: destination.path) {
+                _ = try manager.replaceItemAt(destination, withItemAt: whole)
+            } else {
+                try manager.moveItem(at: whole, to: destination)
+            }
+            problem = nil
+        } catch let error as SFTPError {
+            problem = Self.text(error, missing: "Not found.")
+        } catch {
+            problem = "Couldn't save the download."
+        }
+    }
+
     // MARK: Internals
 
     private static let unusable = "That name can't be used here."
@@ -265,7 +287,7 @@ import Observation
         !name.isEmpty && !name.unicodeScalars.contains { $0 == "/" || $0 == "\u{FFFD}" || $0.properties.generalCategory == .control }
     }
 
-    private static func text(_ error: SFTPError, missing: String) -> String {
+    static func text(_ error: SFTPError, missing: String) -> String {
         switch error {
         case let .status(code, message):
             switch code {

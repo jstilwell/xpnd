@@ -158,6 +158,25 @@ struct FilesDrawerModelTests {
         #expect(m.problem == nil)
     }
 
+    @Test func downloadReplacesOnlyWhenWhole() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        h.user.put("/d/a.txt", "server")
+        let m = h.model()
+        await m.go(to: "/d")
+        let row = try #require(m.rows.first)
+        let target = try url("a.txt", "mine")
+        await m.download(row, to: target)
+        #expect(try String(contentsOf: target, encoding: .utf8) == "server")
+        #expect(m.problem == nil)
+
+        h.user.live = false
+        try Data("mine".utf8).write(to: target)
+        await m.download(row, to: target)
+        #expect(try String(contentsOf: target, encoding: .utf8) == "mine")
+        #expect(m.problem != nil)
+    }
+
     @Test func sizeWarningAt10MB() {
         #expect(!FilesDrawerModel.needsSizeWarning(SFTPAttributes(size: 10_000_000)))
         #expect(FilesDrawerModel.needsSizeWarning(SFTPAttributes(size: 10_000_001)))

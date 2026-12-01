@@ -234,8 +234,20 @@ actor SFTPClient: RemoteFiles {
         if turns.isEmpty { busy = false } else { turns.removeFirst().resume() } // the turn passes with busy still set
     }
 
+    /// Set once the process ended or its replies stopped making sense: every later request would fail too.
+    private(set) var isBroken = false
+
     /// `sent` runs once the request is fully written: a failed write never reached the server.
     private func request(_ request: SFTPRequest, sent: () -> Void = {}) async throws(SFTPError) -> SFTPReply {
+        do throws(SFTPError) {
+            return try await exchange(request, sent: sent)
+        } catch {
+            if case .status = error {} else { isBroken = true }
+            throw error
+        }
+    }
+
+    private func exchange(_ request: SFTPRequest, sent: () -> Void) async throws(SFTPError) -> SFTPReply {
         await acquire()
         defer { release() }
         nextID += 1

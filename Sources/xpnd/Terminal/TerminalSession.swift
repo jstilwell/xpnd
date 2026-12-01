@@ -159,6 +159,10 @@ extension TerminalHost {
     var lastUploadFolder = "~"
     /// This tab's Files drawer, made when it is first shown.
     var files: FilesDrawerModel?
+    /// The socket `files` was made for: a shell tab's next ssh run gets a new drawer.
+    var filesSocket: String?
+    /// The last save's outcome for a file opened from the drawer, at the bottom of the terminal.
+    var editNotice: EditNotice?
     var filesShown = false
     /// The folder the drawer was last in, for the next one to start from.
     var lastFilesFolder: String?
@@ -222,6 +226,11 @@ extension TerminalHost {
               session.host.run(session.host.sharing(command).shellLine) else { return nil }
         session.runConnectionID = connection
         return session.id
+    }
+
+    /// Whether closing `closing` leaves `connection` with no tab; a shell tab counts for the connection it last ran.
+    static func lastTab(of connection: Connection.ID, closing: TerminalSession.ID, in sessions: [TerminalSession]) -> Bool {
+        sessions.filter { ($0.connectionID ?? $0.runConnectionID) == connection }.map(\.id) == [closing]
     }
 
     /// A live socket for `connection`: the preferred tab's when it matches, else any tab's.
