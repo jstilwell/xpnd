@@ -56,6 +56,19 @@ import Testing
                              for: Connection(name: name, type: .rdp, host: name), color: nil)
     }
 
+    @Test func aLocalTabHasNoConnectionAndClosesWhenItsShellExits() throws {
+        let ssh = open("web")
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let id = sessions.openLocal(home)
+        let local = try #require(sessions.sessions.first { $0.id == id })
+        #expect(local.name == "~" && local.connectionID == nil && local.kind == .terminal && sessions.selected == id)
+        #expect(sessions.liveConnectionIDs.count == 1 && sessions.establishedConnectionIDs.count == 1)
+        #expect(sessions.openLocal(URL(filePath: "/tmp")) != id)
+        #expect(sessions.sessions.last?.name == "tmp")
+        hosts.all[1].exit(0)
+        #expect(!sessions.sessions.contains { $0.id == id } && sessions.sessions.contains { $0.id == ssh })
+    }
+
     private let connectionX = Connection(name: "x", host: "x")
     private let connectionY = Connection(name: "y", host: "y")
 

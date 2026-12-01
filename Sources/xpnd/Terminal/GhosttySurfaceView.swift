@@ -18,8 +18,9 @@ import GhosttyKit
     private var cursorShape = NSCursor.iBeam
     private var focused = false
 
-    /// `environment`: variables for the surface's process on top of the app's own.
-    init?(runtime: GhosttyRuntime, command: String, environment: [String: String]) {
+    /// `command`: nil runs the user's login shell (libghostty's default). `environment`: variables for the surface's
+    /// process on top of the app's own.
+    init?(runtime: GhosttyRuntime, command: String?, workingDirectory: String? = nil, environment: [String: String]) {
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         guard let app = runtime.app else { return nil }
         runtime.register(self, at: pointer)
@@ -30,10 +31,15 @@ import GhosttyKit
         config.scale_factor = Double(NSScreen.main?.backingScaleFactor ?? 2)
         config.context = GHOSTTY_SURFACE_CONTEXT_TAB
         let pairs = Array(environment)
-        let strings = ([command] + pairs.flatMap { [$0.key, $0.value] }).map { strdup($0) }
-        defer { strings.forEach { free($0) } }
-        var vars = pairs.indices.map { ghostty_env_var_s(key: strings[1 + 2 * $0], value: strings[2 + 2 * $0]) }
-        config.command = UnsafePointer(strings[0])
+        let texts: [String] = pairs.flatMap { [$0.key, $0.value] }
+        let strings = texts.map { strdup($0) }
+        let command = command.flatMap { strdup($0) }, directory = workingDirectory.flatMap { strdup($0) }
+        defer { (strings + [command, directory]).forEach { free($0) } }
+        var vars = pairs.indices.map {
+            ghostty_env_var_s(key: UnsafePointer(strings[2 * $0]), value: UnsafePointer(strings[2 * $0 + 1]))
+        }
+        config.command = UnsafePointer(command)
+        config.working_directory = UnsafePointer(directory)
         surface = vars.withUnsafeMutableBufferPointer { buffer in
             config.env_vars = buffer.baseAddress
             config.env_var_count = buffer.count

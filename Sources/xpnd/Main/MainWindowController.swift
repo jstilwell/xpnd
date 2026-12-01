@@ -30,7 +30,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     init(store: SnippetStore, connections: ConnectionStore, provider: @escaping @MainActor () -> any CredentialProvider,
          preferredAccount: @escaping @MainActor () -> String?, keysDirectory: URL,
-         connect: @escaping (Connection.ID, _ sudo: Bool) -> Void, duplicate: @escaping (Connection.ID) -> Void,
+         connect: @escaping (Connection.ID, _ sudo: Bool) -> Void, duplicate: @escaping (Connection.ID?) -> Void,
          cancelPasswordPhase: @escaping () -> Void, openSettings: @escaping () -> Void) {
         let model = MainWindowModel()
         self.model = model
@@ -39,6 +39,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             switch request {
             case .terminal(let command):
                 GhosttyTerminalHost(command: command)
+            case .local(let directory):
+                GhosttyTerminalHost(directory: directory)
             case .remoteDesktop(let config, let password, let gatewayPassword):
                 RDPHost(config: config, password: password, gatewayPassword: gatewayPassword, presentIn: { presenter })
             }
@@ -91,6 +93,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         model.hideEditor()
         show(selecting: nil)
         return sessions.open(request, for: connection, color: color)
+    }
+
+    /// A local shell in the folder Settings names (home if it's gone), over any editor card.
+    func openLocalTab() {
+        model.hideEditor()
+        show(selecting: nil)
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        sessions.openLocal(GhosttyTerminalHost.startDirectory(AppSettings.shared.builtInTerminal.startDirectory, home: home))
     }
 
     // The File and Edit menus. On failure the save message shows in the Details of what's selected.
@@ -159,7 +169,7 @@ private struct MainView: View {
     let connections: ConnectionEditing
     let editing: SnippetEditing
     let sessions: TerminalSessions
-    let duplicate: (Connection.ID) -> Void
+    let duplicate: (Connection.ID?) -> Void
     let openSettings: () -> Void
     /// A reload from disk gives snippets new ids, so the selected group or snippet is found again by
     /// its name or keyword.

@@ -12,6 +12,18 @@ import Testing
         #expect(GhosttyTerminalHost.posixLocale("en_US@rg=gbzzzz") == "en_US.UTF-8")
     }
 
+    @Test func startDirectoryFallsBackToHome() throws {
+        let home = URL(filePath: "/Users/someone")
+        let dir = FileManager.default.temporaryDirectory
+        #expect(GhosttyTerminalHost.startDirectory(nil, home: home) == home)
+        #expect(GhosttyTerminalHost.startDirectory(dir.path, home: home).standardizedFileURL == dir.standardizedFileURL)
+        #expect(GhosttyTerminalHost.startDirectory("/no/such/folder", home: home) == home)
+        let file = dir.appending(path: "xpnd-start-\(UUID())")
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(GhosttyTerminalHost.startDirectory(file.path, home: home) == home)
+    }
+
     @Test func cursorRowFromIMEPoint() {
         // 4 pt padding, 16 pt cells: row 0's bottom is at 20, row 2's at 52.
         #expect(GhosttyTerminalHost.cursorRow(imeBottom: 20, cellHeight: 16, padding: 4) == 0)

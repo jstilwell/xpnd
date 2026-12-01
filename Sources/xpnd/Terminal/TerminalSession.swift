@@ -12,9 +12,11 @@ enum TabPasswordMode: String, CaseIterable, Sendable {
 enum TabRequest: Equatable {
     case terminal(SSHCommand)
     case remoteDesktop(RDPSessionConfig, password: String, gatewayPassword: String?)
+    /// The user's login shell in `directory`, with no connection.
+    case local(directory: URL)
 
     var kind: TerminalSession.Kind {
-        if case .terminal = self { .terminal } else { .remoteDesktop }
+        if case .remoteDesktop = self { .remoteDesktop } else { .terminal }
     }
 }
 
@@ -110,7 +112,8 @@ extension TerminalHost {
 
     let id = UUID()
     let kind: Kind
-    let connectionID: Connection.ID
+    /// nil for a local shell.
+    let connectionID: Connection.ID?
     let name: String
     let color: ItemColor?
     let host: any TerminalHost
@@ -126,10 +129,10 @@ extension TerminalHost {
         if case .ended = state { false } else { true }
     }
 
-    init(connection: Connection, kind: Kind, color: ItemColor?, host: any TerminalHost) {
+    init(connection: Connection?, name: String, kind: Kind, color: ItemColor?, host: any TerminalHost) {
         self.kind = kind
-        connectionID = connection.id
-        name = connection.name
+        connectionID = connection?.id
+        self.name = name
         self.color = color
         self.host = host
     }
@@ -142,10 +145,10 @@ extension TerminalHost {
 
     var liveCount: Int { sessions.filter(\.isLive).count }
     /// Connections with a running session; one read per list lets SwiftUI track every session's state.
-    var liveConnectionIDs: Set<Connection.ID> { Set(sessions.filter(\.isLive).map(\.connectionID)) }
+    var liveConnectionIDs: Set<Connection.ID> { Set(sessions.filter(\.isLive).compactMap(\.connectionID)) }
     /// The ones actually connected, for the sidebar's dot; a connecting tab is only live, so it can be cancelled.
     var establishedConnectionIDs: Set<Connection.ID> {
-        Set(sessions.filter { $0.isLive && $0.host.isEstablished }.map(\.connectionID))
+        Set(sessions.filter { $0.isLive && $0.host.isEstablished }.compactMap(\.connectionID))
     }
 
     /// The connection's running session (the selected tab if it qualifies), else any tab it still has.
@@ -166,12 +169,25 @@ extension TerminalHost {
     @discardableResult
     func open(_ request: TabRequest, for connection: Connection, color: ItemColor?,
               replacing: TerminalSession.ID? = nil) -> TerminalSession.ID {
-        let session = TerminalSession(connection: connection, kind: request.kind, color: color, host: makeHost(request))
+        let session = TerminalSession(connection: connection, name: connection.name, kind: request.kind, color: color,
+                                      host: makeHost(request))
+        return add(session, replacing: replacing ?? replacements.removeValue(forKey: connection.id))
+    }
+
+    /// A local shell in `directory`, named for the folder ("~" for home), after the other tabs.
+    @discardableResult
+    func openLocal(_ directory: URL) -> TerminalSession.ID {
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+        let name = directory.standardizedFileURL == home ? "~" : directory.lastPathComponent
+        let session = TerminalSession(connection: nil, name: name, kind: .terminal, color: nil, host: makeHost(.local(directory: directory)))
+        return add(session, replacing: nil)
+    }
+
+    private func add(_ session: TerminalSession, replacing old: TerminalSession.ID?) -> TerminalSession.ID {
         let id = session.id
         session.host.onExit = { [weak self] status in self?.ended(id, status) }
         session.host.onDisconnect = { [weak self] reason in self?.disconnected(id, reason) }
         session.host.onReconnecting = { [weak self] in self?.reconnecting(id) }
-        let old = replacing ?? replacements.removeValue(forKey: connection.id)
         if let index = sessions.firstIndex(where: { $0.id == old }), case .ended = sessions[index].state {
             sessions[index] = session // an ended host has nothing left to terminate
         } else {
@@ -183,8 +199,9 @@ extension TerminalHost {
 
     /// The ended tab `id`'s Reconnect: the connect that follows opens in its place.
     func replaceOnNextOpen(_ id: TerminalSession.ID) {
-        guard let session = sessions.first(where: { $0.id == id }), case .ended = session.state else { return }
-        replacements[session.connectionID] = id
+        guard let session = sessions.first(where: { $0.id == id }), case .ended = session.state,
+              let connectionID = session.connectionID else { return }
+        replacements[connectionID] = id
     }
 
     /// The bar under an ended tab. ssh exits 255 when it couldn't connect, and has printed why above.

@@ -91,7 +91,7 @@ import xpndRDP
                                for: Connection(name: "win", type: .rdp, host: "win"), color: nil)
         weak var host = sessions.selectedSession?.host as? RDPHost
         // As the workspace does.
-        host?.saveDisplay(to: sessions.selectedSession!.connectionID) { _, _ in true }
+        host?.saveDisplay(to: sessions.selectedSession!.connectionID!) { _, _ in true }
         #expect(host != nil)
         sessions.close(id)
         #expect(host == nil)
