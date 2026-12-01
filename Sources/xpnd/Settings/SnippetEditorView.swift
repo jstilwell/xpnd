@@ -46,9 +46,9 @@ struct SnippetEditorView: View {
                 TextField("Keyword", text: $keyword)
                     .commitsOnPause(keyword, saveKeyword)
                 if let keywordProblem {
-                    Text(keywordProblem).font(.callout).foregroundStyle(.red)
+                    InlineMessage(keywordProblem)
                 } else if let note = namespace.hidingNote(keyword, for: .snippet(snippet.id)) {
-                    Text(note).font(.callout).foregroundStyle(.orange)
+                    InlineMessage(note, .note)
                 }
             }
             Picker("Matching", selection: binding(\.matching)) {

@@ -141,7 +141,7 @@ struct TerminalWorkspace: View {
                     Button("Cancel") { offer.finish(sent: false) }
                 }
                 .controlSize(.small)
-                if let problem = offer.problem { Text(problem).font(.callout).foregroundStyle(.red) }
+                if let problem = offer.problem { InlineMessage(problem) }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)

@@ -197,7 +197,8 @@ private struct PermissionControl: View {
 
     var body: some View {
         if granted {
-            Label("On", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            // Green on the icon only: green text fails contrast on a light window.
+            Label { Text("On") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
         } else {
             Button("Open System Settings") { open() }
         }

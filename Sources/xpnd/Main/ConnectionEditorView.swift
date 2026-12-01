@@ -214,8 +214,8 @@ struct ConnectionEditorView: View {
     private func field(problem: String?, note: String? = nil, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             content()
-            if let problem { Text(problem).font(.callout).foregroundStyle(.red) } else if let note {
-                Text(note).font(.callout).foregroundStyle(.orange)
+            if let problem { InlineMessage(problem) } else if let note {
+                InlineMessage(note, .note)
             }
         }
     }

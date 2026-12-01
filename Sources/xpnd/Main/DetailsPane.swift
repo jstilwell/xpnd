@@ -54,11 +54,11 @@ struct DetailsPane: View {
     private func chrome(_ loadError: String?, _ saveProblem: String?, file: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let loadError {
-                Label("\(file) has an error, so editing is off until it's fixed: \(loadError)", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red).textSelection(.enabled).lineLimit(4).padding(8)
+                InlineMessage("\(file) has an error, so editing is off until it's fixed: \(loadError)")
+                    .textSelection(.enabled).lineLimit(4).padding(8)
             }
             if let saveProblem {
-                Label(saveProblem, systemImage: "exclamationmark.circle").foregroundStyle(.red).padding(8)
+                InlineMessage(saveProblem).padding(8)
             }
             content()
             Text("Saved to ~/Library/Application Support/xpnd/\(file). Saving from xpnd rewrites the file and drops comments.")

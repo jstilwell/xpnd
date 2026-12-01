@@ -177,7 +177,7 @@ struct VariableForm: View {
                     .task(id: draft) { sample = await sampleText() }
             }
             HStack {
-                if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
+                if let problem { InlineMessage(problem) }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(editing ? "Save" : "Insert") {

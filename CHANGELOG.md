@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - A folder or connection colour now tints its icon, not its name, in the sidebar, the tabs, the launcher and the quick menu: yellow, green and orange names were hard to read, and a blue name all but vanished on the selection.
+- Problems and warnings under fields are no longer red or orange text, which was hard to read: the text is plain and a coloured icon marks it. VoiceOver now reads a problem out when it appears.
 
 ## 0.9.0 - 12-01-2026
 
