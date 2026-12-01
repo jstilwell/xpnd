@@ -116,7 +116,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         followCrossFileDuplicates()
         rebuildMenu()
         // A login-item launch stays in the menu bar; any other opens the window (and the Dock icon).
-        if !Self.launchedAsLoginItem() { showMainWindow(selecting: nil) }
+        if !Self.launchedAsLoginItem() {
+            showMainWindow(selecting: nil)
+            // Straight into a shell, with snippets and connections a toggle away.
+            if settings.builtInTerminal.openAtLaunch {
+                mainWindow?.collapseSidebar()
+                mainWindow?.openLocalTab()
+            }
+        }
         log.info("xpnd launched")
     }
 
@@ -233,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // ⌘⇧N is the notch's in a desktop tab, so New Connection has no shortcut.
         let fileMenu = NSMenu(title: "File")
         fileMenu.items = [
+            item("New Terminal Tab", #selector(newTerminalTab), "t", target: self), .separator(),
             item("New Snippet", #selector(newSnippet), "n", target: self),
             item("New Snippet Group", #selector(newSnippetGroup), target: self),
             item("New Connection", #selector(newConnection), target: self), .separator(),
@@ -250,6 +258,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"), .separator(),
             item("Find", #selector(findInMainWindow), "f", target: self),
         ]
+        let viewMenu = NSMenu(title: "View")
+        // Titled by validateMenuItem, which knows whether the sidebar is shown.
+        viewMenu.items = [item("Hide Sidebar", #selector(toggleSidebar), "s", [.command, .control], target: self)]
         let windowMenu = NSMenu(title: "Window")
         windowMenu.items = [
             item("Minimize", #selector(minimizeWindow), "m", target: self),
@@ -257,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ]
         NSApp.windowsMenu = windowMenu
         let main = NSMenu()
-        for submenu in [appMenu, fileMenu, editMenu, windowMenu] {
+        for submenu in [appMenu, fileMenu, editMenu, viewMenu, windowMenu] {
             let item = NSMenuItem()
             item.submenu = submenu
             main.addItem(item)
@@ -354,11 +365,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Items whose keys a desktop tab keeps: disabled there, so the key falls through to Windows as before.
     private static let desktopKeys: Set<Selector> = [
-        #selector(newSnippet), #selector(newSnippetGroup), #selector(newConnection), #selector(findInMainWindow),
+        #selector(newTerminalTab), #selector(newSnippet), #selector(newSnippetGroup), #selector(newConnection),
+        #selector(findInMainWindow),
         #selector(hideApp), #selector(hideOthers), #selector(minimizeWindow),
     ]
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleSidebar) {
+            item.title = mainWindow?.sidebarShown == false ? "Show Sidebar" : "Hide Sidebar"
+            return mainWindow?.window?.isVisible == true
+        }
         guard let action = item.action, Self.desktopKeys.contains(action) else { return true }
         return MainWindowController.menuTakesKeys(focusedSessionKind: mainWindow?.focusedSessionKind)
     }
@@ -369,6 +385,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func openLauncher() {
         launcherHotKey.action?()
+    }
+
+    @objc private func newTerminalTab() {
+        showMainWindow(selecting: nil)
+        mainWindow?.openLocalTab()
+    }
+
+    @objc private func toggleSidebar() {
+        mainWindow?.toggleSidebar()
     }
 
     @objc private func newSnippet() {

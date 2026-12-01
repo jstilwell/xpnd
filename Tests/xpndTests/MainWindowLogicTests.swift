@@ -43,6 +43,14 @@ private struct TwoAccountProvider: CredentialProvider {
 }
 
 @Suite struct MainWindowLogicTests {
+    @MainActor @Test func sidebarShownIsRemembered() {
+        let defaults = UserDefaults(suiteName: "sidebar-\(UUID())")!
+        let model = MainWindowModel(defaults: defaults)
+        #expect(model.sidebarShown)
+        model.sidebarShown = false
+        #expect(!MainWindowModel(defaults: defaults).sidebarShown)
+    }
+
     @MainActor @Test func aSavedDisplayLandsInTheConnectionsRDPOptions() throws {
         let (editing, _) = editing(TwoAccountProvider())
         let folder = try #require(editing.addFolder(in: nil))

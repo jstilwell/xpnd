@@ -10,6 +10,14 @@ final class MainWindowModel {
     var editorShown = false
     /// Edit → Find puts the keyboard in the sidebar's search field.
     var searching = false
+    /// View → Hide Sidebar and the toolbar's sidebar button; remembered across launches.
+    var sidebarShown: Bool { didSet { defaults.set(sidebarShown, forKey: "sidebarShown") } }
+    @ObservationIgnored private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        sidebarShown = defaults.object(forKey: "sidebarShown") as? Bool ?? true
+    }
 
     /// Clears the selection too, so a click on the same sidebar row opens the card again.
     func hideEditor() {
@@ -94,6 +102,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         show(selecting: nil)
         return sessions.open(request, for: connection, color: color)
     }
+
+    func toggleSidebar() { model.sidebarShown.toggle() }
+    func collapseSidebar() { model.sidebarShown = false }
+    var sidebarShown: Bool { model.sidebarShown }
 
     /// A local shell in the folder Settings names (home if it's gone), over any editor card.
     func openLocalTab() {
@@ -183,7 +195,8 @@ private struct MainView: View {
 
     var body: some View {
         let question = deleting.flatMap { EditorRules.deleteQuestion(for: $0, connections: connections.library, snippets: editing.store.library) }
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: Binding(
+            get: { model.sidebarShown ? .all : .detailOnly }, set: { model.sidebarShown = $0 != .detailOnly })) {
             Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
                     searchPresented: $model.searching, openSettings: openSettings, delete: askDelete)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260)
