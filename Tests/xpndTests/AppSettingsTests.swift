@@ -65,3 +65,19 @@ struct AppSettingsTests {
         #expect(Shortcut(keyCode: 123, modifiers: [.command, .option], key: "←").menuKeyEquivalent == String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!)))
     }
 }
+
+@MainActor
+struct AppSettingsFilesTests {
+    @Test func filesSettingsPersist() throws {
+        let suite = "AppSettingsTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.files == FilesSettings())
+        settings.files.enabled = false
+        settings.files.defaultEditor = "com.microsoft.VSCode"
+        settings.files.rules["md"] = "com.apple.TextEdit"
+        let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.files == settings.files)
+    }
+}
