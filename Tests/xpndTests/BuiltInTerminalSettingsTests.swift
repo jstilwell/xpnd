@@ -39,6 +39,13 @@ struct BuiltInTerminalSettingsTests {
         #expect(TerminalSettingsView.folderLabel("/tmp") == "/tmp")
     }
 
+    @MainActor @Test func sidebarModePersists() {
+        let defaults = UserDefaults(suiteName: "sidebar-mode-\(UUID())")!
+        #expect(AppSettings(defaults: defaults).sidebarMode == .always)
+        AppSettings(defaults: defaults).sidebarMode = .hover
+        #expect(AppSettings(defaults: defaults).sidebarMode == .hover)
+    }
+
     @MainActor @Test func appSettingsPersists() {
         let defaults = UserDefaults(suiteName: "BuiltInTerminalSettingsTests-\(UUID())")!
         let settings = AppSettings(defaults: defaults)

@@ -13,6 +13,8 @@ struct TerminalWorkspace: View {
     /// The sidebar button at the start of the tab bar: the window has no toolbar to hold one.
     let sidebarShown: Bool
     let toggleSidebar: () -> Void
+    /// Mouse-over mode's sidebar, over the terminal below the tab bar.
+    var edgeOverlay: AnyView?
     /// A `.system` scheme is read when `apply` runs, so an appearance change re-applies too.
     @Environment(\.colorScheme) private var colorScheme
 
@@ -36,6 +38,7 @@ struct TerminalWorkspace: View {
                         if let offer = session.passwordOffer { offerBanner(offer, session) } else { copiedBanner(session) }
                     }
                     .id(session.id)
+                    .overlay(alignment: .leading) { edgeOverlay }
                 switch session.state {
                 case .running: EmptyView()
                 case .ended(let status):

@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 
+/// How the main window's sidebar shows while tabs are open: as a column (toggled), or over the terminal on mouse-over.
+enum SidebarMode: String, CaseIterable, Sendable { case always, hover }
+
 /// User settings, kept in UserDefaults. Code reads them where they're used, so changes apply at once.
 @MainActor @Observable
 final class AppSettings {
@@ -20,11 +23,14 @@ final class AppSettings {
         static let typesKeystrokes = "typesKeystrokes"
         static let sshConnectDefaults = "sshConnectDefaults"
         static let recentConnections = "recentConnections"
+        static let sidebarMode = "sidebarMode"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
 
     var expansionEnabled: Bool { didSet { defaults.set(expansionEnabled, forKey: Key.expansionEnabled) } }
+
+    var sidebarMode: SidebarMode { didSet { defaults.set(sidebarMode.rawValue, forKey: Key.sidebarMode) } }
 
     /// Control+Option+Command+Space unless changed; nil turns the picker hotkey off.
     static let defaultPickerShortcut = Shortcut(keyCode: 49, modifiers: [.control, .option, .command], key: "Space")
@@ -102,5 +108,6 @@ final class AppSettings {
         recentConnections = (defaults.stringArray(forKey: Key.recentConnections) ?? []).compactMap(UUID.init(uuidString:))
         usesKeychain = defaults.bool(forKey: Key.usesKeychain)
         tabPasswords = defaults.string(forKey: Key.tabPasswords).flatMap(TabPasswordMode.init) ?? .clipboard
+        sidebarMode = defaults.string(forKey: Key.sidebarMode).flatMap(SidebarMode.init) ?? .always
     }
 }
