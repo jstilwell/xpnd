@@ -23,21 +23,30 @@ protocol RemoteFiles: AnyObject, Sendable {
     func remove(_ path: String) async throws(SFTPError)
     func removeFolder(_ path: String) async throws(SFTPError)
     func rename(_ path: String, to: String) async throws(SFTPError)
+    /// Stays async and non-throwing.
     func close() async
 }
 
 /// Chunks from a reader thread, handed to one consumer at a time; empty `Data` once the stream has ended.
+/// With `backpressure` the thread stops reading while `limit` bytes wait unconsumed, so a full pipe throttles the
+/// server; without it the oldest chunks are dropped instead (stderr, which nobody may be reading).
 private final class ChunkReader: @unchecked Sendable {
-    private let lock = NSLock()
+    private let cond = NSCondition()
     private var chunks: [Data] = []
+    private var buffered = 0
     private var finished = false
     private var waiter: CheckedContinuation<Data, Never>?
+    private let limit: Int
+    private let backpressure: Bool
 
-    init(_ handle: FileHandle, onChunk: (@Sendable (Data) -> Void)? = nil) {
+    init(_ handle: FileHandle, limit: Int, backpressure: Bool, onChunk: (@Sendable (Data) -> Void)? = nil) {
+        self.limit = limit
+        self.backpressure = backpressure
         Thread.detachNewThread { [self] in
             // read(2), not FileHandle.read(upToCount:), which waits for a full buffer.
             var buffer = [UInt8](repeating: 0, count: 65536)
             while true {
+                if backpressure { waitForRoom() }
                 let n = Darwin.read(handle.fileDescriptor, &buffer, buffer.count)
                 if n < 0, errno == EINTR { continue }
                 guard n > 0 else { break }
@@ -49,25 +58,44 @@ private final class ChunkReader: @unchecked Sendable {
         }
     }
 
+    var bufferedBytes: Int { cond.lock(); defer { cond.unlock() }; return buffered }
+
+    private func waitForRoom() {
+        cond.lock()
+        while buffered > limit { cond.wait() }
+        cond.unlock()
+    }
+
     private func push(_ chunk: Data?) {
-        lock.lock()
-        if let chunk { chunks.append(chunk) } else { finished = true }
+        cond.lock()
+        if let chunk {
+            chunks.append(chunk)
+            buffered += chunk.count
+            while !backpressure, buffered > limit, chunks.count > 1 { buffered -= chunks.removeFirst().count }
+        } else { finished = true }
         let ready = waiter.flatMap { w in take().map { (w, $0) } }
         if ready != nil { waiter = nil }
-        lock.unlock()
+        cond.unlock()
         if let (w, out) = ready { w.resume(returning: out) }
     }
 
     /// Caller holds the lock.
     private func take() -> Data? {
-        if !chunks.isEmpty { return chunks.removeFirst() }
+        if !chunks.isEmpty {
+            let chunk = chunks.removeFirst()
+            buffered -= chunk.count
+            cond.broadcast()
+            return chunk
+        }
         return finished ? Data() : nil
     }
 
     func next() async -> Data {
         await withCheckedContinuation { cont in
-            lock.lock()
-            if let out = take() { lock.unlock(); cont.resume(returning: out) } else { waiter = cont; lock.unlock() }
+            cond.lock()
+            if let out = take() { cond.unlock(); cont.resume(returning: out) }
+            else if waiter != nil { cond.unlock(); cont.resume(returning: Data()) } // one consumer only: never overwrite
+            else { waiter = cont; cond.unlock() }
         }
     }
 }
@@ -91,6 +119,11 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
 
     /// The last 4 KiB of stderr.
     var stderrTail: String { tailBox.text }
+    /// stderr's last non-empty line, for `.closed`.
+    var stderrLastLine: String { stderrTail.split(whereSeparator: \.isNewline).last.map(String.init) ?? "" }
+    /// Unconsumed stdout bytes; stays near `stdoutLimit` however much the server sends.
+    var bufferedStdoutBytes: Int { stdout.bufferedBytes }
+    static let stdoutLimit = 2 * SFTPFramer.maxPacket
 
     init(executable: URL, arguments: [String]) throws(SFTPError) {
         let out = Pipe(), err = Pipe()
@@ -105,8 +138,8 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
         // A write to a dead child must fail with EPIPE, not kill the app with SIGPIPE.
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
 
-        stdout = ChunkReader(out.fileHandleForReading)
-        stderr = ChunkReader(err.fileHandleForReading) { [tailBox] chunk in tailBox.keep(chunk) }
+        stdout = ChunkReader(out.fileHandleForReading, limit: Self.stdoutLimit, backpressure: true)
+        stderr = ChunkReader(err.fileHandleForReading, limit: 65536, backpressure: false) { [tailBox] chunk in tailBox.keep(chunk) }
     }
 
     deinit { close() }
@@ -114,13 +147,13 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
     private var isClosed: Bool { lock.lock(); defer { lock.unlock() }; return closed }
 
     func write(_ data: Data) async throws(SFTPError) {
-        guard !isClosed else { throw .closed(stderrTail) }
+        guard !isClosed else { throw .closed(stderrLastLine) }
         let fd = stdin.fileHandleForWriting.fileDescriptor
         var sent = 0
         while sent < data.count {
             let n = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress! + sent, data.count - sent) }
             if n < 0, errno == EINTR { continue }
-            guard n > 0 else { throw .closed(stderrTail) }
+            guard n > 0 else { throw .closed(stderrLastLine) }
             sent += n
         }
     }
@@ -160,17 +193,27 @@ actor SFTPClient: RemoteFiles {
     private func nextReply() async throws(SFTPError) -> SFTPReply {
         while queue.isEmpty {
             let data = try await transport.read()
-            guard !data.isEmpty else { throw .closed(Self.lastLine((transport as? SFTPProcess)?.stderrTail ?? "")) }
+            guard !data.isEmpty else { throw .closed((transport as? SFTPProcess)?.stderrLastLine ?? "") }
             queue = try framer.append(data)
         }
         return queue.removeFirst()
     }
 
-    private static func lastLine(_ text: String) -> String {
-        text.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+    private var busy = false
+    private var turns: [CheckedContinuation<Void, Never>] = []
+
+    /// Actor methods interleave at every await, so requests queue here: one in flight, first come first served.
+    private func acquire() async {
+        if busy { await withCheckedContinuation { turns.append($0) } } else { busy = true }
+    }
+
+    private func release() {
+        if turns.isEmpty { busy = false } else { turns.removeFirst().resume() } // the turn passes with busy still set
     }
 
     private func request(_ request: SFTPRequest) async throws(SFTPError) -> SFTPReply {
+        await acquire()
+        defer { release() }
         nextID += 1
         try await transport.write(request.encoded(id: nextID))
         let reply = try await nextReply()

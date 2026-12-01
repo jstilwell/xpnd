@@ -126,6 +126,32 @@ import Testing
         await client.close()
     }
 
+    @Test func concurrentCallsAreSerialized() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try Data("x".utf8).write(to: tmp.appending(path: "a.txt"))
+        let (client, _) = try await connect()
+        async let one = client.stat(tmp.path)
+        async let two = client.stat(tmp.path + "/a.txt")
+        async let three = client.list(tmp.path)
+        let (a, b, c) = try await (one, two, three)
+        #expect(a.isDirectory)
+        #expect(b.size == 1)
+        #expect(c.count == 1)
+        await client.close()
+    }
+
+    @Test func unreadStdoutStaysBounded() async throws {
+        let process = try SFTPProcess(executable: URL(filePath: "/usr/bin/yes"), arguments: [])
+        defer { process.close() }
+        try await Task.sleep(for: .seconds(1))
+        #expect(process.bufferedStdoutBytes <= SFTPProcess.stdoutLimit + 65536)
+        #expect(process.bufferedStdoutBytes > 0)
+        // Reading frees room, and the stream carries on.
+        let first = try await process.read()
+        #expect(!first.isEmpty)
+    }
+
     @Test func serverExitBecomesClosed() async throws {
         let tmp = try makeFolder()
         defer { try? FileManager.default.removeItem(at: tmp) }
