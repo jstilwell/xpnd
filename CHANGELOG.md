@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.10.0 - 12-01-2026
+
+### Added
+- A Files drawer beside SSH tabs, which opens when you connect (hide it with the Files button in the tab bar or View → Show Files, ⌥⌘F, or stop it opening in Settings → Files). It lists the server's folders, starting in the folder your shell is in on a Linux server (elsewhere the tab's last folder or your home folder). Double-click a file to open a copy in your editor, and each save there uploads it back over the server's file. You can also rename, delete, make folders, download, copy a path, and drop Finder files on a folder to upload them; a file already there is replaced only if you say so.
+- Files you open use the app you set for their extension, else your default editor, else the Mac's plain-text editor, and never the file type's default app. The copies are private to your Mac, marked as downloaded, and kept while the connection has a tab (or a shell tab has run it) and until their saves reach the server.
+- If a file changed on the server since you opened it, xpnd asks before overwriting. A save that fails says why, with Retry; one cut off partway says the server's file may be incomplete, and Retry writes it again.
+- Turn on As root in the drawer, or save a file as root when permission is denied, using the connection's sudo password. The password is sent only to sudo's own prompt and never copied.
+- Closing a connection's last tab or quitting asks first while an edit hasn't reached the server.
+- Settings → Files turns the drawer off and chooses the default editor and an app for each extension (also set with Always Open .ext Files With in the drawer).
+
 ## 0.9.1 - 12-01-2026
 
 ### Fixed

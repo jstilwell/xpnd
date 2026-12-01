@@ -120,6 +120,12 @@ import Foundation
         }
     }
 
+    /// For root file access: nil when no sudo password is set (sudo may need none), or after saying why the fetch failed.
+    func sudoPassword(for id: Connection.ID) async -> String? {
+        guard let sudo = connections.library.sudoCredential(for: id)?.ref, sudo.hasPassword else { return nil }
+        return await fetchPassword(sudo)
+    }
+
     static func waitingText(for ref: CredentialRef) -> String {
         ref.provider == KeychainProvider.id ? "Waiting for the Keychain…" : "Waiting for 1Password…"
     }

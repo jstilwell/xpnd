@@ -136,6 +136,18 @@ extension TerminalHost {
     let kind: Kind
     /// nil for a local shell.
     let connectionID: Connection.ID?
+    /// The connection the shell tab's current ssh run was started for.
+    /// Only meaningful while `host.uploadSocket` is non-nil: it isn't cleared when the run ends.
+    var runConnectionID: Connection.ID?
+    /// Every connection this shell tab has run: copies opened during an earlier run keep their connection while the
+    /// tab is open, so their saves wait for it rather than being deleted.
+    var ranConnections: Set<Connection.ID> = []
+    /// The connections whose copies this tab keeps: its own, or every one it has run.
+    var connections: Set<Connection.ID> { connectionID.map { [$0] } ?? ranConnections }
+    /// The connection whose files this tab can show: nil unless its ssh is up (a shell tab's run may be over).
+    var filesConnectionID: Connection.ID? {
+        kind == .terminal && host.uploadSocket != nil ? connectionID ?? runConnectionID : nil
+    }
     let name: String
     let color: ItemColor?
     let host: any TerminalHost
@@ -150,6 +162,17 @@ extension TerminalHost {
     var uploadTask: Task<Void, Never>?
     /// Where the last upload went, for the next one to start from.
     var lastUploadFolder = "~"
+    /// This tab's Files drawer, made when it is first shown.
+    var files: FilesDrawerModel?
+    /// The socket `files` was made for: a shell tab's next ssh run gets a new drawer.
+    var filesSocket: String?
+    /// The last save's outcome for a file opened from the drawer, at the bottom of the terminal.
+    var editNotice: EditNotice?
+    var filesShown = false
+    /// The login whose drawer was opened on connect, so it opens once per login and a hide sticks until the next.
+    var filesOpenedFor: String?
+    /// The folder the drawer was last in, for the next one to start from.
+    var lastFilesFolder: String?
 
     var isLive: Bool { state == .running }
     /// A disconnected desktop is over but still holds its session and passwords until it's terminated.
@@ -205,10 +228,33 @@ extension TerminalHost {
     }
 
     /// Runs `command` in the selected tab when it's a local shell at its prompt, and returns that tab; nil otherwise.
-    func runInSelectedShell(_ command: SSHCommand) -> TerminalSession.ID? {
+    func runInSelectedShell(_ command: SSHCommand, for connection: Connection.ID) -> TerminalSession.ID? {
         guard let session = selectedSession, session.connectionID == nil, session.kind == .terminal, session.isLive,
               session.host.run(session.host.sharing(command).shellLine) else { return nil }
+        session.runConnectionID = connection
+        session.ranConnections.insert(connection)
         return session.id
+    }
+
+    /// Whether closing `closing` leaves `connection` with no tab; a shell tab counts for every connection it ran.
+    static func lastTab(of connection: Connection.ID, closing: TerminalSession.ID, in sessions: [TerminalSession]) -> Bool {
+        sessions.filter { $0.connections.contains(connection) }.map(\.id) == [closing]
+    }
+
+    /// A live socket for `connection`: the preferred tab's when it matches, else any tab's.
+    /// Shows each tab's drawer once when its login comes up (an ssh tab's, or a shell tab's next run), when Settings
+    /// says so. Polled: a login coming up isn't observable.
+    func openFilesOnLogin(_ settings: FilesSettings) {
+        for session in sessions where session.filesConnectionID != nil {
+            guard let socket = session.host.uploadSocket, session.filesOpenedFor != socket else { continue }
+            session.filesOpenedFor = socket
+            if settings.enabled, settings.openOnConnect { session.filesShown = true }
+        }
+    }
+
+    func fileSocket(for connection: Connection.ID, preferring: TerminalSession.ID?) -> String? {
+        let mine = sessions.filter { $0.filesConnectionID == connection }
+        return (mine.first { $0.id == preferring } ?? mine.first)?.host.uploadSocket
     }
 
     /// A local shell in `directory`, named for the folder ("~" for home), after the other tabs.

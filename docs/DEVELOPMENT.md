@@ -83,7 +83,7 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   filters it. `AppSettings` keeps preferences in UserDefaults.
 - Settings (`SettingsWindowController`, a `SettingsRootView` sidebar over `SettingsSection`s): `GeneralSettingsView`,
   `TerminalSettingsView`, `TerminalAppearanceSettingsView` (preview and theme browser), `RemoteDesktopSettingsView`
-  (with `RDPFields`), `PasswordManagerSettingsView`, and `ImportExportView`. `ShortcutRecorder` records the picker and
+  (with `RDPFields`), `PasswordManagerSettingsView`, `FilesSettingsView`, and `ImportExportView`. `ShortcutRecorder` records the picker and
   launcher hotkeys.
 - The main window (`MainWindowController`): `Sidebar` (with a search that filters snippets through
   `PickerFilter` and connections through `ConnectionFilter`) and `DetailsPane`. Snippets are edited
@@ -210,13 +210,25 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
 - Tests never run `op` against an account: they inject a fake runner into `OnePasswordProvider` or a fake `CredentialProvider`.
   Keep it that way, because a real call prompts for Touch ID and reads a real vault.
 - The app is a Dock app (`LSUIElement` false) with `MainWindowController`; Settings has General,
-  Terminal, Remote Desktop, Password Manager, and Import/Export.
+  Terminal, Files, Appearance, Remote Desktop, Passwords, and Import & Export.
 - `./bin/run.sh --test-snippets` copies `Tests/Manual/test-snippets.yaml` (with `__MANUAL__` filled in)
   and `Tests/Manual/test-connections.yaml` into Application Support, first backing up any existing
   `snippets.yaml` and `connections.yaml` under a dated name. `manualTestSnippetsDecode` and
   `manualTestConnectionsDecode` keep both files valid.
 - `Updates` wraps Sparkle. It stays off (no menu item, no toggle) unless Info.plist has both
   `SUFeedURL` and `SUPublicEDKey`. Debug builds check only when asked.
+- Files drawer (`Sources/xpnd/Files/`): `SFTPPacket` encodes SFTP v3 and frames server bytes (`SFTPFramer`, every
+  length bounded); `SFTPClient` is the request/reply client over an `SFTPProcess`. `SFTPLaunch` builds the argv of
+  `/usr/bin/ssh` over a tab's own socket (`base`) and holds the two fixed remote commands (`rootCommand`, the sudo
+  `sftp-server`; `shellFolderCommand`, the shell's folder); `SudoHandshake` sends the sudo password to stdin only after
+  sudo's own prompt, and `SFTPConnector` starts either. `FileSessions` keeps one session per tab socket and mode.
+  `RemoteEditing` owns the opened copies: it uploads each save in place over the file's own connection
+  (`filesConnectionID`, each ssh run in a shell tab having its own socket and `runConnectionID`), checks the server's
+  size and time first, and never deletes an unsent edit. A connection's copies go once no open tab has it, or has run
+  it (`TerminalSession.connections`). `EditFolder` makes the 0700 copy folders and quarantines
+  copies. `FilesDrawerModel` is a tab's rows and actions, `FilesDrawer` the SwiftUI view, `FilesSettings` the stored
+  choices (apps by bundle id). `TerminalSessions.openFilesOnLogin`, polled each second by `TerminalWorkspace`, shows a
+  tab's drawer once per login (`filesOpenedFor` holds the socket) when `openOnConnect` is on.
 
 ## Releases and updates
 

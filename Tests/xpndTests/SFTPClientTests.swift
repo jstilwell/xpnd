@@ -1,0 +1,323 @@
+import Foundation
+import Testing
+@testable import xpnd
+
+@Suite struct SFTPClientTests {
+    private func makeFolder() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "xpnd-sftp-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func connect() async throws -> (SFTPClient, SFTPProcess) {
+        let process = try SFTPProcess(executable: URL(filePath: "/usr/libexec/sftp-server"), arguments: [])
+        return (try await SFTPClient(transport: process), process)
+    }
+
+    @Test func cancelledRequestLeavesClientUsable() async throws {
+        let (client, _) = try await connect()
+        let cancelled = Task { try await client.realpath("/tmp") }
+        cancelled.cancel()
+        _ = try? await cancelled.value
+        let root = try await client.realpath("/")
+        #expect(root == "/")
+        await client.close()
+    }
+
+    @Test func listsFolderWithoutDots() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try Data("x".utf8).write(to: tmp.appending(path: "a.txt"))
+        try FileManager.default.createDirectory(at: tmp.appending(path: "d"), withIntermediateDirectories: false)
+        let (client, _) = try await connect()
+        let entries = try await client.list(tmp.path)
+        #expect(entries.map(\.name).sorted() == ["a.txt", "d"])
+        #expect(entries.first { $0.name == "d" }?.attributes.isDirectory == true)
+        await client.close()
+    }
+
+    @Test func listKeepsSymlinkWithTargetAttributes() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try FileManager.default.createDirectory(at: tmp.appending(path: "d"), withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(atPath: tmp.appending(path: "link").path, withDestinationPath: "d")
+        let (client, _) = try await connect()
+        let link = try await client.list(tmp.path).first { $0.name == "link" }
+        #expect(link?.attributes.isSymlink == true)
+        #expect(link?.attributes.isDirectory == true)
+        await client.close()
+    }
+
+    @Test func downloadThenOverwriteKeepsMode() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let remote = tmp.appending(path: "a.txt")
+        try Data("old".utf8).write(to: remote)
+        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: remote.path)
+        let (client, _) = try await connect()
+        let local = tmp.appending(path: "local-copy")
+        _ = try await client.download(remote.path, to: local)
+        #expect(try Data(contentsOf: local) == Data("old".utf8))
+        let localMode = try FileManager.default.attributesOfItem(atPath: local.path)[.posixPermissions] as? Int
+        #expect(localMode == 0o600)
+        await #expect(throws: SFTPError.self) { _ = try await client.download(remote.path, to: local) }
+
+        let attrs = try await client.overwrite(remote.path, data: Data("brand new".utf8))
+        #expect(try Data(contentsOf: remote) == Data("brand new".utf8))
+        #expect(attrs.size == 9)
+        let mode = try FileManager.default.attributesOfItem(atPath: remote.path)[.posixPermissions] as? Int
+        #expect(mode == 0o640)
+        await client.close()
+    }
+
+    @Test func overwriteOfMissingFileFails() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let (client, _) = try await connect()
+        do {
+            _ = try await client.overwrite(tmp.path + "/gone", data: Data("x".utf8))
+            Issue.record("expected a failure")
+        } catch {
+            #expect(error == .status(code: SFTPStatus.noSuchFile, message: error.statusMessage))
+        }
+        #expect(!FileManager.default.fileExists(atPath: tmp.path + "/gone"))
+        #expect(await !client.isBroken) // a refusal leaves the session usable
+        await client.close()
+    }
+
+    /// A refused OPEN truncates nothing, so it stays a plain status, never `.incompleteWrite`.
+    @Test func overwriteRefusedAtOpenIsAStatus() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try FileManager.default.createDirectory(at: tmp.appending(path: "d"), withIntermediateDirectories: false)
+        let (client, _) = try await connect()
+        do {
+            _ = try await client.overwrite(tmp.path + "/d", data: Data("x".utf8))
+            Issue.record("expected a failure")
+        } catch {
+            guard case .status = error else { Issue.record("expected .status, got \(error)"); return }
+        }
+        await client.close()
+    }
+
+    /// The OPEN never went out, so nothing was truncated: a plain `.closed`, never `.incompleteWrite`.
+    @Test func overwriteAfterCloseIsClosed() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let remote = tmp.appending(path: "a.txt")
+        try Data("old".utf8).write(to: remote)
+        let (client, _) = try await connect()
+        await client.close()
+        do {
+            _ = try await client.overwrite(remote.path, data: Data("new".utf8))
+            Issue.record("expected a failure")
+        } catch {
+            guard case .closed = error else { Issue.record("expected .closed, got \(error)"); return }
+        }
+        #expect(try Data(contentsOf: remote) == Data("old".utf8))
+    }
+
+    @Test func oddNamesRoundTrip() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let names = ["my file.txt", "ünï.conf", "-rf"]
+        for name in names { try Data(name.utf8).write(to: tmp.appending(path: name)) }
+        let (client, _) = try await connect()
+        let listed = try await client.list(tmp.path).map(\.name)
+        #expect(Set(listed) == Set(names))
+        let work = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: work) }
+        for name in names {
+            let local = work.appending(path: "copy")
+            _ = try await client.download(tmp.path + "/" + name, to: local)
+            #expect(try Data(contentsOf: local) == Data(name.utf8))
+            _ = try await client.overwrite(tmp.path + "/" + name, data: Data("new \(name)".utf8))
+            #expect(try Data(contentsOf: tmp.appending(path: name)) == Data("new \(name)".utf8))
+            try FileManager.default.removeItem(at: local)
+        }
+        await client.close()
+    }
+
+    @Test func largeFileChunks() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let bytes = Data((0 ..< 200_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try bytes.write(to: tmp.appending(path: "big"))
+        let (client, _) = try await connect()
+        let local = tmp.appending(path: "big-copy")
+        let attrs = try await client.download(tmp.path + "/big", to: local)
+        #expect(try Data(contentsOf: local) == bytes)
+        #expect(attrs.size == 200_000)
+        let up = tmp.appending(path: "big-up")
+        try await client.create(up.path, from: local)
+        #expect(try Data(contentsOf: up) == bytes)
+        let reversed = Data(bytes.reversed())
+        let written = try await client.overwrite(up.path, data: reversed)
+        #expect(try Data(contentsOf: up) == reversed)
+        #expect(written.size == 200_000)
+        await client.close()
+    }
+
+    @Test func folderAndRenameAndRemove() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let (client, _) = try await connect()
+        try await client.makeFolder(tmp.path + "/d")
+        try await client.rename(tmp.path + "/d", to: tmp.path + "/e")
+        try await client.removeFolder(tmp.path + "/e")
+        #expect(!FileManager.default.fileExists(atPath: tmp.path + "/e"))
+        await client.close()
+    }
+
+    @Test func concurrentCallsAreSerialized() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try Data("x".utf8).write(to: tmp.appending(path: "a.txt"))
+        let (client, _) = try await connect()
+        async let one = client.stat(tmp.path)
+        async let two = client.stat(tmp.path + "/a.txt")
+        async let three = client.list(tmp.path)
+        let (a, b, c) = try await (one, two, three)
+        #expect(a.isDirectory)
+        #expect(b.size == 1)
+        #expect(c.count == 1)
+        await client.close()
+    }
+
+    @Test func unreadStdoutStaysBounded() async throws {
+        let process = try SFTPProcess(executable: URL(filePath: "/usr/bin/yes"), arguments: [])
+        defer { process.close() }
+        try await Task.sleep(for: .seconds(1))
+        #expect(process.bufferedStdoutBytes <= SFTPProcess.stdoutLimit + 65536)
+        #expect(process.bufferedStdoutBytes > 0)
+        // Reading frees room, and the stream carries on.
+        let first = try await process.read()
+        #expect(!first.isEmpty)
+    }
+
+    /// A reader parked at the buffer limit is let go by `close()`, and nothing buffered is handed out after it.
+    @Test func closeReleasesAParkedReader() async throws {
+        let process = try SFTPProcess(executable: URL(filePath: "/usr/bin/yes"), arguments: [])
+        for _ in 0 ..< 3000 where process.bufferedStdoutBytes <= SFTPProcess.stdoutLimit {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(process.bufferedStdoutBytes > SFTPProcess.stdoutLimit)
+        process.close()
+        #expect(process.bufferedStdoutBytes == 0)
+        #expect(try await process.read().isEmpty)
+    }
+
+    @Test func serverExitBecomesClosed() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let (client, process) = try await connect()
+        process.close()
+        do {
+            _ = try await client.stat(tmp.path)
+            Issue.record("expected a failure")
+        } catch {
+            guard case .closed = error else { Issue.record("expected .closed, got \(error)"); return }
+        }
+        #expect(await client.isBroken)
+    }
+}
+
+/// A server that answers each request with whatever `respond` gives for its type (3 OPEN, 5 READ, 8 FSTAT, 11 OPENDIR,
+/// 12 READDIR, ...), its id, and how many of that type came before it. Records the request types in order.
+private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var out = Data()
+    private var seen: [UInt8: Int] = [:]
+    private(set) var types: [UInt8] = []
+    private let respond: @Sendable (UInt8, UInt32, Int) -> Data
+
+    init(_ respond: @escaping @Sendable (UInt8, UInt32, Int) -> Data) { self.respond = respond }
+
+    func write(_ data: Data) async throws(SFTPError) {
+        let bytes = [UInt8](data)
+        let type = bytes[4]
+        let id = bytes[5 ..< 9].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        lock.withLock {
+            types.append(type)
+            let count = seen[type, default: 0]
+            seen[type] = count + 1
+            out += type == 1 ? Self.packet([2] + Self.u32(3)) : respond(type, id, count)
+        }
+    }
+
+    func read() async throws(SFTPError) -> Data { lock.withLock { defer { out = Data() }; return out } }
+    func close() {}
+
+    static func u32(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24), UInt8(v >> 16 & 0xff), UInt8(v >> 8 & 0xff), UInt8(v & 0xff)] }
+    static func packet(_ body: [UInt8]) -> Data { Data(u32(UInt32(body.count)) + body) }
+    static func status(_ id: UInt32, _ code: UInt32) -> Data { packet([101] + u32(id) + u32(code) + u32(0) + u32(0)) }
+    static func handle(_ id: UInt32) -> Data { packet([102] + u32(id) + u32(1) + [7]) }
+    static func data(_ id: UInt32, _ bytes: [UInt8]) -> Data { packet([103] + u32(id) + u32(UInt32(bytes.count)) + bytes) }
+    static func attrs(_ id: UInt32) -> Data { packet([105] + u32(id) + u32(0)) }
+}
+
+@Suite struct SFTPClientReplyTests {
+    private func download(_ server: ScriptedServer) async throws -> (SFTPAttributes, URL) {
+        let url = FileManager.default.temporaryDirectory.appending(path: "xpnd-scripted-\(UUID().uuidString)")
+        let client = try await SFTPClient(transport: server)
+        return (try await client.download("/f", to: url), url)
+    }
+
+    /// Anything but DATA or STATUS(EOF) is a broken reply, never the end of a (then truncated) file.
+    @Test func downloadRefusesAnUnexpectedReply() async throws {
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 5: count == 0 ? ScriptedServer.data(id, [1, 2, 3]) : ScriptedServer.attrs(id)
+            case 8: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        await #expect(throws: SFTPError.protocolError("expected DATA")) { _ = try await download(server) }
+    }
+
+    /// An empty DATA would never advance the offset.
+    @Test func downloadRefusesEmptyData() async throws {
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 5: count < 5 ? ScriptedServer.data(id, []) : ScriptedServer.status(id, SFTPStatus.eof) // bounded for RED
+            case 8: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        await #expect(throws: SFTPError.protocolError("expected DATA")) { _ = try await download(server) }
+    }
+
+    /// The baseline is taken before the bytes are read, so a change during the download shows at the next save.
+    @Test func downloadTakesTheBaselineBeforeReading() async throws {
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 5: count == 0 ? ScriptedServer.data(id, [1]) : ScriptedServer.status(id, SFTPStatus.eof)
+            case 8: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let (_, url) = try await download(server)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try Data(contentsOf: url) == Data([1]))
+        #expect(server.types == [1, 3, 8, 5, 5, 4])
+    }
+
+    @Test func listRefusesAnUnexpectedReply() async throws {
+        let server = ScriptedServer { type, id, _ in
+            switch type {
+            case 11: ScriptedServer.handle(id)
+            case 12: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let client = try await SFTPClient(transport: server)
+        await #expect(throws: SFTPError.protocolError("expected NAME")) { _ = try await client.list("/") }
+    }
+}
+
+private extension SFTPError {
+    var statusMessage: String { if case .status(_, let m) = self { m } else { "" } }
+}

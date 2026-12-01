@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The Settings window's sections, in sidebar order.
 enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
-    case general, terminal, appearance, remoteDesktop, passwordManager, importExport
+    case general, terminal, files, appearance, remoteDesktop, passwordManager, importExport
 
     var id: Self { self }
 
@@ -11,6 +11,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .general: "General"
         case .terminal: "Terminal"
+        case .files: "Files"
         case .appearance: "Appearance"
         case .remoteDesktop: "Remote Desktop"
         case .passwordManager: "Passwords"
@@ -23,6 +24,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .general: "Expansion, shortcuts and how xpnd starts."
         case .terminal: "Where connections open, and how the built-in terminal behaves."
+        case .files: "The Files drawer on SSH tabs, and which apps open which files."
         case .appearance: "How the built-in terminal looks: theme, font and cursor."
         case .remoteDesktop: "The defaults every Windows connection starts from."
         case .passwordManager: "Where passwords come from, and the credentials every connection inherits."
@@ -34,6 +36,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .general: "gearshape.fill"
         case .terminal: "terminal.fill"
+        case .files: "folder.fill"
         case .appearance: "paintpalette.fill"
         case .remoteDesktop: "pc"
         case .passwordManager: "key.fill"
@@ -45,6 +48,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .general: .gray
         case .terminal: Color(red: 0.16, green: 0.17, blue: 0.2)
+        case .files: .teal
         case .appearance: .purple
         case .remoteDesktop: .blue
         case .passwordManager: .orange
@@ -88,6 +92,7 @@ struct SettingsRootView: View {
         switch navigation.section {
         case .general: GeneralSettingsView(settings: settings)
         case .terminal: TerminalSettingsView(settings: settings)
+        case .files: FilesSettingsView(settings: settings)
         case .appearance: TerminalAppearanceSettingsView(settings: settings)
         case .remoteDesktop: RemoteDesktopSettingsView(settings: settings)
         case .passwordManager: PasswordManagerSettingsView(settings: settings, editing: connections)

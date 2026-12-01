@@ -16,6 +16,7 @@ final class AppSettings {
         static let terminalSettings = "terminalSettings"
         static let builtInTerminal = "builtInTerminal"
         static let remoteDesktop = "remoteDesktop"
+        static let files = "files"
         static let onePasswordPath = "onePasswordPath"
         static let onePasswordAccount = "onePasswordAccount"
         static let usesKeychain = "usesKeychain"
@@ -52,6 +53,10 @@ final class AppSettings {
 
     var builtInTerminal: BuiltInTerminalSettings {
         didSet { defaults.set(try? JSONEncoder().encode(builtInTerminal), forKey: Key.builtInTerminal) }
+    }
+
+    var files: FilesSettings {
+        didSet { defaults.set(try? JSONEncoder().encode(files), forKey: Key.files) }
     }
 
     var remoteDesktop: RDPSettings {
@@ -100,6 +105,7 @@ final class AppSettings {
         }
         terminal = defaults.data(forKey: Key.terminalSettings).flatMap { try? JSONDecoder().decode(TerminalSettings.self, from: $0) } ?? .standard
         builtInTerminal = defaults.data(forKey: Key.builtInTerminal).flatMap { try? JSONDecoder().decode(BuiltInTerminalSettings.self, from: $0) } ?? .standard
+        files = defaults.data(forKey: Key.files).flatMap { try? JSONDecoder().decode(FilesSettings.self, from: $0) } ?? FilesSettings()
         remoteDesktop = defaults.data(forKey: Key.remoteDesktop).flatMap { try? JSONDecoder().decode(RDPSettings.self, from: $0) } ?? .standard
         onePasswordPath = defaults.string(forKey: Key.onePasswordPath)
         onePasswordAccount = defaults.string(forKey: Key.onePasswordAccount)
