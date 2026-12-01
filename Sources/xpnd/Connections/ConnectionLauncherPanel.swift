@@ -120,6 +120,10 @@ private struct ConnectionLauncherView: View {
                         }
                     }
                     .listStyle(.plain)
+                    // A double-click, as in the sidebar; a tap gesture on each row would hold up single clicks.
+                    .contextMenu(forSelectionType: LauncherRow.self, menu: { _ in EmptyView() }) { rows in
+                        if let row = rows.first { activate(row) }
+                    }
                     .onChange(of: selected) { _, row in if let row { proxy.scrollTo(row) } }
                 }
             }
@@ -155,8 +159,6 @@ private struct ConnectionLauncherView: View {
         }
         .tag(row)
         .id(row)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { pick(entry.connection.id) }
     }
 
     private func treeRow(_ row: ConnectionTreeRow) -> some View {
@@ -181,16 +183,17 @@ private struct ConnectionLauncherView: View {
             case .connection(let c): c.type.rawValue.uppercased()
             }
         }())
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { activate(row) }
     }
 
     private func activate() {
-        switch current {
-        case .favorite(let id)?, .recent(let id)?: pick(id)
-        case .tree(let id)?:
+        if let current { activate(current) }
+    }
+
+    private func activate(_ row: LauncherRow) {
+        switch row {
+        case .favorite(let id), .recent(let id): pick(id)
+        case .tree(let id):
             if searching { pick(id) } else if let row = tree.first(where: { $0.id == id }) { activate(row) }
-        case nil: break
         }
     }
 
