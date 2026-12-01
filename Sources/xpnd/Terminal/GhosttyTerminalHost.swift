@@ -6,7 +6,9 @@ import GhosttyKit
 /// is logged or stored.
 @MainActor final class GhosttyTerminalHost: TerminalHost {
     private let surfaceView: GhosttySurfaceView?
+    /// The surface in a `GhosttyScrollView`, or a label when it couldn't start.
     let view: NSView
+    var focusView: NSView { surfaceView ?? view }
     /// Where the helper writes ssh's exit status, since login(1) reports 0 whatever happened.
     private let statusFile = FileManager.default.temporaryDirectory.appending(path: "xpnd-ssh-\(UUID().uuidString)")
     /// A local shell: no helper, no status file, no passwords; it ends (and its tab closes) when the shell exits.
@@ -18,7 +20,7 @@ import GhosttyKit
     init(directory: URL) {
         isLocal = true
         surfaceView = GhosttySurfaceView(runtime: .shared, command: nil, workingDirectory: directory.path, environment: [:])
-        view = surfaceView ?? Self.failureLabel()
+        view = surfaceView.map { GhosttyScrollView(surfaceView: $0) } ?? Self.failureLabel()
         surfaceView?.onChildExited = { [weak self] in self?.finish(0) }
         if surfaceView == nil { DispatchQueue.main.async { [weak self] in self?.finish(nil) } }
     }
@@ -93,7 +95,7 @@ import GhosttyKit
             environment["LANG"] = Self.posixLocale(Locale.current.identifier)
         }
         surfaceView = GhosttySurfaceView(runtime: .shared, command: SSHExec.command, environment: environment)
-        view = surfaceView ?? Self.failureLabel()
+        view = surfaceView.map { GhosttyScrollView(surfaceView: $0) } ?? Self.failureLabel()
         surfaceView?.onChildExited = { [weak self] in self?.childExited() }
         if surfaceView == nil { DispatchQueue.main.async { [weak self] in self?.finish(nil) } }
     }

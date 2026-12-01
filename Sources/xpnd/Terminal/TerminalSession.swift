@@ -23,6 +23,8 @@ enum TabRequest: Equatable {
 /// What a session runs in: its view and process (or connection). The live ones wrap libghostty and FreeRDP.
 @MainActor protocol TerminalHost: AnyObject {
     var view: NSView { get }
+    /// The view in `view` that takes the keyboard.
+    var focusView: NSView { get }
     /// Called once, on the main actor: exit status 0–255, or nil for a signal or a failed start.
     var onExit: ((Int32?) -> Void)? { get set }
     /// A remote desktop's end, on the main actor: nil when clean, else the reason to show. May come
@@ -57,6 +59,7 @@ extension TerminalHost {
         set {}
     }
 
+    var focusView: NSView { view }
     func reconnect() {}
     func noteCommandUsed() {}
     var isEstablished: Bool { true }

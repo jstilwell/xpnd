@@ -26,7 +26,7 @@ struct TerminalWorkspace: View {
                 // Per-session ids, so switching tabs swaps the view and the new one takes the keyboard.
                 // Both fill the tab: the terminal pads itself in its own background (Settings → Terminal), and a
                 // desktop has its notch, inside the id, so a tab switch resets the hover.
-                TerminalHostView(view: session.host.view)
+                TerminalHostView(view: session.host.view, focus: session.host.focusView)
                     .overlay {
                         // A desktop draws black until it's up, and through an automatic retry.
                         if session.kind == .remoteDesktop, session.state == .running, !session.host.isEstablished {
@@ -228,7 +228,7 @@ extension TerminalSessions {
 
     /// Gives the selected tab's terminal the keyboard.
     func focusSelected() {
-        guard let view = selectedSession?.host.view else { return }
+        guard let view = selectedSession?.host.focusView else { return }
         view.window?.makeFirstResponder(view)
     }
 
@@ -259,9 +259,12 @@ extension TerminalSessions {
 /// is when a tab is opened or selected.
 private struct TerminalHostView: NSViewRepresentable {
     let view: NSView
+    /// The view in `view` that takes the keyboard.
+    let focus: NSView
 
     func makeNSView(context: Context) -> FocusingContainer {
         let container = FocusingContainer()
+        container.focus = focus
         view.frame = container.bounds
         view.autoresizingMask = [.width, .height]
         container.addSubview(view)
@@ -271,9 +274,11 @@ private struct TerminalHostView: NSViewRepresentable {
     func updateNSView(_ nsView: FocusingContainer, context: Context) {}
 
     final class FocusingContainer: NSView {
+        weak var focus: NSView?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window, let terminal = subviews.first { window.makeFirstResponder(terminal) }
+            if let window, let focus { window.makeFirstResponder(focus) }
         }
     }
 }
