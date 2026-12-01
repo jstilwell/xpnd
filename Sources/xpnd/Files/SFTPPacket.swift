@@ -7,9 +7,11 @@ struct SFTPAttributes: Equatable, Sendable {
     var gid: UInt32?
     var permissions: UInt32?
     var mtime: UInt32?
+    /// Set on a symlink entry whose other fields describe its target.
+    var viaSymlink = false
 
     var isDirectory: Bool { permissions.map { $0 & 0o170000 == 0o040000 } ?? false }
-    var isSymlink: Bool { permissions.map { $0 & 0o170000 == 0o120000 } ?? false }
+    var isSymlink: Bool { viaSymlink || permissions.map { $0 & 0o170000 == 0o120000 } ?? false }
 }
 
 struct SFTPEntry: Equatable, Sendable {

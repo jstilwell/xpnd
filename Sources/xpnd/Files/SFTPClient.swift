@@ -1,0 +1,298 @@
+import Darwin
+import Foundation
+
+/// Bytes to and from an sftp server. `read` returns empty `Data` at end of stream.
+protocol SFTPTransport: AnyObject, Sendable {
+    func write(_ data: Data) async throws(SFTPError)
+    func read() async throws(SFTPError) -> Data
+    func close()
+}
+
+/// A remote file system as the Files drawer sees it.
+protocol RemoteFiles: AnyObject, Sendable {
+    func realpath(_ path: String) async throws(SFTPError) -> String
+    /// Without `.` and `..`. A symlink entry carries its target's attributes and keeps `isSymlink`.
+    func list(_ path: String) async throws(SFTPError) -> [SFTPEntry]
+    func stat(_ path: String) async throws(SFTPError) -> SFTPAttributes
+    /// `to` must not exist; it is created 0600.
+    func download(_ path: String, to: URL) async throws(SFTPError) -> SFTPAttributes
+    /// Opens WRITE|TRUNC without CREAT, so a vanished file fails instead of being recreated.
+    func overwrite(_ path: String, from: URL) async throws(SFTPError) -> SFTPAttributes
+    func create(_ path: String, from: URL) async throws(SFTPError)
+    func makeFolder(_ path: String) async throws(SFTPError)
+    func remove(_ path: String) async throws(SFTPError)
+    func removeFolder(_ path: String) async throws(SFTPError)
+    func rename(_ path: String, to: String) async throws(SFTPError)
+    func close() async
+}
+
+/// Chunks from a reader thread, handed to one consumer at a time; empty `Data` once the stream has ended.
+private final class ChunkReader: @unchecked Sendable {
+    private let lock = NSLock()
+    private var chunks: [Data] = []
+    private var finished = false
+    private var waiter: CheckedContinuation<Data, Never>?
+
+    init(_ handle: FileHandle, onChunk: (@Sendable (Data) -> Void)? = nil) {
+        Thread.detachNewThread { [self] in
+            // read(2), not FileHandle.read(upToCount:), which waits for a full buffer.
+            var buffer = [UInt8](repeating: 0, count: 65536)
+            while true {
+                let n = Darwin.read(handle.fileDescriptor, &buffer, buffer.count)
+                if n < 0, errno == EINTR { continue }
+                guard n > 0 else { break }
+                let chunk = Data(buffer[0 ..< n])
+                onChunk?(chunk)
+                push(chunk)
+            }
+            push(nil)
+        }
+    }
+
+    private func push(_ chunk: Data?) {
+        lock.lock()
+        if let chunk { chunks.append(chunk) } else { finished = true }
+        let ready = waiter.flatMap { w in take().map { (w, $0) } }
+        if ready != nil { waiter = nil }
+        lock.unlock()
+        if let (w, out) = ready { w.resume(returning: out) }
+    }
+
+    /// Caller holds the lock.
+    private func take() -> Data? {
+        if !chunks.isEmpty { return chunks.removeFirst() }
+        return finished ? Data() : nil
+    }
+
+    func next() async -> Data {
+        await withCheckedContinuation { cont in
+            lock.lock()
+            if let out = take() { lock.unlock(); cont.resume(returning: out) } else { waiter = cont; lock.unlock() }
+        }
+    }
+}
+
+private final class TailBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tail = Data()
+    func keep(_ chunk: Data) { lock.lock(); tail = Data((tail + chunk).suffix(4096)); lock.unlock() }
+    var text: String { lock.lock(); defer { lock.unlock() }; return String(decoding: tail, as: UTF8.self) }
+}
+
+/// `sftp-server` (or `ssh … -s sftp`) as a child process. Arguments go straight to the executable, never a shell.
+final class SFTPProcess: SFTPTransport, @unchecked Sendable {
+    private let process = Process()
+    private let stdin = Pipe()
+    private let stdout: ChunkReader
+    private let stderr: ChunkReader
+    private let tailBox = TailBox()
+    private let lock = NSLock()
+    private var closed = false
+
+    /// The last 4 KiB of stderr.
+    var stderrTail: String { tailBox.text }
+
+    init(executable: URL, arguments: [String]) throws(SFTPError) {
+        let out = Pipe(), err = Pipe()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.standardInput = stdin
+        process.standardOutput = out
+        process.standardError = err
+        do { try process.run() } catch { throw .closed("cannot start \(executable.lastPathComponent)") }
+        try? out.fileHandleForWriting.close() // parent's copies, so readers see EOF when the child exits
+        try? err.fileHandleForWriting.close()
+        // A write to a dead child must fail with EPIPE, not kill the app with SIGPIPE.
+        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+
+        stdout = ChunkReader(out.fileHandleForReading)
+        stderr = ChunkReader(err.fileHandleForReading) { [tailBox] chunk in tailBox.keep(chunk) }
+    }
+
+    deinit { close() }
+
+    private var isClosed: Bool { lock.lock(); defer { lock.unlock() }; return closed }
+
+    func write(_ data: Data) async throws(SFTPError) {
+        guard !isClosed else { throw .closed(stderrTail) }
+        let fd = stdin.fileHandleForWriting.fileDescriptor
+        var sent = 0
+        while sent < data.count {
+            let n = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress! + sent, data.count - sent) }
+            if n < 0, errno == EINTR { continue }
+            guard n > 0 else { throw .closed(stderrTail) }
+            sent += n
+        }
+    }
+
+    func read() async throws(SFTPError) -> Data { await stdout.next() }
+
+    /// The raw stdout, before framing.
+    func readStdout() async -> Data { await stdout.next() }
+
+    func readStderr() async -> Data { await stderr.next() }
+
+    func close() {
+        lock.lock()
+        let already = closed
+        closed = true
+        lock.unlock()
+        guard !already else { return }
+        try? stdin.fileHandleForWriting.close()
+        if process.isRunning { process.terminate() }
+    }
+}
+
+actor SFTPClient: RemoteFiles {
+    private static let chunk = 32768
+    private let transport: any SFTPTransport
+    private var framer = SFTPFramer()
+    private var queue: [SFTPReply] = []
+    private var nextID: UInt32 = 0
+
+    init(transport: any SFTPTransport, pending: Data = Data()) async throws(SFTPError) {
+        self.transport = transport
+        try await transport.write(SFTPRequest.initialize.encoded(id: 0))
+        if !pending.isEmpty { queue = try framer.append(pending) }
+        guard case .version(3) = try await nextReply() else { throw .protocolError("expected SFTP version 3") }
+    }
+
+    private func nextReply() async throws(SFTPError) -> SFTPReply {
+        while queue.isEmpty {
+            let data = try await transport.read()
+            guard !data.isEmpty else { throw .closed(Self.lastLine((transport as? SFTPProcess)?.stderrTail ?? "")) }
+            queue = try framer.append(data)
+        }
+        return queue.removeFirst()
+    }
+
+    private static func lastLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+    }
+
+    private func request(_ request: SFTPRequest) async throws(SFTPError) -> SFTPReply {
+        nextID += 1
+        try await transport.write(request.encoded(id: nextID))
+        let reply = try await nextReply()
+        let id: UInt32
+        switch reply {
+        case .version: throw .protocolError("unexpected VERSION")
+        case .status(let i, _, _), .handle(let i, _), .data(let i, _), .name(let i, _), .attrs(let i, _): id = i
+        }
+        guard id == nextID else { throw .protocolError("reply id \(id), expected \(nextID)") }
+        if case .status(_, let code, let message) = reply, code != SFTPStatus.ok, code != SFTPStatus.eof {
+            throw .status(code: code, message: message)
+        }
+        return reply
+    }
+
+    private func expectOK(_ request: SFTPRequest) async throws(SFTPError) {
+        guard case .status(_, SFTPStatus.ok, _) = try await self.request(request) else { throw .protocolError("expected STATUS") }
+    }
+
+    private func attributes(_ request: SFTPRequest) async throws(SFTPError) -> SFTPAttributes {
+        guard case .attrs(_, let attrs) = try await self.request(request) else { throw .protocolError("expected ATTRS") }
+        return attrs
+    }
+
+    private func handle(_ request: SFTPRequest) async throws(SFTPError) -> Data {
+        guard case .handle(_, let h) = try await self.request(request) else { throw .protocolError("expected HANDLE") }
+        return h
+    }
+
+    /// Runs `body` with an open handle and always closes it; the body's error wins over the close's.
+    private func withHandle<T>(_ request: SFTPRequest, _ body: (Data) async throws(SFTPError) -> T) async throws(SFTPError) -> T {
+        let h = try await handle(request)
+        let result: T
+        do { result = try await body(h) } catch {
+            _ = try? await self.request(.close(h))
+            throw error
+        }
+        try await expectOK(.close(h))
+        return result
+    }
+
+    func realpath(_ path: String) async throws(SFTPError) -> String {
+        guard case .name(_, let entries) = try await request(.realpath(path)), let first = entries.first else {
+            throw .protocolError("expected NAME")
+        }
+        return first.name
+    }
+
+    func list(_ path: String) async throws(SFTPError) -> [SFTPEntry] {
+        var entries: [SFTPEntry] = []
+        try await withHandle(.opendir(path)) { (h) throws(SFTPError) in
+            while true {
+                let reply = try await self.request(.readdir(h))
+                guard case .name(_, let batch) = reply else { break } // EOF
+                entries += batch.filter { $0.name != "." && $0.name != ".." }
+            }
+        }
+        for i in entries.indices where entries[i].attributes.isSymlink {
+            // A dangling link keeps its own attributes.
+            if var target = try? await attributes(.stat(path.hasSuffix("/") ? path + entries[i].name : path + "/" + entries[i].name)) {
+                target.viaSymlink = true
+                entries[i] = SFTPEntry(name: entries[i].name, attributes: target)
+            }
+        }
+        return entries
+    }
+
+    func stat(_ path: String) async throws(SFTPError) -> SFTPAttributes { try await attributes(.stat(path)) }
+
+    func download(_ path: String, to url: URL) async throws(SFTPError) -> SFTPAttributes {
+        let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { throw .status(code: SFTPStatus.failure, message: "cannot create local file") }
+        let local = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            return try await withHandle(.open(path, flags: SFTPOpenFlag.read)) { (h) throws(SFTPError) in
+                var offset: UInt64 = 0
+                while true {
+                    guard case .data(_, let bytes) = try await self.request(.read(h, offset: offset, length: UInt32(Self.chunk))) else { break }
+                    do { try local.write(contentsOf: bytes) } catch {
+                        throw .status(code: SFTPStatus.failure, message: "cannot write local file")
+                    }
+                    offset += UInt64(bytes.count)
+                }
+                return try await self.attributes(.fstat(h))
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+    }
+
+    func overwrite(_ path: String, from url: URL) async throws(SFTPError) -> SFTPAttributes {
+        try await upload(path, from: url, flags: SFTPOpenFlag.write | SFTPOpenFlag.truncate)
+    }
+
+    func create(_ path: String, from url: URL) async throws(SFTPError) {
+        _ = try await upload(path, from: url, flags: SFTPOpenFlag.write | SFTPOpenFlag.create | SFTPOpenFlag.truncate)
+    }
+
+    private func upload(_ path: String, from url: URL, flags: UInt32) async throws(SFTPError) -> SFTPAttributes {
+        guard let local = try? FileHandle(forReadingFrom: url) else {
+            throw .status(code: SFTPStatus.failure, message: "cannot read local file")
+        }
+        defer { try? local.close() }
+        return try await withHandle(.open(path, flags: flags)) { (h) throws(SFTPError) in
+            var offset: UInt64 = 0
+            while true {
+                let bytes: Data?
+                do { bytes = try local.read(upToCount: Self.chunk) } catch {
+                    throw .status(code: SFTPStatus.failure, message: "cannot read local file")
+                }
+                guard let bytes, !bytes.isEmpty else { break } // nil or empty is end of file
+                try await self.expectOK(.write(h, offset: offset, bytes: bytes))
+                offset += UInt64(bytes.count)
+            }
+            return try await self.attributes(.fstat(h))
+        }
+    }
+
+    func makeFolder(_ path: String) async throws(SFTPError) { try await expectOK(.mkdir(path)) }
+    func remove(_ path: String) async throws(SFTPError) { try await expectOK(.remove(path)) }
+    func removeFolder(_ path: String) async throws(SFTPError) { try await expectOK(.rmdir(path)) }
+    func rename(_ path: String, to new: String) async throws(SFTPError) { try await expectOK(.rename(path, new)) }
+    func close() async { transport.close() }
+}
