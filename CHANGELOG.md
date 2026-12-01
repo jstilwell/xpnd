@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - Problems and warnings under fields are no longer red or orange text, which was hard to read: the text is plain and a coloured icon marks it. VoiceOver now reads a problem out when it appears.
 - With Reduce Motion on, the sidebar's mouse-over and edge tab appear without sliding.
 - VoiceOver in the connection launcher says whether a row is a folder (and open or closed) or which kind of connection it is.
+- Settings → Appearance's theme list reads its 819 themes in the background, so it opens without a pause.
 
 ## 0.9.0 - 12-01-2026
 
