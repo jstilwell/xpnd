@@ -124,6 +124,8 @@ private let sudo = ref("sudo", .password)
     var onCopy: () -> Void = {}
     var rdpSettings = RDPSettings.standard
     var opened: [(TabRequest, Connection)] = []
+    /// Whether each tab request may run in the selected shell instead.
+    var mayReuse: [Bool] = []
     /// The tab `openTab` says it opened, and the tabs offers were made in.
     let tab = TerminalSession.ID()
     var offeredIn: [TerminalSession.ID] = []
@@ -156,6 +158,7 @@ private let sudo = ref("sudo", .password)
             connections: store, provider: { [provider] in provider }, executor: executor,
             openTab: { [unowned self] in
                 opened.append(($0, $1))
+                mayReuse.append($2)
                 log.events.append("tab \($1.name) (\($0.kind))")
                 return tab
             },
@@ -181,9 +184,10 @@ private let sudo = ref("sudo", .password)
     }
 
     func connect(_ connection: Connection, typedInto target: pid_t? = terminalPID, deleting: Int = 0, sudo: Bool = false,
-                 preferBuiltIn: Bool = false) async {
+                 preferBuiltIn: Bool = false, newTab: Bool = false) async {
         let service = service()
-        await service.connect(connection.id, typedInto: target, deletingCharacters: deleting, sudo: sudo, preferBuiltIn: preferBuiltIn)
+        await service.connect(connection.id, typedInto: target, deletingCharacters: deleting, sudo: sudo, preferBuiltIn: preferBuiltIn,
+                              newTab: newTab)
         await service.passwordPhase?.value
         await service.tabPhase?.value
     }
@@ -638,6 +642,17 @@ struct ConnectionServiceTests {
     }
 
     /// The tab says so too; a password copied for an external terminal only gets the HUD (see loginThenSudo).
+    /// A pick may run in the shell you're in; a typed string's deletes are CGEvents still in flight, and Duplicate asks
+    /// for a tab, so neither may.
+    @Test func onlyAPickMayRunInTheCurrentShell() async throws {
+        let aws = Connection(name: "aws", host: "54.1.2.3")
+        let h = try Harness(aws)
+        await h.connect(aws, typedInto: nil, preferBuiltIn: true)
+        await h.connect(aws, typedInto: nil, deleting: 4, preferBuiltIn: true)
+        await h.connect(aws, typedInto: nil, preferBuiltIn: true, newTab: true)
+        #expect(h.mayReuse == [true, false, false])
+    }
+
     @Test func builtInTabShowsTheSudoCopyInTheTab() async throws {
         let aws = Connection(name: "aws", host: "54.1.2.3", credential: login, sudoCredential: sudo, autoSudo: true)
         let h = try Harness(aws)

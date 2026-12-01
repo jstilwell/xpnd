@@ -14,7 +14,8 @@ import Foundation
     private let provider: @MainActor () -> any CredentialProvider
     private let executor: any LaunchExecuting
     /// The tab it opened, for the password offer that follows; nil if none could be.
-    private let openTab: @MainActor (TabRequest, Connection) -> TerminalSession.ID?
+    /// The Bool: the request may run in the selected shell instead of a new tab (a pick, not a typed string or Duplicate).
+    private let openTab: @MainActor (TabRequest, Connection, Bool) -> TerminalSession.ID?
     private let sender: any KeystrokeSending
     private let terminal: @MainActor () -> TerminalSettings
     private let remoteDesktop: @MainActor () -> RDPSettings
@@ -43,7 +44,7 @@ import Foundation
 
     init(
         connections: ConnectionStore, provider: @escaping @MainActor () -> any CredentialProvider, executor: any LaunchExecuting,
-        openTab: @escaping @MainActor (TabRequest, Connection) -> TerminalSession.ID?, sender: any KeystrokeSending, terminal: @escaping @MainActor () -> TerminalSettings,
+        openTab: @escaping @MainActor (TabRequest, Connection, Bool) -> TerminalSession.ID?, sender: any KeystrokeSending, terminal: @escaping @MainActor () -> TerminalSettings,
         remoteDesktop: @escaping @MainActor () -> RDPSettings, frontmost: @escaping @MainActor () -> (pid: pid_t, bundleID: String?)?,
         notify: @escaping @MainActor (String) -> Void, showCopied: @escaping @MainActor (String, TerminalSession.ID) -> Void = { _, _ in },
         tabPasswords: @escaping @MainActor () -> TabPasswordMode = { .clipboard },
@@ -89,8 +90,9 @@ import Foundation
     /// `deletingCharacters`: a typed string still sitting in that app (a folder's), deleted right before acting.
     /// `sudo`: ⌘ was held on the pick, so this connect runs with auto-sudo on whatever the saved setting is
     /// (nothing for RDP).
+    /// `newTab`: Duplicate, which never runs in the selected shell.
     func connect(_ id: Connection.ID, typedInto target: pid_t?, deletingCharacters: Int = 0, sudo: Bool = false,
-                 preferBuiltIn: Bool = false) async {
+                 preferBuiltIn: Bool = false, newTab: Bool = false) async {
         passwordPhase?.cancel()
         passwordPhase = nil
         var library = connections.library // one snapshot, since the file can change across the awaits
@@ -104,7 +106,10 @@ import Foundation
             tabPhase = Task { await openRemoteDesktop(config, for: connection, in: library) }
             return
         }
-        guard let launched = await launch(plan, for: connection, into: target, deletingCharacters: deletingCharacters) else { return }
+        // A typed string's deletes are CGEvents still on their way to the shell, so only a pick may use it.
+        let mayReuse = deletingCharacters == 0 && !newTab
+        guard let launched = await launch(plan, for: connection, into: target, deletingCharacters: deletingCharacters,
+                                          mayReuseShell: mayReuse) else { return }
         recordRecent(connection.id)
         if case .tab(let tab) = launched, tabPasswords() != .clipboard {
             let automatic = tabPasswords() == .sendAutomatically
@@ -156,7 +161,7 @@ import Foundation
             notify(error.message)
         case .success(let (password, gateway)):
             if let missing { notify(missing + " Windows will ask for the password.") }
-            if openTab(.remoteDesktop(config, password: password, gatewayPassword: gateway), connection) != nil { recordRecent(connection.id) }
+            if openTab(.remoteDesktop(config, password: password, gatewayPassword: gateway), connection, false) != nil { recordRecent(connection.id) }
         }
     }
 
@@ -221,10 +226,11 @@ import Foundation
 
     /// Checks the front app here, after any Touch ID prompt for a key has had its chance to move focus.
     /// nil when nothing was launched.
-    private func launch(_ plan: LaunchPlan, for connection: Connection, into target: pid_t?, deletingCharacters: Int) async -> Launched? {
+    private func launch(_ plan: LaunchPlan, for connection: Connection, into target: pid_t?, deletingCharacters: Int,
+                        mayReuseShell: Bool) async -> Launched? {
         guard await prepareToAct(into: target, deletingCharacters: deletingCharacters) else { return nil }
         if case .builtInTab(let command) = plan {
-            return openTab(.terminal(command), connection).map(Launched.tab)
+            return openTab(.terminal(command), connection, mayReuseShell).map(Launched.tab)
         }
         if case .typeIntoFrontTerminal(let line) = plan {
             await sender.paste(line)

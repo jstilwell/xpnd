@@ -15,6 +15,19 @@ struct GeneralSettingsView: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }
+            Section {
+                Picker("Sidebar", selection: $settings.sidebarMode) {
+                    Text("Always shown").tag(SidebarMode.always)
+                    Text("Show on mouse-over").tag(SidebarMode.hover)
+                }
+            } header: {
+                Text("Window")
+            } footer: {
+                Text(settings.sidebarMode == .always
+                     ? "Snippets and connections beside your tabs. The button at the left of the tab bar, or ⌃⌘S, hides them."
+                     : "With tabs open, rest the pointer at the window's left edge to slide snippets and connections out over the terminal; they slide away when you move off.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Section("Shortcuts") {
                 LabeledContent("Snippet picker") {
                     ShortcutRecorder(shortcut: $settings.pickerShortcut)

@@ -45,6 +45,8 @@ struct Sidebar: View {
     let openSettings: () -> Void
     /// Deletes an item, asking first when there is something to lose.
     let delete: (SidebarItem) -> Void
+    /// Over the terminal (mouse-over mode): its search field is its own, not the split view's.
+    var floating = false
     @State private var search = ""
     /// Groups opened by hand; every group shows open while searching.
     @State private var expandedGroups: Set<SnippetGroup.ID> = []
@@ -56,11 +58,21 @@ struct Sidebar: View {
     private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
+        if floating {
+            VStack(spacing: 0) {
+                TextField("Search", text: $search).textFieldStyle(.roundedBorder).padding(8)
+                list
+            }
+        } else {
+            list.searchable(text: $search, isPresented: $searchPresented, placement: .sidebar)
+        }
+    }
+
+    private var list: some View {
         List(selection: $selection) {
             connectionsSection
             snippetsSection
         }
-        .searchable(text: $search, isPresented: $searchPresented, placement: .sidebar)
         .contextMenu(forSelectionType: SidebarItem.self) { items in
             menu(for: items)
         } primaryAction: { items in

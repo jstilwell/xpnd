@@ -10,10 +10,10 @@ final class MainWindowModel {
     var editorShown = false
     /// Edit → Find puts the keyboard in the sidebar's search field.
     var searching = false
-    /// The user's choice from View → Hide Sidebar and the toolbar's sidebar button; remembered across launches.
+    /// The column's toggle (View → Hide Sidebar, the tab bar's button) in Always Shown mode; remembered across launches.
     var sidebarShown: Bool { didSet { defaults.set(sidebarShown, forKey: "sidebarShown") } }
-    /// Hidden for this launch only, because xpnd opened into a terminal; the user's choice stays as it was.
-    private var collapsedForLaunch = false
+    /// The sidebar floating over the terminal in mouse-over mode, by hover or the toggle; never remembered.
+    var overlayShown = false
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -21,15 +21,20 @@ final class MainWindowModel {
         sidebarShown = defaults.object(forKey: "sidebarShown") as? Bool ?? true
     }
 
-    /// With no tabs the sidebar always shows: the Details beside it would otherwise be a dead end.
-    func sidebarVisible(hasTabs: Bool) -> Bool { !hasTabs || (sidebarShown && !collapsedForLaunch) }
-
-    func setSidebarVisible(_ visible: Bool) {
-        collapsedForLaunch = false
-        sidebarShown = visible
+    /// With no tabs the sidebar always shows as a column: the Details beside it would otherwise be a dead end.
+    func sidebarColumnShown(hasTabs: Bool, mode: SidebarMode) -> Bool {
+        !hasTabs || (mode == .always && sidebarShown)
     }
 
-    func collapseForLaunch() { collapsedForLaunch = true }
+    /// The toggle: the column in Always Shown mode, the overlay in mouse-over mode.
+    func toggleSidebar(hasTabs: Bool, mode: SidebarMode) {
+        if hasTabs && mode == .hover { overlayShown.toggle() } else { sidebarShown.toggle() }
+    }
+
+    /// What the toggle would hide, for its title.
+    func sidebarShowing(hasTabs: Bool, mode: SidebarMode) -> Bool {
+        hasTabs && mode == .hover ? overlayShown : sidebarColumnShown(hasTabs: hasTabs, mode: mode)
+    }
 
     /// Clears the selection too, so a click on the same sidebar row opens the card again.
     func hideEditor() {
@@ -109,15 +114,21 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Opens a session's tab over any editor card, and shows the window.
-    func openTab(_ request: TabRequest, for connection: Connection, color: ItemColor?) -> TerminalSession.ID {
+    /// An ssh connection runs in the selected local shell when it's at its prompt, `mayReuseShell` (a pick) and Settings
+    /// say so; else a new tab.
+    func openTab(_ request: TabRequest, for connection: Connection, color: ItemColor?, mayReuseShell: Bool = false) -> TerminalSession.ID {
         model.hideEditor()
         show(selecting: nil)
+        if mayReuseShell, case .terminal(let command) = request, AppSettings.shared.builtInTerminal.connectInCurrentTab,
+           let id = sessions.runInSelectedShell(command.shellLine) {
+            sessions.focusSelected()
+            return id
+        }
         return sessions.open(request, for: connection, color: color)
     }
 
-    func toggleSidebar() { model.setSidebarVisible(!sidebarShown) }
-    func collapseSidebar() { model.collapseForLaunch() }
-    var sidebarShown: Bool { model.sidebarVisible(hasTabs: !sessions.sessions.isEmpty) }
+    func toggleSidebar() { model.toggleSidebar(hasTabs: !sessions.sessions.isEmpty, mode: AppSettings.shared.sidebarMode) }
+    var sidebarShown: Bool { model.sidebarShowing(hasTabs: !sessions.sessions.isEmpty, mode: AppSettings.shared.sidebarMode) }
 
     /// A local shell in the folder Settings names (home if it's gone), over any editor card.
     func openLocalTab() {
@@ -208,21 +219,35 @@ private struct MainView: View {
     @State private var deleting: SidebarItem?
     @Environment(\.undoManager) private var undoManager
 
+    private var sidebar: some View {
+        Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
+                searchPresented: $model.searching, openSettings: openSettings, delete: askDelete)
+    }
+
+    /// The same sidebar over the terminal, with its own search field (a `.sidebar` search needs a split view column).
+    private var floatingSidebar: some View {
+        Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
+                searchPresented: $model.searching, openSettings: openSettings, delete: askDelete, floating: true)
+    }
+
     var body: some View {
         let question = deleting.flatMap { EditorRules.deleteQuestion(for: $0, connections: connections.library, snippets: editing.store.library) }
+        let mode = AppSettings.shared.sidebarMode
+        let hasTabs = !sessions.sessions.isEmpty
         NavigationSplitView(columnVisibility: Binding(
-            get: { model.sidebarVisible(hasTabs: !sessions.sessions.isEmpty) ? .all : .detailOnly },
-            set: { model.setSidebarVisible($0 != .detailOnly) })) {
-            Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
-                    searchPresented: $model.searching, openSettings: openSettings, delete: askDelete)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 260)
+            get: { model.sidebarColumnShown(hasTabs: hasTabs, mode: mode) ? .all : .detailOnly },
+            set: { if mode == .always { model.sidebarShown = $0 != .detailOnly } })) {
+            sidebar.navigationSplitViewColumnWidth(min: 220, ideal: 260)
         } detail: {
             Group {
                 if sessions.sessions.isEmpty {
                     details
                 } else {
                     TerminalWorkspace(sessions: sessions, duplicate: duplicate, settings: AppSettings.shared.builtInTerminal,
-                                      saveDisplay: connections.saveDisplay)
+                                      saveDisplay: connections.saveDisplay,
+                                      sidebarShown: model.sidebarShowing(hasTabs: true, mode: mode),
+                                      toggleSidebar: { model.toggleSidebar(hasTabs: true, mode: mode) },
+                                      edgeOverlay: mode == .hover ? AnyView(HoverSidebar(shown: $model.overlayShown) { floatingSidebar }) : nil)
                         .overlay { if model.editorShown { editorCard } }
                 }
             }
@@ -322,5 +347,41 @@ private struct MainView: View {
         }
         // Follows in-app renames, so the next reload can still find them.
         remember()
+    }
+}
+
+/// Mouse-over mode: a thin strip at the terminal's left edge that, after a pause, slides the sidebar out over the
+/// terminal (no column, so the shell never reflows); it goes when the pointer leaves it. The pause keeps a text
+/// selection started at the edge from opening it.
+private struct HoverSidebar<Content: View>: View {
+    @Binding var shown: Bool
+    @ViewBuilder let content: () -> Content
+    @State private var pending: Task<Void, Never>?
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Color.clear
+                .frame(width: 6)
+                .contentShape(Rectangle())
+                .onHover { inside in
+                    pending?.cancel()
+                    guard inside else { return }
+                    pending = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        if !Task.isCancelled { withAnimation(.easeOut(duration: 0.18)) { shown = true } }
+                    }
+                }
+            if shown {
+                content()
+                    .frame(width: 260)
+                    .frame(maxHeight: .infinity)
+                    .background(.regularMaterial)
+                    .overlay(alignment: .trailing) { Divider() }
+                    .shadow(color: .black.opacity(0.25), radius: 12, x: 4)
+                    .onHover { inside in if !inside { withAnimation(.easeIn(duration: 0.15)) { shown = false } } }
+                    .transition(.move(edge: .leading))
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .leading)
     }
 }

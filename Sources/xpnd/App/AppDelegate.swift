@@ -118,11 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // A login-item launch stays in the menu bar; any other opens the window (and the Dock icon).
         if !Self.launchedAsLoginItem() {
             showMainWindow(selecting: nil)
-            // Straight into a shell, with snippets and connections a toggle away.
-            if settings.builtInTerminal.openAtLaunch {
-                mainWindow?.collapseSidebar()
-                mainWindow?.openLocalTab()
-            }
+            if settings.builtInTerminal.openAtLaunch { mainWindow?.openLocalTab() }
         }
         log.info("xpnd launched")
     }

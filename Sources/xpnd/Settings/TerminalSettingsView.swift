@@ -54,6 +54,11 @@ struct TerminalSettingsView: View {
             }
             Section {
                 Toggle("Open a terminal tab when xpnd starts", isOn: $settings.builtInTerminal.openAtLaunch)
+                VStack(alignment: .leading) {
+                    Toggle("Open connections in the terminal you're using", isOn: $settings.builtInTerminal.connectInCurrentTab)
+                    Text("When the selected tab is a shell at its prompt, a connection runs there; otherwise it gets a new tab.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 LabeledContent("Start new terminals in") {
                     HStack {
                         Text(Self.folderLabel(settings.builtInTerminal.startDirectory))

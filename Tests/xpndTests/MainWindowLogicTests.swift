@@ -43,31 +43,32 @@ private struct TwoAccountProvider: CredentialProvider {
 }
 
 @Suite struct MainWindowLogicTests {
-    @MainActor @Test func aLaunchCollapseIsNotRemembered() {
-        let defaults = UserDefaults(suiteName: "sidebar-\(UUID())")!
-        let model = MainWindowModel(defaults: defaults)
-        model.collapseForLaunch()
-        #expect(!model.sidebarVisible(hasTabs: true))
-        #expect(MainWindowModel(defaults: defaults).sidebarVisible(hasTabs: true))
-    }
-
     @MainActor @Test func withNoTabsTheSidebarShows() {
         let model = MainWindowModel(defaults: UserDefaults(suiteName: "sidebar-\(UUID())")!)
-        model.setSidebarVisible(false)
-        #expect(!model.sidebarVisible(hasTabs: true))
-        #expect(model.sidebarVisible(hasTabs: false))
-        model.collapseForLaunch()
-        #expect(model.sidebarVisible(hasTabs: false))
+        model.toggleSidebar(hasTabs: true, mode: .always)
+        #expect(!model.sidebarColumnShown(hasTabs: true, mode: .always))
+        #expect(model.sidebarColumnShown(hasTabs: false, mode: .always))
+        #expect(model.sidebarColumnShown(hasTabs: false, mode: .hover))
     }
 
-    @MainActor @Test func showingTheSidebarEndsTheLaunchCollapseAndIsRemembered() {
+    @MainActor @Test func hoverModeHidesTheColumnAndTogglesTheOverlay() {
         let defaults = UserDefaults(suiteName: "sidebar-\(UUID())")!
         let model = MainWindowModel(defaults: defaults)
-        model.setSidebarVisible(false)
-        model.collapseForLaunch()
-        model.setSidebarVisible(true)
-        #expect(model.sidebarVisible(hasTabs: true))
-        #expect(MainWindowModel(defaults: defaults).sidebarVisible(hasTabs: true))
+        #expect(!model.sidebarColumnShown(hasTabs: true, mode: .hover) && !model.overlayShown)
+        model.toggleSidebar(hasTabs: true, mode: .hover)
+        #expect(model.overlayShown && !model.sidebarColumnShown(hasTabs: true, mode: .hover))
+        model.toggleSidebar(hasTabs: true, mode: .hover)
+        #expect(!model.overlayShown)
+        // The overlay isn't the remembered column choice.
+        #expect(MainWindowModel(defaults: defaults).sidebarColumnShown(hasTabs: true, mode: .always))
+    }
+
+    @MainActor @Test func theAlwaysShownToggleIsRemembered() {
+        let defaults = UserDefaults(suiteName: "sidebar-\(UUID())")!
+        let model = MainWindowModel(defaults: defaults)
+        #expect(model.sidebarColumnShown(hasTabs: true, mode: .always))
+        model.toggleSidebar(hasTabs: true, mode: .always)
+        #expect(!MainWindowModel(defaults: defaults).sidebarColumnShown(hasTabs: true, mode: .always))
     }
 
     @MainActor @Test func sidebarShownIsRemembered() {

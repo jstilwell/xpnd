@@ -136,7 +136,12 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   `TerminalSessions.openLocal`, no connection) passes libghostty no command, so it runs the user's login shell, and
   sets the surface's working directory (`GhosttyTerminalHost.startDirectory`: Settings' folder, else home); it closes
   when the shell exits. `AppDelegate` opens one at a non-login launch, and File → New Terminal Tab (⌘T) another.
-  `MainWindowModel.sidebarShown` drives the main window's column visibility (View → Hide Sidebar, ⌃⌘S). A password goes in only on the cursor's
+  `MainWindowModel.sidebarColumnShown(hasTabs:mode:)` drives the main window's column (View → Hide Sidebar, ⌃⌘S, the
+  tab bar's button); in `SidebarMode.hover` the column hides with tabs open and `HoverSidebar` floats a `Sidebar(floating:)`
+  over the terminal below the tab bar (its own search field: a `.sidebar` search needs a split view column).
+  `MainWindowController.openTab` runs an ssh connection in the selected local shell when it's at its prompt
+  (`TerminalSessions.runInSelectedShell`, `GhosttyTerminalHost.run`: `SSHCommand.shellLine` typed through the surface)
+  and the Terminal setting is on; that tab then gets the password offers. A password goes in only on the cursor's
   row (from libghostty's IME point, so the padding isn't balanced), once per screen. `GhosttyTheme` reads a
   theme file for Settings' previews. `MainWindowController` owns `TerminalSessions` and shows `TerminalWorkspace`
   (tab bar, ended bar, shortcuts, `confirmTerminate`) when any exist, with the editor as an overlay card.

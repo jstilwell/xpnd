@@ -7,7 +7,7 @@ extension AppDelegate {
         return ConnectionService(
             connections: connections,
             provider: { [unowned self] in self.provider },
-            executor: LiveLaunchExecutor(), openTab: { [weak self] request, connection in self?.openTab(request, for: connection) }, sender: sender,
+            executor: LiveLaunchExecutor(), openTab: { [weak self] request, connection, mayReuse in self?.openTab(request, for: connection, mayReuseShell: mayReuse) }, sender: sender,
             terminal: { AppSettings.shared.terminal }, remoteDesktop: { AppSettings.shared.remoteDesktop },
             frontmost: { NSWorkspace.shared.frontmostApplication.map { ($0.processIdentifier, $0.bundleIdentifier) } },
             notify: { hud.flash($0) },
@@ -54,9 +54,11 @@ extension AppDelegate {
 
     /// For the quick menu, the launcher and the main window. `pid`: the app to guard, nil for none.
     func connectExclusively(_ id: Connection.ID, from pid: pid_t?, deleting: Int = 0, sudo: Bool = false,
-                           preferBuiltIn: Bool = false) async {
+                           preferBuiltIn: Bool = false, newTab: Bool = false) async {
         let service = service
-        guard await engine.exclusive({ await service?.connect(id, typedInto: pid, deletingCharacters: deleting, sudo: sudo, preferBuiltIn: preferBuiltIn) }) else {
+        guard await engine.exclusive({
+            await service?.connect(id, typedInto: pid, deletingCharacters: deleting, sudo: sudo, preferBuiltIn: preferBuiltIn, newTab: newTab)
+        }) else {
             return hud.flash(ExpansionError.busy.message)
         }
     }
@@ -73,7 +75,7 @@ extension AppDelegate {
                 },
                 duplicate: { [weak self] id in
                     guard let id else { return self?.mainWindow?.openLocalTab() ?? () }
-                    Task { await self?.connectExclusively(id, from: nil, preferBuiltIn: true) }
+                    Task { await self?.connectExclusively(id, from: nil, preferBuiltIn: true, newTab: true) }
                 },
                 cancelPasswordPhase: { [weak self] in self?.service.cancelPasswordPhase() },
                 openSettings: { [weak self] in self?.showSettings() })
@@ -83,9 +85,10 @@ extension AppDelegate {
 
     /// The window is shown first, so the new tab's terminal has a window to take focus in (and a
     /// desktop its first size and sheets).
-    private func openTab(_ request: TabRequest, for connection: Connection) -> TerminalSession.ID? {
+    private func openTab(_ request: TabRequest, for connection: Connection, mayReuseShell: Bool) -> TerminalSession.ID? {
         showMainWindow(selecting: nil)
-        return mainWindow?.openTab(request, for: connection, color: connections.library.color(for: .connection(connection.id))?.color)
+        return mainWindow?.openTab(request, for: connection, color: connections.library.color(for: .connection(connection.id))?.color,
+                                   mayReuseShell: mayReuseShell)
     }
 
     @objc func openMainWindow() {
