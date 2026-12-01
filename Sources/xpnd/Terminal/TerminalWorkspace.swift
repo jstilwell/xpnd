@@ -17,6 +17,7 @@ struct TerminalWorkspace: View {
     var edgeOverlay: AnyView?
     /// A `.system` scheme is read when `apply` runs, so an appearance change re-applies too.
     @Environment(\.colorScheme) private var colorScheme
+    @State private var hoveredTab: TerminalSession.ID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -185,13 +186,20 @@ struct TerminalWorkspace: View {
                 }
             }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            Button { close(session) } label: { Image(systemName: "xmark").font(.caption) }
+            Button { close(session) } label: { Image(systemName: "xmark").font(.caption).padding(3) }
+                .buttonStyle(HoverButtonStyle())
                 .accessibilityLabel("Close \(session.name)")
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 10)
+        .padding(.leading, 10)
+        .padding(.trailing, 7)
         .padding(.vertical, 4)
-        .background(isSelected ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.2))
+                        : hoveredTab == session.id ? AnyShapeStyle(.primary.opacity(0.06)) : AnyShapeStyle(.clear),
+                    in: RoundedRectangle(cornerRadius: 6))
+        .onHover { inside in
+            if inside { hoveredTab = session.id } else if hoveredTab == session.id { hoveredTab = nil }
+        }
         .contextMenu {
             Button("Duplicate") { duplicate(session.connectionID) }
             if sessions.canUpload(session.id) {

@@ -104,8 +104,9 @@ struct RDPNotch: View {
                 .popover(isPresented: shows(.display), arrowEdge: .bottom) { displayPanel }
             item(audioSymbol, "Audio", help: "Audio: \(RDPOptionLabels.label(for: model.audio)). Changing it reconnects.", action: model.cycleAudio)
                 .accessibilityValue(RDPOptionLabels.label(for: model.audio))
-            item("doc.on.clipboard", "Clipboard sync", help: "\(model.clipboardButtonTitle), for this session", action: model.toggleClipboard)
-                .opacity(model.clipboardOn ? 1 : 0.45)
+            // Filled when on, as the pin is; dimming it read as disabled.
+            item(model.clipboardOn ? "doc.on.clipboard.fill" : "doc.on.clipboard", "Clipboard sync",
+                 help: "\(model.clipboardButtonTitle), for this session", action: model.toggleClipboard)
                 .accessibilityValue(model.clipboardButtonTitle)
             files
             item("arrow.clockwise", "Reconnect", help: "Reconnect this session", action: model.reconnect)
@@ -138,9 +139,10 @@ struct RDPNotch: View {
             if model.dropCount > 0 {
                 Text("\(model.dropCount)")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.white)
+                    // Not white on the accent colour, which a yellow or green accent makes unreadable.
+                    .foregroundStyle(.background)
                     .padding(.horizontal, 3)
-                    .background(Color.accentColor, in: Capsule())
+                    .background(.primary, in: Capsule())
                     .allowsHitTesting(false)
             }
         }
@@ -163,7 +165,7 @@ struct RDPNotch: View {
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle())
         .focusable(false)
         .help(help)
         .accessibilityLabel(label)

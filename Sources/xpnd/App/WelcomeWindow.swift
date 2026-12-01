@@ -235,11 +235,11 @@ private struct Step<Control: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            Text("\(number)")
-                .font(.callout.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(Color.accentColor))
+            // Not white on the accent colour, which a yellow or green accent makes unreadable.
+            Image(systemName: "\(number).circle.fill")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Step \(number)")
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.medium)
                 if let detail {

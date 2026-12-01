@@ -10,6 +10,9 @@ All notable changes to this project will be documented in this file.
 - With Reduce Motion on, the sidebar's mouse-over and edge tab appear without sliding.
 - VoiceOver in the connection launcher says whether a row is a folder (and open or closed) or which kind of connection it is.
 - Settings → Appearance's theme list reads its 819 themes in the background, so it opens without a pause.
+- The desktop toolbar's buttons and a tab's close button highlight under the pointer and when pressed, and terminal tabs highlight on hover.
+- The desktop toolbar's clipboard button shows sync as filled (on) or outlined (off), as the pin does, instead of dimming as if disabled.
+- The drop-file count and the welcome window's step numbers no longer use white on the accent colour, which a yellow or green accent made unreadable.
 
 ## 0.9.0 - 12-01-2026
 
