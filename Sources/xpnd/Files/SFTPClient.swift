@@ -35,6 +35,7 @@ private final class ChunkReader: @unchecked Sendable {
     private var chunks: [Data] = []
     private var buffered = 0
     private var finished = false
+    private var stopped = false
     private var waiter: CheckedContinuation<Data, Never>?
     private let limit: Int
     private let backpressure: Bool
@@ -68,7 +69,9 @@ private final class ChunkReader: @unchecked Sendable {
 
     private func push(_ chunk: Data?) {
         cond.lock()
-        if let chunk {
+        if stopped {
+            if chunk == nil { finished = true }
+        } else if let chunk {
             chunks.append(chunk)
             buffered += chunk.count
             while !backpressure, buffered > limit, chunks.count > 1 { buffered -= chunks.removeFirst().count }
@@ -87,26 +90,30 @@ private final class ChunkReader: @unchecked Sendable {
             cond.broadcast()
             return chunk
         }
-        return finished ? Data() : nil
+        return finished || stopped ? Data() : nil
     }
 
-    /// Cancelling the waiting task wakes it with empty `Data`; unread chunks stay queued.
+    /// Not cancellable: a request's reply must be read, or every later reply is off by one.
     func next() async -> Data {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { cont in
-                cond.lock()
-                if let out = take() { cond.unlock(); cont.resume(returning: out) }
-                // One consumer only: never overwrite. The flag is set before onCancel runs, so no waiter is missed.
-                else if waiter != nil || Task.isCancelled { cond.unlock(); cont.resume(returning: Data()) }
-                else { waiter = cont; cond.unlock() }
-            }
-        } onCancel: {
+        await withCheckedContinuation { cont in
             cond.lock()
-            let w = waiter
-            waiter = nil
-            cond.unlock()
-            w?.resume(returning: Data())
+            if let out = take() { cond.unlock(); cont.resume(returning: out) }
+            else if waiter != nil { cond.unlock(); cont.resume(returning: Data()) } // one consumer only: never overwrite
+            else { waiter = cont; cond.unlock() }
         }
+    }
+
+    /// From now on `next()` returns empty `Data`, the current waiter included, and new chunks are dropped.
+    func stop() {
+        cond.lock()
+        stopped = true
+        chunks = []
+        buffered = 0
+        cond.broadcast()
+        let w = waiter
+        waiter = nil
+        cond.unlock()
+        w?.resume(returning: Data())
     }
 }
 
@@ -174,6 +181,12 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
     func readStdout() async -> Data { await stdout.next() }
 
     func readStderr() async -> Data { await stderr.next() }
+
+    /// Wakes a pending `readStdout()` with empty `Data`, and every later one; only for a process being given up.
+    func stopReadingStdout() { stdout.stop() }
+
+    /// Wakes a pending `readStderr()` with empty `Data`, and every later one. `stderrTail` keeps updating.
+    func stopReadingStderr() { stderr.stop() }
 
     func close() {
         lock.lock()

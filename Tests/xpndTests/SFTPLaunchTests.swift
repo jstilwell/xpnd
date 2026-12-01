@@ -60,6 +60,14 @@ import Testing
         #expect(step == .failed("No sftp-server on the server."))
     }
 
+    @Test func singleTryFails() {
+        var handshake = SudoHandshake()
+        let first = handshake.stderr(Data("xpnd-sudo-prompt:".utf8))
+        #expect(first == .sendPassword)
+        let end = handshake.stderr(Data("sudo: 1 incorrect password attempt\n".utf8))
+        #expect(end == .failed("The sudo password was refused."))
+    }
+
     @Test func requirettyFails() {
         var handshake = SudoHandshake()
         let step = handshake.stderr(Data("sudo: sorry, you must have a tty to run sudo\n".utf8))
@@ -98,6 +106,21 @@ import Testing
         await #expect(throws: SFTPError.closed("No sudo password set")) {
             _ = try await SFTPConnector.connect(
                 executable: URL(filePath: "/bin/sh"), arguments: ["-c", Self.script], asRoot: true, password: { nil })
+        }
+    }
+
+    @Test func connectRefusesPasswordWithNewline() async {
+        await #expect(throws: SFTPError.closed("The sudo password has a character that can't be sent.")) {
+            _ = try await SFTPConnector.connect(
+                executable: URL(filePath: "/bin/sh"), arguments: ["-c", Self.script], asRoot: true, password: { "secret\nx" })
+        }
+    }
+
+    @Test func connectReportsSingleTryRefusal() async {
+        let script = #"printf 'xpnd-sudo-prompt:' >&2; read pw; echo 'sudo: 1 incorrect password attempt' >&2; exit 1"#
+        await #expect(throws: SFTPError.closed("The sudo password was refused.")) {
+            _ = try await SFTPConnector.connect(
+                executable: URL(filePath: "/bin/sh"), arguments: ["-c", script], asRoot: true, password: { "nope" })
         }
     }
 

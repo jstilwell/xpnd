@@ -41,6 +41,7 @@ struct SudoHandshake {
         ("requiretty", "This server's sudo needs a terminal."),
         ("must have a tty", "This server's sudo needs a terminal."),
         ("xpnd: no sftp-server", "No sftp-server on the server."),
+        ("incorrect password attempt", "The sudo password was refused."), // passwd_tries=1: no second prompt
     ]
     private var err = Data()
     private var out = Data()
@@ -90,21 +91,7 @@ enum SFTPConnector {
         _ process: SFTPProcess, password: @escaping @Sendable () async -> String?, readyTimeout: Duration
     ) async throws(SFTPError) -> Data {
         let state = HandshakeState(process: process, timeout: readyTimeout)
-        let reader = Task { () -> Result<Data, SFTPError> in
-            while true {
-                let bytes = await process.readStdout()
-                guard !bytes.isEmpty else {
-                    let line = process.stderrLastLine.replacingOccurrences(of: SFTPLaunch.sudoPrompt, with: "")
-                    return .failure(.closed(state.failure ?? line))
-                }
-                switch state.stdout(bytes) {
-                case .ready(let pending): return .success(pending)
-                case .failed(let message): return .failure(.closed(message))
-                case .waiting, .sendPassword: continue
-                }
-            }
-        }
-        state.start(reader)
+        state.arm() // from launch until a prompt comes
         let watcher = Task {
             while true {
                 let bytes = await process.readStderr()
@@ -114,6 +101,10 @@ enum SFTPConnector {
                     state.disarm() // Touch ID or 1Password may take a while; that isn't sudo's time
                     guard let secret = await password() else { return state.fail("No sudo password set") }
                     guard !Task.isCancelled else { return }
+                    // sudo -S reads one line; anything after a newline would reach sftp-server as protocol bytes.
+                    guard !secret.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
+                        return state.fail("The sudo password has a character that can't be sent.")
+                    }
                     // shortcut: the String and the Data passed to write aren't ours to zero, if Swift gains a wipeable string type
                     var line = Array(secret.utf8) + [0x0A]
                     try? await process.write(Data(line)) // a dead process shows up as stdout's EOF
@@ -124,10 +115,29 @@ enum SFTPConnector {
                 }
             }
         }
-        let result = await withTaskCancellationHandler { await reader.value } onCancel: { state.fail("Cancelled.") }
-        watcher.cancel()
-        state.finish()
-        return try result.get()
+        defer {
+            watcher.cancel()
+            state.finish()
+            process.stopReadingStderr() // ends the watcher's pending read; stderrTail still fills
+        }
+        return try await withTaskCancellationHandler { () async throws(SFTPError) -> Data in
+            while true {
+                let bytes = await process.readStdout()
+                guard !bytes.isEmpty else { throw .closed(state.failure ?? endReason(process)) }
+                switch state.stdout(bytes) {
+                case .ready(let pending): return pending
+                case .failed(let message): throw .closed(message)
+                case .waiting, .sendPassword: continue
+                }
+            }
+        } onCancel: { state.fail("Cancelled.") }
+    }
+
+    /// stdout can end before the watcher reads stderr's last chunk, so the reason comes from the tail.
+    private static func endReason(_ process: SFTPProcess) -> String {
+        var probe = SudoHandshake()
+        if case .failed(let message) = probe.stderr(Data(process.stderrTail.utf8)) { return message }
+        return process.stderrLastLine.replacingOccurrences(of: SFTPLaunch.sudoPrompt, with: "")
     }
 }
 
@@ -139,7 +149,6 @@ private final class HandshakeState: @unchecked Sendable {
     private var steps = SudoHandshake()
     private var done = false
     private var failed: String?
-    private var reader: Task<Result<Data, SFTPError>, Never>?
     private var timer: Task<Void, Never>?
 
     init(process: SFTPProcess, timeout: Duration) {
@@ -148,12 +157,6 @@ private final class HandshakeState: @unchecked Sendable {
     }
 
     var failure: String? { lock.withLock { failed } }
-
-    /// The timer runs from launch until a prompt comes.
-    func start(_ reader: Task<Result<Data, SFTPError>, Never>) {
-        lock.withLock { self.reader = reader }
-        arm()
-    }
 
     func arm() {
         lock.withLock {
@@ -188,16 +191,15 @@ private final class HandshakeState: @unchecked Sendable {
 
     /// Closes the process and wakes the stdout loop, which reports `message`.
     func fail(_ message: String) {
-        // `start` stores the reader before the timer, the stderr loop, or a cancellation can call this.
-        let reader = lock.withLock { () -> Task<Result<Data, SFTPError>, Never>? in
-            guard !done else { return nil }
+        let first = lock.withLock { () -> Bool in
+            guard !done else { return false }
             done = true
             failed = message
             timer?.cancel()
-            return self.reader
+            return true
         }
-        guard let reader else { return }
+        guard first else { return }
         process.close()
-        reader.cancel()
+        process.stopReadingStdout() // sticky, so a read that hasn't started yet ends too
     }
 }

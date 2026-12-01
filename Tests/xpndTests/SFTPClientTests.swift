@@ -14,6 +14,16 @@ import Testing
         return (try await SFTPClient(transport: process), process)
     }
 
+    @Test func cancelledRequestLeavesClientUsable() async throws {
+        let (client, _) = try await connect()
+        let cancelled = Task { try await client.realpath("/tmp") }
+        cancelled.cancel()
+        _ = try? await cancelled.value
+        let root = try await client.realpath("/")
+        #expect(root == "/")
+        await client.close()
+    }
+
     @Test func listsFolderWithoutDots() async throws {
         let tmp = try makeFolder()
         defer { try? FileManager.default.removeItem(at: tmp) }
