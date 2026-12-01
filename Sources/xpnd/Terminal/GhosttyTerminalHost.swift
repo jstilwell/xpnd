@@ -31,6 +31,14 @@ import GhosttyKit
         return !Self.isIdleShell(foreground: foreground, shell: getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) })
     }
 
+    /// A connection picked while this local shell sits at its prompt runs here, as if typed.
+    func run(_ line: String) -> Bool {
+        guard isLocal, !exited, !needsCloseConfirmation, let surfaceView else { return false }
+        surfaceView.sendCommitted(text: line)
+        surfaceView.sendReturn()
+        return true
+    }
+
     /// The terminal's foreground process is the user's shell itself (a login shell's name starts with "-").
     static func isIdleShell(foreground: String?, shell: String?) -> Bool {
         guard let foreground, let shell else { return false }
@@ -110,7 +118,7 @@ import GhosttyKit
     private var lastPasswordScreen: String?
 
     func sendPassword(_ password: String) -> Bool {
-        guard !isLocal, let surfaceView, let surface = surfaceView.surface,
+        guard let surfaceView, let surface = surfaceView.surface,
               let screen = Self.screenToCursor(surface, padding: Double(GhosttyRuntime.shared.settings.padding)),
               screen != lastPasswordScreen,
               let line = screen.split(separator: "\n", omittingEmptySubsequences: false).last,

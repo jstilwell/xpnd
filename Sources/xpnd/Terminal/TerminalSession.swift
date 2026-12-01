@@ -42,6 +42,8 @@ enum TabRequest: Equatable {
     func sendPassword(_ password: String) -> Bool
     /// Whether ending it should be confirmed: false for a local shell at its prompt.
     var needsCloseConfirmation: Bool { get }
+    /// Types `line` and Return into a local shell at its prompt; false (and nothing typed) otherwise.
+    func run(_ line: String) -> Bool
 }
 
 extension TerminalHost {
@@ -60,6 +62,7 @@ extension TerminalHost {
     var isEstablished: Bool { true }
     func sendPassword(_ password: String) -> Bool { false }
     var needsCloseConfirmation: Bool { true }
+    func run(_ line: String) -> Bool { false }
 }
 
 /// A password waiting to go into a tab. Ends once: sent, cancelled, superseded, or after `lifetime`.
@@ -177,6 +180,13 @@ extension TerminalHost {
         let session = TerminalSession(connection: connection, name: connection.name, kind: request.kind, color: color,
                                       host: makeHost(request))
         return add(session, replacing: replacing ?? replacements.removeValue(forKey: connection.id))
+    }
+
+    /// Runs `line` in the selected tab when it's a local shell at its prompt, and returns that tab; nil otherwise.
+    func runInSelectedShell(_ line: String) -> TerminalSession.ID? {
+        guard let session = selectedSession, session.connectionID == nil, session.kind == .terminal, session.isLive,
+              session.host.run(line) else { return nil }
+        return session.id
     }
 
     /// A local shell in `directory`, named for the folder ("~" for home), after the other tabs.

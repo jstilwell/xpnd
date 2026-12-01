@@ -34,6 +34,8 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
     var startDirectory: String? = nil
     /// A launch that isn't a login item opens a local shell tab.
     var openAtLaunch = true
+    /// A connection picked while the selected tab is a local shell at its prompt runs in that shell.
+    var connectInCurrentTab = true
 
     static let standard = BuiltInTerminalSettings(
         fontName: nil, fontSize: 13, scheme: .system, cursor: .block, cursorBlinks: true, scrollback: 10_000)
@@ -69,5 +71,6 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
         pasteProtection = try c.decodeIfPresent(Bool.self, forKey: .pasteProtection) ?? s.pasteProtection
         startDirectory = try c.decodeIfPresent(String.self, forKey: .startDirectory)
         openAtLaunch = try c.decodeIfPresent(Bool.self, forKey: .openAtLaunch) ?? s.openAtLaunch
+        connectInCurrentTab = try c.decodeIfPresent(Bool.self, forKey: .connectInCurrentTab) ?? s.connectInCurrentTab
     }
 }

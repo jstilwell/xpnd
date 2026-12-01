@@ -114,9 +114,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Opens a session's tab over any editor card, and shows the window.
+    /// An ssh connection runs in the selected local shell when it's at its prompt and Settings says so; else a new tab.
     func openTab(_ request: TabRequest, for connection: Connection, color: ItemColor?) -> TerminalSession.ID {
         model.hideEditor()
         show(selecting: nil)
+        if case .terminal(let command) = request, AppSettings.shared.builtInTerminal.connectInCurrentTab,
+           let id = sessions.runInSelectedShell(command.shellLine) {
+            sessions.focusSelected()
+            return id
+        }
         return sessions.open(request, for: connection, color: color)
     }
 

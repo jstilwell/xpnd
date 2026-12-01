@@ -21,6 +21,14 @@ import Testing
     func exit(_ status: Int32?) { onExit?(status) }
     func disconnect(_ reason: String?) { onDisconnect?(reason) }
     var needsCloseConfirmation = true
+    /// A local shell at its prompt takes a typed line.
+    var takesLines = false
+    var lines: [String] = []
+    func run(_ line: String) -> Bool {
+        guard takesLines else { return false }
+        lines.append(line)
+        return true
+    }
     /// Whether a password prompt is at the cursor.
     var atPrompt = false
     var sent: [String] = []
@@ -55,6 +63,24 @@ import Testing
         let config = RDPOptions().resolved(over: .standard, host: name, port: 3389, username: nil, domain: nil)
         return sessions.open(.remoteDesktop(config, password: "", gatewayPassword: nil),
                              for: Connection(name: name, type: .rdp, host: name), color: nil)
+    }
+
+    @Test func aConnectionRunsInTheSelectedIdleShell() {
+        let shell = sessions.openLocal(URL(filePath: "/tmp"))
+        hosts.all[0].takesLines = true
+        #expect(sessions.runInSelectedShell("ssh web") == shell)
+        #expect(hosts.all[0].lines == ["ssh web"])
+        hosts.all[0].takesLines = false // busy now
+        #expect(sessions.runInSelectedShell("ssh db") == nil)
+        #expect(hosts.all[0].lines == ["ssh web"])
+    }
+
+    @Test func aConnectionNeverRunsInAnSSHTabOrWithNoSelection() {
+        #expect(sessions.runInSelectedShell("ssh web") == nil)
+        open("web")
+        hosts.all[0].takesLines = true // even if a host would take it, only a local tab is asked
+        #expect(sessions.runInSelectedShell("ssh db") == nil)
+        #expect(hosts.all[0].lines.isEmpty)
     }
 
     @Test func onlyTabsDoingSomethingAskBeforeTheyEnd() {
