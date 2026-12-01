@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.7.1 - 12-01-2026
+
+### Fixed
+- The sidebar of snippets and connections had no button to bring it back once hidden (only ⌃⌘S): the window has no toolbar. A sidebar button now sits at the left of the tab bar.
+
 ## 0.7.0 - 12-01-2026
 
 ### Added
