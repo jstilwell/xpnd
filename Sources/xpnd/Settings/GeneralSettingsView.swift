@@ -7,25 +7,30 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         Form {
-            Toggle("Expand keywords", isOn: $settings.expansionEnabled)
-            Toggle("Type snippets as keystrokes", isOn: $settings.typesKeystrokes)
-            Text("Slower than pasting. Remote-desktop and VM apps are always typed.")
-                .font(.callout).foregroundStyle(.secondary)
-            LaunchAtLoginToggle()
-            LabeledContent("Snippet picker") {
-                ShortcutRecorder(shortcut: $settings.pickerShortcut)
+            Section("Expansion") {
+                Toggle("Expand keywords", isOn: $settings.expansionEnabled)
+                VStack(alignment: .leading) {
+                    Toggle("Type snippets as keystrokes", isOn: $settings.typesKeystrokes)
+                    Text("Slower than pasting. Remote-desktop and VM apps are always typed.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
-            LabeledContent("Connection launcher") {
-                ShortcutRecorder(shortcut: $settings.connectionLauncherShortcut)
+            Section("Shortcuts") {
+                LabeledContent("Snippet picker") {
+                    ShortcutRecorder(shortcut: $settings.pickerShortcut)
+                }
+                LabeledContent("Connection launcher") {
+                    ShortcutRecorder(shortcut: $settings.connectionLauncherShortcut)
+                }
             }
-            if updates.isAvailable {
-                Toggle("Check for updates automatically", isOn: $updates.checksAutomatically)
+            Section("Startup") {
+                LaunchAtLoginToggle()
+                if updates.isAvailable {
+                    Toggle("Check for updates automatically", isOn: $updates.checksAutomatically)
+                }
             }
         }
         .formStyle(.grouped)
-        .scrollDisabled(true)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

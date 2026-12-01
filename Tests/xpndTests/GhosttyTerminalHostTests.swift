@@ -81,3 +81,14 @@ import Testing
         #expect(!BuiltInTerminalSettings.standard.ghosttyConfig(dark: true, themes: []).contains("macos-option-as-alt"))
     }
 }
+
+struct GhosttyThemeTests {
+    @Test func parsesAThemeFile() throws {
+        let text = "palette = 0=#45475a\npalette = 15=#a6adc8\npalette = 16=#ffffff\nbackground = #1e1e2e\nforeground = #cdd6f4\ncursor-color = #f5e0dc\n"
+        let theme = try #require(GhosttyTheme(parsing: text))
+        #expect(theme.background == 0x1E1E2E && theme.foreground == 0xCDD6F4 && theme.cursor == 0xF5E0DC)
+        #expect(theme.palette.count == 16 && theme.palette[0] == 0x45475A && theme.palette[15] == 0xA6ADC8)
+        #expect(theme.isDark && !GhosttyTheme.plain(dark: false).isDark)
+        #expect(GhosttyTheme(parsing: "palette = 0=#000000\nbackground = nope\nforeground = #ffffff") == nil)
+    }
+}

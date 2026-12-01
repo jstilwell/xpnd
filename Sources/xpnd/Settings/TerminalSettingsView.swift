@@ -25,6 +25,64 @@ struct TerminalSettingsView: View {
     var body: some View {
         Form {
             Section {
+                Picker("Open in", selection: $mode) {
+                    ForEach(Self.modes, id: \.self) { Text(Self.label($0)).tag($0) }
+                }
+                .onChange(of: mode) { save() }
+                if mode == .custom {
+                    TextField("Command", text: $template, prompt: Text("tmux new-window {command}"))
+                        .font(.body.monospaced())
+                        .focused($editingTemplate)
+                        .onSubmit(save)
+                        // Not on each keystroke, which would save every valid prefix on the way.
+                        .onChange(of: editingTemplate) { if !editingTemplate { save() } }
+                    if let problem = templateProblem {
+                        Text(problem + " Not saved until it's valid; xpnd keeps using your previous choice.")
+                            .font(.callout).foregroundStyle(.red)
+                    }
+                    Text("""
+                        Runs with /bin/sh. {command} is inserted already quoted, so leave it outside quotes. \
+                        Examples: tmux new-window {command} · alacritty -e sh -c {command}
+                        Warp: use a custom command.
+                        """)
+                        .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+            } header: {
+                Text("Opening connections")
+            } footer: {
+                Text("Used when none of the terminal apps below is in front.").font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                VStack(alignment: .leading) {
+                    Picker("Passwords", selection: $settings.tabPasswords) {
+                        Text("Copy to clipboard").tag(TabPasswordMode.clipboard)
+                        Text("Send on click").tag(TabPasswordMode.sendOnClick)
+                        Text("Send automatically").tag(TabPasswordMode.sendAutomatically)
+                    }
+                    Text(Self.tabPasswordsHelp(settings.tabPasswords)).font(.callout).foregroundStyle(.secondary)
+                }
+                Picker("Option key types Alt", selection: $settings.builtInTerminal.optionAsAlt) {
+                    Text("Automatically").tag(BuiltInTerminalSettings.OptionAsAlt.automatic)
+                    Text("Both keys").tag(BuiltInTerminalSettings.OptionAsAlt.both)
+                    Text("Left key").tag(BuiltInTerminalSettings.OptionAsAlt.left)
+                    Text("Right key").tag(BuiltInTerminalSettings.OptionAsAlt.right)
+                    Text("Never").tag(BuiltInTerminalSettings.OptionAsAlt.off)
+                }
+                Toggle("Copy selected text", isOn: $settings.builtInTerminal.copyOnSelect)
+                Toggle("Hide the pointer while typing", isOn: $settings.builtInTerminal.hideMouseWhileTyping)
+                VStack(alignment: .leading) {
+                    Toggle("Ask before pasting several lines", isOn: $settings.builtInTerminal.pasteProtection)
+                    Text("A shell runs each line it's given as a command.").font(.callout).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading) {
+                    Stepper("Scrollback: \(settings.builtInTerminal.scrollback.formatted()) lines",
+                            value: $settings.builtInTerminal.scrollback, in: 1_000...100_000, step: 1_000)
+                    Text("Applies to new tabs.").font(.callout).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Built-in terminal")
+            }
+            Section {
                 List(settings.terminal.terminalBundleIDs, id: \.self, selection: $selection) { id in
                     VStack(alignment: .leading) {
                         Text(Self.appName(id) ?? id)
@@ -51,67 +109,8 @@ struct TerminalSettingsView: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }
-            Section("When no terminal is in front") {
-                Picker("Open in", selection: $mode) {
-                    ForEach(Self.modes, id: \.self) { Text(Self.label($0)).tag($0) }
-                }
-                .onChange(of: mode) { save() }
-                if mode == .custom {
-                    TextField("Command", text: $template, prompt: Text("tmux new-window {command}"))
-                        .font(.body.monospaced())
-                        .focused($editingTemplate)
-                        .onSubmit(save)
-                        // Not on each keystroke, which would save every valid prefix on the way.
-                        .onChange(of: editingTemplate) { if !editingTemplate { save() } }
-                    if let problem = templateProblem {
-                        Text(problem + " Not saved until it's valid; xpnd keeps using your previous choice.")
-                            .font(.callout).foregroundStyle(.red)
-                    }
-                    Text("""
-                        Runs with /bin/sh. {command} is inserted already quoted, so leave it outside quotes. \
-                        Examples: tmux new-window {command} · alacritty -e sh -c {command}
-                        Warp: use a custom command.
-                        """)
-                        .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                }
-            }
-            Section {
-                Picker("Font", selection: $settings.builtInTerminal.fontName) {
-                    Text("System").tag(String?.none)
-                    ForEach(Self.monospacedFamilies, id: \.self) { Text($0).tag(String?.some($0)) }
-                }
-                Stepper("Size: \(Int(settings.builtInTerminal.fontSize))", value: $settings.builtInTerminal.fontSize, in: 9...24)
-                Picker("Colors", selection: $settings.builtInTerminal.scheme) {
-                    Text("System").tag(BuiltInTerminalSettings.Scheme.system)
-                    Text("Light").tag(BuiltInTerminalSettings.Scheme.light)
-                    Text("Dark").tag(BuiltInTerminalSettings.Scheme.dark)
-                }
-                Picker("Cursor", selection: $settings.builtInTerminal.cursor) {
-                    Text("Block").tag(BuiltInTerminalSettings.Cursor.block)
-                    Text("Bar").tag(BuiltInTerminalSettings.Cursor.bar)
-                    Text("Underline").tag(BuiltInTerminalSettings.Cursor.underline)
-                }
-                Toggle("Blink", isOn: $settings.builtInTerminal.cursorBlinks)
-                VStack(alignment: .leading) {
-                    Picker("Passwords", selection: $settings.tabPasswords) {
-                        Text("Copy to clipboard").tag(TabPasswordMode.clipboard)
-                        Text("Send on click").tag(TabPasswordMode.sendOnClick)
-                        Text("Send automatically").tag(TabPasswordMode.sendAutomatically)
-                    }
-                    Text(Self.tabPasswordsHelp(settings.tabPasswords)).font(.callout).foregroundStyle(.secondary)
-                }
-                VStack(alignment: .leading) {
-                    Stepper("Scrollback lines: \(settings.builtInTerminal.scrollback.formatted())",
-                            value: $settings.builtInTerminal.scrollback, in: 1_000...100_000, step: 1_000)
-                    Text("Applies to new sessions.").font(.callout).foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Built-in terminal")
-            }
         }
         .formStyle(.grouped)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
         .onDisappear(perform: save)
         .onAppear {
             switch settings.terminal.whenNoTerminal {
@@ -123,11 +122,6 @@ struct TerminalSettingsView: View {
             }
         }
     }
-
-    /// Fixed-pitch family names, the values stored in `fontName`.
-    private static let monospacedFamilies: [String] = Set(
-        NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask)?.compactMap { NSFont(name: $0, size: 12)?.familyName } ?? []
-    ).sorted()
 
     /// Empty counts as a problem, since it would run nothing but the command itself.
     private var templateProblem: String? {

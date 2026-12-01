@@ -44,8 +44,6 @@ struct PasswordManagerSettingsView: View {
             .disabled(editing.readOnly)
         }
         .formStyle(.grouped)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
         .onAppear { path = settings.onePasswordPath ?? "" }
         .onDisappear(perform: savePath)
         .task(id: settings.usesKeychain) { if !settings.usesKeychain { await check() } }

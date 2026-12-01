@@ -27,7 +27,5 @@ struct RemoteDesktopSettingsView: View {
             Text("This deletes every connection's drop folder, including files Windows saved there. It can't be undone.")
         }
         .formStyle(.grouped)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
