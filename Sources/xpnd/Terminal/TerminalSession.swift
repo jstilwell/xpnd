@@ -157,6 +157,11 @@ extension TerminalHost {
     var uploadTask: Task<Void, Never>?
     /// Where the last upload went, for the next one to start from.
     var lastUploadFolder = "~"
+    /// This tab's Files drawer, made when it is first shown.
+    var files: FilesDrawerModel?
+    var filesShown = false
+    /// The folder the drawer was last in, for the next one to start from.
+    var lastFilesFolder: String?
 
     var isLive: Bool { state == .running }
     /// A disconnected desktop is over but still holds its session and passwords until it's terminated.

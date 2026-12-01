@@ -20,6 +20,14 @@ import Foundation
         files[path] = (Data(text.utf8), SFTPAttributes(size: UInt64(text.utf8.count), permissions: 0o100644, mtime: clock))
     }
 
+    func folder(_ path: String) {
+        clock += 1
+        files[path] = (Data(), SFTPAttributes(permissions: 0o040755, mtime: clock))
+    }
+
+    /// What `realpath(".")` answers.
+    var home = "."
+
     /// Someone else changed the file on the server.
     func touch(_ path: String) {
         clock += 1
@@ -52,11 +60,12 @@ import Foundation
 
     func realpath(_ path: String) async throws(SFTPError) -> String {
         try check("realpath", path)
-        return path
+        return path == "." ? home : path
     }
 
     func list(_ path: String) async throws(SFTPError) -> [SFTPEntry] {
         try check("list", path)
+        if path != "/", files[path]?.1.isDirectory != true { throw .status(code: SFTPStatus.noSuchFile, message: "No such file") }
         let prefix = path.hasSuffix("/") ? path : path + "/"
         return files.filter { $0.key.hasPrefix(prefix) && !$0.key.dropFirst(prefix.count).contains("/") }
             .map { SFTPEntry(name: String($0.key.dropFirst(prefix.count)), attributes: $0.value.1) }
