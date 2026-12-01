@@ -4,13 +4,16 @@ import Foundation
 /// so a moved app still matches. Keys a version didn't have decode to their defaults.
 struct FilesSettings: Codable, Equatable, Sendable {
     var enabled = true
+    /// Opens the drawer when a tab's login comes up, so it's seen; hiding it lasts until that tab's next login.
+    var openOnConnect = true
     /// nil is the Mac's default app for the file.
     var defaultEditor: String?
     /// Lower-cased extension (see `ruleKey(for:)`) to bundle id.
     var rules: [String: String] = [:]
 
-    init(enabled: Bool = true, defaultEditor: String? = nil, rules: [String: String] = [:]) {
+    init(enabled: Bool = true, openOnConnect: Bool = true, defaultEditor: String? = nil, rules: [String: String] = [:]) {
         self.enabled = enabled
+        self.openOnConnect = openOnConnect
         self.defaultEditor = defaultEditor
         self.rules = rules
     }
@@ -19,6 +22,7 @@ struct FilesSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             enabled: try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true,
+            openOnConnect: try c.decodeIfPresent(Bool.self, forKey: .openOnConnect) ?? true,
             defaultEditor: try c.decodeIfPresent(String.self, forKey: .defaultEditor),
             rules: try c.decodeIfPresent([String: String].self, forKey: .rules) ?? [:])
     }

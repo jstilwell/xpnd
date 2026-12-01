@@ -47,6 +47,7 @@ struct FilesSettingsTests {
     @Test func decodesOldDefaults() throws {
         let settings = try JSONDecoder().decode(FilesSettings.self, from: Data("{}".utf8))
         #expect(settings.enabled)
+        #expect(settings.openOnConnect)
         #expect(settings.rules.isEmpty)
         #expect(settings.defaultEditor == nil)
     }

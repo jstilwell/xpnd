@@ -94,6 +94,37 @@ import Testing
         #expect(TerminalSessions.lastTab(of: a.id, closing: shell, in: sessions.sessions))
     }
 
+    @Test func drawerOpensOncePerLogin() throws {
+        let shell = sessions.openLocal(URL(filePath: "/tmp"))
+        hosts.all[0].takesLines = true
+        let a = Connection(name: "a", host: "a"), b = Connection(name: "b", host: "b")
+        let session = try #require(sessions.sessions.first)
+        let settings = FilesSettings()
+        sessions.openFilesOnLogin(settings)
+        #expect(!session.filesShown) // no login yet
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "a"]), for: a.id) == shell)
+        hosts.all[0].uploadSocket = "/tmp/a.sock"
+        sessions.openFilesOnLogin(settings)
+        #expect(session.filesShown)
+        session.filesShown = false // the user hides it
+        sessions.openFilesOnLogin(settings)
+        #expect(!session.filesShown)
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "b"]), for: b.id) == shell)
+        hosts.all[0].uploadSocket = "/tmp/b.sock"
+        sessions.openFilesOnLogin(settings)
+        #expect(session.filesShown) // the next login opens it again
+    }
+
+    @Test func drawerStaysShutWhenSettingsSaySo() throws {
+        open("web")
+        let session = try #require(sessions.sessions.first)
+        hosts.all[0].uploadSocket = "/tmp/w.sock"
+        sessions.openFilesOnLogin(FilesSettings(openOnConnect: false))
+        #expect(!session.filesShown)
+        sessions.openFilesOnLogin(FilesSettings(enabled: false))
+        #expect(!session.filesShown)
+    }
+
     @Test func filesConnectionNeedsLiveSocket() throws {
         open("web")
         let session = try #require(sessions.sessions.first)

@@ -11,6 +11,8 @@ struct FilesSettingsView: View {
         Form {
             Section {
                 Toggle("Show Files for SSH tabs", isOn: $settings.files.enabled)
+                Toggle("Open the Files drawer when connecting", isOn: $settings.files.openOnConnect)
+                    .disabled(!settings.files.enabled)
             } footer: {
                 Text("Opening a server file downloads a private copy and opens it in an app.")
                     .font(.callout).foregroundStyle(.secondary)

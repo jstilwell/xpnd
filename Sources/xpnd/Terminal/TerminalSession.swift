@@ -169,6 +169,8 @@ extension TerminalHost {
     /// The last save's outcome for a file opened from the drawer, at the bottom of the terminal.
     var editNotice: EditNotice?
     var filesShown = false
+    /// The login whose drawer was opened on connect, so it opens once per login and a hide sticks until the next.
+    var filesOpenedFor: String?
     /// The folder the drawer was last in, for the next one to start from.
     var lastFilesFolder: String?
 
@@ -240,6 +242,16 @@ extension TerminalHost {
     }
 
     /// A live socket for `connection`: the preferred tab's when it matches, else any tab's.
+    /// Shows each tab's drawer once when its login comes up (an ssh tab's, or a shell tab's next run), when Settings
+    /// says so. Polled: a login coming up isn't observable.
+    func openFilesOnLogin(_ settings: FilesSettings) {
+        for session in sessions where session.filesConnectionID != nil {
+            guard let socket = session.host.uploadSocket, session.filesOpenedFor != socket else { continue }
+            session.filesOpenedFor = socket
+            if settings.enabled, settings.openOnConnect { session.filesShown = true }
+        }
+    }
+
     func fileSocket(for connection: Connection.ID, preferring: TerminalSession.ID?) -> String? {
         let mine = sessions.filter { $0.filesConnectionID == connection }
         return (mine.first { $0.id == preferring } ?? mine.first)?.host.uploadSocket
