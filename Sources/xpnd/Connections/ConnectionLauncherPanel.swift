@@ -173,6 +173,14 @@ private struct ConnectionLauncherView: View {
             Spacer()
         }
         .padding(.leading, CGFloat(row.depth) * 16)
+        // The chevron and icons are hidden, so VoiceOver hears the kind and the folder's state here.
+        .accessibilityElement(children: .combine)
+        .accessibilityValue({
+            switch row.kind {
+            case .folder(let open): open ? "Folder, expanded" : "Folder, collapsed"
+            case .connection(let c): c.type.rawValue.uppercased()
+            }
+        }())
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { activate(row) }
     }
