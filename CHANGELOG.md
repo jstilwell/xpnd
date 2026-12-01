@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.9.0 - Unreleased
+## 0.9.0 - 12-01-2026
 
 ### Added
 - Terminal tabs have a scrollbar: it shows while you're scrolled back through the history or the pointer is at the right edge, and its knob drags.
