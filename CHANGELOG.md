@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.10.0 - Unreleased
+## 0.10.0 - 12-01-2026
 
 ### Added
 - A Files drawer beside SSH tabs, which opens when you connect (hide it with the Files button in the tab bar or View → Show Files, ⌥⌘F, or stop it opening in Settings → Files). It lists the server's folders, starting in the folder your shell is in on a Linux server (elsewhere the tab's last folder or your home folder). Double-click a file to open a copy in your editor, and each save there uploads it back over the server's file. You can also rename, delete, make folders, download, copy a path, and drop Finder files on a folder to upload them; a file already there is replaced only if you say so.
