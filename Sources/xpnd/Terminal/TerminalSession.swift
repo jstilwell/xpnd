@@ -136,6 +136,12 @@ extension TerminalHost {
     let kind: Kind
     /// nil for a local shell.
     let connectionID: Connection.ID?
+    /// The connection the shell tab's current ssh run was started for.
+    var runConnectionID: Connection.ID?
+    /// The connection whose files this tab can show: nil unless its ssh is up (a shell tab's run may be over).
+    var filesConnectionID: Connection.ID? {
+        kind == .terminal && host.uploadSocket != nil ? connectionID ?? runConnectionID : nil
+    }
     let name: String
     let color: ItemColor?
     let host: any TerminalHost
@@ -205,10 +211,17 @@ extension TerminalHost {
     }
 
     /// Runs `command` in the selected tab when it's a local shell at its prompt, and returns that tab; nil otherwise.
-    func runInSelectedShell(_ command: SSHCommand) -> TerminalSession.ID? {
+    func runInSelectedShell(_ command: SSHCommand, for connection: Connection.ID) -> TerminalSession.ID? {
         guard let session = selectedSession, session.connectionID == nil, session.kind == .terminal, session.isLive,
               session.host.run(session.host.sharing(command).shellLine) else { return nil }
+        session.runConnectionID = connection
         return session.id
+    }
+
+    /// A live socket for `connection`: the preferred tab's when it matches, else any tab's.
+    func fileSocket(for connection: Connection.ID, preferring: TerminalSession.ID?) -> String? {
+        let mine = sessions.filter { $0.filesConnectionID == connection }
+        return (mine.first { $0.id == preferring } ?? mine.first)?.host.uploadSocket
     }
 
     /// A local shell in `directory`, named for the folder ("~" for home), after the other tabs.

@@ -21,6 +21,7 @@ import Testing
     func exit(_ status: Int32?) { onExit?(status) }
     func disconnect(_ reason: String?) { onDisconnect?(reason) }
     var needsCloseConfirmation = true
+    var uploadSocket: String?
     /// A local shell at its prompt takes a typed line.
     var takesLines = false
     var lines: [String] = []
@@ -68,18 +69,41 @@ import Testing
     @Test func aConnectionRunsInTheSelectedIdleShell() {
         let shell = sessions.openLocal(URL(filePath: "/tmp"))
         hosts.all[0].takesLines = true
-        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "web"])) == shell)
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "web"]), for: Connection(name: "web", host: "web").id) == shell)
         #expect(hosts.all[0].lines == ["ssh web"])
         hosts.all[0].takesLines = false // busy now
-        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "db"])) == nil)
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "db"]), for: Connection(name: "db", host: "db").id) == nil)
         #expect(hosts.all[0].lines == ["ssh web"])
     }
 
+    @Test func newRunGetsNewSocketAndConnection() throws {
+        let shell = sessions.openLocal(URL(filePath: "/tmp"))
+        hosts.all[0].takesLines = true
+        let a = Connection(name: "a", host: "a"), b = Connection(name: "b", host: "b")
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "a"]), for: a.id) == shell)
+        hosts.all[0].uploadSocket = "/tmp/a.sock"
+        #expect(sessions.fileSocket(for: a.id, preferring: shell) == "/tmp/a.sock")
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "b"]), for: b.id) == shell)
+        hosts.all[0].uploadSocket = "/tmp/b.sock"
+        let session = try #require(sessions.sessions.first)
+        #expect(session.filesConnectionID == b.id)
+        #expect(sessions.fileSocket(for: a.id, preferring: shell) == nil)
+        #expect(sessions.fileSocket(for: b.id, preferring: nil) == "/tmp/b.sock")
+    }
+
+    @Test func filesConnectionNeedsLiveSocket() throws {
+        open("web")
+        let session = try #require(sessions.sessions.first)
+        #expect(session.filesConnectionID == nil)
+        hosts.all[0].uploadSocket = "/tmp/w.sock"
+        #expect(session.filesConnectionID == session.connectionID)
+    }
+
     @Test func aConnectionNeverRunsInAnSSHTabOrWithNoSelection() {
-        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "web"])) == nil)
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "web"]), for: Connection(name: "web", host: "web").id) == nil)
         open("web")
         hosts.all[0].takesLines = true // even if a host would take it, only a local tab is asked
-        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "db"])) == nil)
+        #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "db"]), for: Connection(name: "db", host: "db").id) == nil)
         #expect(hosts.all[0].lines.isEmpty)
     }
 

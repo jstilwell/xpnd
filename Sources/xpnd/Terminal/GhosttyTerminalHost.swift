@@ -18,7 +18,7 @@ import GhosttyKit
     var onDropFiles: (([URL]) -> Void)?
     /// This tab's connection-sharing socket (`SSHUpload`): an ssh tab's own ssh, or one a shell tab runs for a pick,
     /// is its master. nil when the temporary folder's path is too long for one.
-    private let controlSocket = SSHUpload.socketPath()
+    private var controlSocket = SSHUpload.socketPath()
 
     /// The user's login shell in `directory`; xpnd passes libghostty no command.
     init(directory: URL) {
@@ -30,8 +30,14 @@ import GhosttyKit
         acceptDrops()
     }
 
+    /// A shell tab's every ssh run gets its own socket, so a file opened in one run can't reach another's server.
+    static func nextSocket(isLocal: Bool, current: String?) -> String? {
+        isLocal ? SSHUpload.socketPath() : current
+    }
+
     func sharing(_ command: SSHCommand) -> SSHCommand {
-        controlSocket.map { SSHUpload.multiplexed(command, socket: $0) } ?? command
+        controlSocket = Self.nextSocket(isLocal: isLocal, current: controlSocket)
+        return controlSocket.map { SSHUpload.multiplexed(command, socket: $0) } ?? command
     }
 
     /// The socket while its ssh runs. ssh removes it when it ends; in a shell tab, ssh must also be what's running now.

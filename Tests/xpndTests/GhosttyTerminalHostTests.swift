@@ -32,6 +32,13 @@ import Testing
         #expect(!GhosttyTerminalHost.mayReceivePassword(isLocal: true, foreground: nil))
     }
 
+    @Test func localSharingMintsFreshSocket() {
+        let first = GhosttyTerminalHost.nextSocket(isLocal: true, current: nil)
+        let second = GhosttyTerminalHost.nextSocket(isLocal: true, current: first)
+        #expect(first != nil && first != second)
+        #expect(GhosttyTerminalHost.nextSocket(isLocal: false, current: first) == first)
+    }
+
     @Test func aShellTakesOneLineAtATime() {
         let now = ContinuousClock.now
         #expect(GhosttyTerminalHost.mayRun(lastRun: nil, now: now))
