@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import GhosttyKit
 
 /// Runs `/usr/bin/ssh` in a libghostty surface, through the `SSHExec` helper. Nothing the session shows or types
@@ -24,19 +25,42 @@ import GhosttyKit
 
     /// A local shell asks before it ends only when something runs in it; an ssh tab always asks.
     var needsCloseConfirmation: Bool {
-        guard isLocal, !exited, let surface = surfaceView?.surface else { return !exited }
-        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(surface))
-        var name = [CChar](repeating: 0, count: 256)
-        let foreground = pid > 0 && proc_name(pid, &name, UInt32(name.count)) > 0 ? String(cString: name) : nil
-        return !Self.isIdleShell(foreground: foreground, shell: getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) })
+        guard isLocal, !exited else { return !exited }
+        return !Self.isIdleShell(foreground: foregroundName, shell: getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) })
     }
 
-    /// A connection picked while this local shell sits at its prompt runs here, as if typed.
+    /// A connection picked while this local shell sits at its prompt runs here, as if typed: the line is cleared
+    /// first (⌃E ⌃U), so a half-typed command never runs with it.
     func run(_ line: String) -> Bool {
-        guard isLocal, !exited, !needsCloseConfirmation, let surfaceView else { return false }
+        guard isLocal, !exited, !needsCloseConfirmation, Self.mayRun(lastRun: lastRun, now: .now), let surfaceView else { return false }
+        lastRun = .now
+        surfaceView.sendControl(UInt32(kVK_ANSI_E), "e")
+        surfaceView.sendControl(UInt32(kVK_ANSI_U), "u")
         surfaceView.sendCommitted(text: line)
         surfaceView.sendReturn()
         return true
+    }
+
+    /// The last `run`: until ssh is in the foreground the shell still looks idle, so a second pick waits this out.
+    private var lastRun: ContinuousClock.Instant?
+
+    static func mayRun(lastRun: ContinuousClock.Instant?, now: ContinuousClock.Instant) -> Bool {
+        guard let lastRun else { return true }
+        return now - lastRun >= .seconds(2)
+    }
+
+    /// A shell tab takes a password only while ssh is its foreground job: after ssh ends, a local `sudo` or another
+    /// login must not get this connection's password. An ssh tab is ssh itself.
+    static func mayReceivePassword(isLocal: Bool, foreground: String?) -> Bool {
+        !isLocal || foreground == "ssh"
+    }
+
+    /// The name of the terminal's foreground process, nil when unknown.
+    private var foregroundName: String? {
+        guard let surface = surfaceView?.surface else { return nil }
+        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(surface))
+        var name = [CChar](repeating: 0, count: 256)
+        return pid > 0 && proc_name(pid, &name, UInt32(name.count)) > 0 ? String(cString: name) : nil
     }
 
     /// The terminal's foreground process is the user's shell itself (a login shell's name starts with "-").
@@ -118,7 +142,8 @@ import GhosttyKit
     private var lastPasswordScreen: String?
 
     func sendPassword(_ password: String) -> Bool {
-        guard let surfaceView, let surface = surfaceView.surface,
+        guard Self.mayReceivePassword(isLocal: isLocal, foreground: foregroundName),
+              let surfaceView, let surface = surfaceView.surface,
               let screen = Self.screenToCursor(surface, padding: Double(GhosttyRuntime.shared.settings.padding)),
               screen != lastPasswordScreen,
               let line = screen.split(separator: "\n", omittingEmptySubsequences: false).last,

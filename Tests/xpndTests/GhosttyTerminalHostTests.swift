@@ -24,6 +24,21 @@ import Testing
         #expect(GhosttyTerminalHost.startDirectory(file.path, home: home) == home)
     }
 
+    @Test func aShellTabTakesAPasswordOnlyWhileSSHRunsInIt() {
+        #expect(GhosttyTerminalHost.mayReceivePassword(isLocal: false, foreground: nil))
+        #expect(GhosttyTerminalHost.mayReceivePassword(isLocal: true, foreground: "ssh"))
+        #expect(!GhosttyTerminalHost.mayReceivePassword(isLocal: true, foreground: "sudo"))
+        #expect(!GhosttyTerminalHost.mayReceivePassword(isLocal: true, foreground: "zsh"))
+        #expect(!GhosttyTerminalHost.mayReceivePassword(isLocal: true, foreground: nil))
+    }
+
+    @Test func aShellTakesOneLineAtATime() {
+        let now = ContinuousClock.now
+        #expect(GhosttyTerminalHost.mayRun(lastRun: nil, now: now))
+        #expect(!GhosttyTerminalHost.mayRun(lastRun: now - .milliseconds(500), now: now))
+        #expect(GhosttyTerminalHost.mayRun(lastRun: now - .seconds(3), now: now))
+    }
+
     @Test func aShellAtItsPromptIsIdle() {
         #expect(GhosttyTerminalHost.isIdleShell(foreground: "zsh", shell: "/bin/zsh"))
         #expect(GhosttyTerminalHost.isIdleShell(foreground: "-zsh", shell: "/bin/zsh"))

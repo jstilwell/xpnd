@@ -286,6 +286,20 @@ import GhosttyKit
         }
     }
 
+    /// Control and a letter key (⌃E, ⌃U), as the keys themselves; the shell's line editor acts on them.
+    func sendControl(_ keyCode: UInt32, _ letter: Character) {
+        guard let surface, let scalar = letter.unicodeScalars.first else { return }
+        for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
+            var key = ghostty_input_key_s()
+            key.action = action
+            key.keycode = keyCode
+            key.mods = GHOSTTY_MODS_CTRL
+            key.consumed_mods = GHOSTTY_MODS_NONE
+            key.unshifted_codepoint = scalar.value
+            _ = ghostty_surface_key(surface, key)
+        }
+    }
+
     /// Return, as the key itself.
     func sendReturn() {
         guard let surface else { return }
