@@ -98,7 +98,6 @@ enum EditNotice: Equatable {
         // Missing or unreadable mid-replace: the watcher fires again once the editor's save lands.
         guard let file = edited[id], let hash = Self.hash(file.localURL), hash != file.uploadedHash else { return }
         let name = Self.name(file.remotePath), server = file.connectionName
-        var writing = false
         do throws(SFTPError) {
             let remote = try await files(file.connectionID, file.asRoot)
             let now = try await remote.stat(file.remotePath)
@@ -107,24 +106,18 @@ enum EditNotice: Equatable {
                 again.remove(id) // saves made while the question was up would only ask again
                 return notify(file.connectionID, .failed("Not saved: \(name) changed on \(server)", file: id, offerRoot: false))
             }
-            writing = true
             let attrs = try await remote.overwrite(file.remotePath, from: file.localURL)
             edited[id]?.baseline = attrs
             edited[id]?.uploadedHash = hash
             damaged.remove(id)
             notify(file.connectionID, .saved("Saved \(name) to \(server)"))
         } catch {
-            // Only the OPEN gives these, so the server file is untouched; any other error mid-write may have truncated it.
-            let truncated = switch error {
-            case .status(SFTPStatus.noSuchFile, _), .status(SFTPStatus.permissionDenied, _): false
-            default: writing
-            }
-            if truncated {
+            if case .incompleteWrite = error {
                 edited[id]?.uploadedHash = Data() // matches no hash, so the copy counts as unsent even if reverted
                 damaged.insert(id)
             }
             let notice: EditNotice = switch error {
-            case _ where truncated:
+            case .incompleteWrite:
                 .failed("\(name) may be incomplete on \(server): the upload was cut off", file: id, offerRoot: false)
             case .status(SFTPStatus.noSuchFile, _):
                 .failed("\(name) no longer exists on \(server)", file: id, offerRoot: false)

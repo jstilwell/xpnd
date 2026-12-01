@@ -87,6 +87,23 @@ import Testing
         await client.close()
     }
 
+    /// A refused OPEN truncates nothing, so it stays a plain status, never `.incompleteWrite`.
+    @Test func overwriteRefusedAtOpenIsAStatus() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let local = tmp.appending(path: "local")
+        try Data("x".utf8).write(to: local)
+        try FileManager.default.createDirectory(at: tmp.appending(path: "d"), withIntermediateDirectories: false)
+        let (client, _) = try await connect()
+        do {
+            _ = try await client.overwrite(tmp.path + "/d", from: local)
+            Issue.record("expected a failure")
+        } catch {
+            guard case .status = error else { Issue.record("expected .status, got \(error)"); return }
+        }
+        await client.close()
+    }
+
     @Test func oddNamesRoundTrip() async throws {
         let tmp = try makeFolder()
         defer { try? FileManager.default.removeItem(at: tmp) }

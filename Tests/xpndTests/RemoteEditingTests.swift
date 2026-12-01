@@ -177,7 +177,8 @@ private let path = "/etc/nginx/nginx.conf"
         #expect(h.lastNotice == .saved("Saved nginx.conf to web1"))
     }
 
-    @Test func droppedUploadSaysTheServerCopyMayBeIncomplete() async throws {
+    /// Gone before the OPEN went out: nothing was truncated, so the save just waits.
+    @Test func sessionGoneBeforeTheWriteWaits() async throws {
         let h = Harness()
         let file = try await h.open()
         h.user.touch(path)
@@ -189,7 +190,8 @@ private let path = "/etc/nginx/nginx.conf"
         h.user.live = false // the session ends between the check and the write
         h.answerHeld(true)
         await save.value
-        #expect(h.lastNotice == .failed("nginx.conf may be incomplete on web1: the upload was cut off", file: file.id, offerRoot: false))
+        #expect(h.lastNotice == .waiting("Not uploaded: web1 isn't connected", file: file.id))
+        #expect(h.user.files[path]?.0 == Data("server text\n".utf8))
         #expect(h.editing.hasUnsent(h.connection))
     }
 
@@ -197,7 +199,7 @@ private let path = "/etc/nginx/nginx.conf"
     @Test func failedWriteSaysServerMayBeIncomplete() async throws {
         let h = Harness()
         let file = try await h.open()
-        h.user.failWrite = .status(code: SFTPStatus.failure, message: "disk full")
+        h.user.failWrite = "disk full"
         try h.edit(file, "mine\n")
         await h.editing.saved(file.id)
         #expect(h.lastNotice == .failed("nginx.conf may be incomplete on web1: the upload was cut off", file: file.id, offerRoot: false))
@@ -209,7 +211,7 @@ private let path = "/etc/nginx/nginx.conf"
     @Test func retryAfterCutOffRewritesWithoutAsking() async throws {
         let h = Harness()
         let file = try await h.open()
-        h.user.failWrite = .closed("connection reset")
+        h.user.failWrite = "connection reset"
         try h.edit(file, "mine\n")
         await h.editing.saved(file.id)
         h.user.failWrite = nil
@@ -228,7 +230,7 @@ private let path = "/etc/nginx/nginx.conf"
     @Test func revertedCopyStaysUnsentAfterCutOff() async throws {
         let h = Harness()
         let file = try await h.open()
-        h.user.failWrite = .status(code: SFTPStatus.failure, message: "quota exceeded")
+        h.user.failWrite = "quota exceeded"
         try h.edit(file, "mine\n")
         await h.editing.saved(file.id)
         h.user.failWrite = nil
@@ -238,6 +240,25 @@ private let path = "/etc/nginx/nginx.conf"
         await h.editing.saved(file.id)
         #expect(h.user.text(path) == "server text\n")
         #expect(!h.editing.hasUnsent(h.connection))
+    }
+
+    /// Refused before the OPEN truncated anything (a read-only mount): nothing is damaged, so a later server change
+    /// still asks.
+    @Test func failureBeforeTheOpenLeavesNothingDamaged() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.failures["overwrite"] = .status(code: SFTPStatus.failure, message: "Read-only file system")
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.lastNotice == .failed("Not saved: nginx.conf on web1: Read-only file system", file: file.id, offerRoot: false))
+        #expect(h.user.text(path) == "server text\n")
+
+        h.user.failures = [:]
+        h.user.put(path, "theirs\n")
+        h.answer = false
+        await h.editing.retry(file.id)
+        #expect(h.asked.count == 1)
+        #expect(h.user.text(path) == "theirs\n")
     }
 
     @Test func protocolErrorBeforeWriteSaysServerStoppedResponding() async throws {

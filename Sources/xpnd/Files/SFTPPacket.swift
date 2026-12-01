@@ -24,6 +24,8 @@ enum SFTPError: Error, Equatable {
     case protocolError(String)
     /// The sftp process ended; carries stderr's last line.
     case closed(String)
+    /// A write failed after its OPEN (which truncates) was granted or got no answer: the server file may be partial.
+    case incompleteWrite(String)
 }
 
 enum SFTPStatus {

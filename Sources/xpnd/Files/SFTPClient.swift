@@ -341,19 +341,33 @@ actor SFTPClient: RemoteFiles {
             throw .status(code: SFTPStatus.failure, message: "cannot read local file")
         }
         defer { try? local.close() }
-        return try await withHandle(.open(path, flags: flags)) { (h) throws(SFTPError) in
-            var offset: UInt64 = 0
-            while true {
-                let bytes: Data?
-                do { bytes = try local.read(upToCount: Self.chunk) } catch {
-                    throw .status(code: SFTPStatus.failure, message: "cannot read local file")
-                }
-                guard let bytes, !bytes.isEmpty else { break } // nil or empty is end of file
-                try await self.expectOK(.write(h, offset: offset, bytes: bytes))
-                offset += UInt64(bytes.count)
+        var opened = false
+        do {
+            return try await withHandle(.open(path, flags: flags)) { (h) throws(SFTPError) in
+                opened = true
+                return try await self.writeChunks(h, from: local)
             }
-            return try await self.attributes(.fstat(h))
+        } catch {
+            // A status answer to the OPEN means it was refused and truncated nothing; anything later, or no answer, may have.
+            switch error {
+            case .status where !opened, .incompleteWrite: throw error
+            case .status(_, let message), .protocolError(let message), .closed(let message): throw .incompleteWrite(message)
+            }
         }
+    }
+
+    private func writeChunks(_ h: Data, from local: FileHandle) async throws(SFTPError) -> SFTPAttributes {
+        var offset: UInt64 = 0
+        while true {
+            let bytes: Data?
+            do { bytes = try local.read(upToCount: Self.chunk) } catch {
+                throw .status(code: SFTPStatus.failure, message: "cannot read local file")
+            }
+            guard let bytes, !bytes.isEmpty else { break } // nil or empty is end of file
+            try await expectOK(.write(h, offset: offset, bytes: bytes))
+            offset += UInt64(bytes.count)
+        }
+        return try await attributes(.fstat(h))
     }
 
     func makeFolder(_ path: String) async throws(SFTPError) { try await expectOK(.mkdir(path)) }
