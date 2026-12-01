@@ -30,6 +30,15 @@ struct BuiltInTerminalSettingsTests {
         #expect(try JSONDecoder().decode(BuiltInTerminalSettings.self, from: JSONEncoder().encode(s)) == s)
     }
 
+    @MainActor @Test func startFolderLabel() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        #expect(TerminalSettingsView.folderLabel(nil) == "Home")
+        #expect(TerminalSettingsView.folderLabel(home) == "Home")
+        #expect(TerminalSettingsView.folderLabel(home + "/code") == "~/code")
+        #expect(TerminalSettingsView.folderLabel(home + "x/code") == home + "x/code")
+        #expect(TerminalSettingsView.folderLabel("/tmp") == "/tmp")
+    }
+
     @MainActor @Test func appSettingsPersists() {
         let defaults = UserDefaults(suiteName: "BuiltInTerminalSettingsTests-\(UUID())")!
         let settings = AppSettings(defaults: defaults)
