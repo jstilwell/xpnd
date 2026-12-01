@@ -239,6 +239,24 @@ private let path = "/etc/nginx/nginx.conf"
         #expect(h.asked.count == 1)
     }
 
+    /// A Retry while disconnected must not hide that the server's file may be incomplete.
+    @Test func retryWhileDisconnectedKeepsTheIncompleteWarning() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.failWrite = "connection reset"
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        h.user.failWrite = nil
+        h.user.live = false
+        await h.editing.retry(file.id)
+        #expect(h.lastNotice == .waiting("nginx.conf may be incomplete on web1, and web1 isn't connected", file: file.id))
+
+        h.user.live = true
+        await h.editing.retry(file.id)
+        #expect(h.user.text(path) == "mine\n")
+        #expect(h.lastNotice == .saved("Saved nginx.conf to web1"))
+    }
+
     @Test func revertedCopyStaysUnsentAfterCutOff() async throws {
         let h = Harness()
         let file = try await h.open()

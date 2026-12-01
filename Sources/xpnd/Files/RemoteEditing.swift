@@ -129,6 +129,8 @@ enum EditNotice: Equatable {
                 .failed("Not saved: no permission to write \(name) on \(server)", file: id, offerRoot: !file.asRoot)
             case .status(_, let message):
                 .failed("Not saved: \(name) on \(server): \(message)", file: id, offerRoot: false)
+            case .closed where damaged.contains(id): // a Retry can't reach the server: the cut-off file still stands
+                .waiting("\(name) may be incomplete on \(server), and \(server) isn't connected", file: id)
             case .closed:
                 .waiting("Not uploaded: \(server) isn't connected", file: id)
             case .protocolError:
