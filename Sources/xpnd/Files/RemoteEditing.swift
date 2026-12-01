@@ -142,6 +142,9 @@ enum EditNotice: Equatable {
 
     private static func name(_ remotePath: String) -> String { (remotePath as NSString).lastPathComponent }
 
+    // shortcut: reads and hashes whole copies on the main actor (each save, and hasUnsent from followTabs, closing and
+    // quitting), so a copy past the drawer's 10 MB warning can stall the UI; move it off the main actor, or cache by
+    // size and mtime, if large edits become common.
     private static func hash(_ url: URL) -> Data? { (try? Data(contentsOf: url)).map(hash) }
 
     private static func hash(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }

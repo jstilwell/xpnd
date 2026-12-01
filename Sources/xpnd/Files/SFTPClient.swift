@@ -174,6 +174,9 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
 
     func write(_ data: Data) async throws(SFTPError) {
         guard !isClosed else { throw .closed(stderrLastLine) }
+        // shortcut: a blocking write(2) holds a cooperative-pool thread while the pipe is full (the server not reading,
+        // at most one per session as requests are serialized); move it to its own thread, or a nonblocking fd with a
+        // write source, if many sessions upload at once.
         var sent = 0
         while sent < data.count {
             let n = data.withUnsafeBytes { Darwin.write(stdinFD, $0.baseAddress! + sent, data.count - sent) }
