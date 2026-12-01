@@ -8,10 +8,51 @@ import GhosttyKit
     let view: NSView
     /// Where the helper writes ssh's exit status, since login(1) reports 0 whatever happened.
     private let statusFile = FileManager.default.temporaryDirectory.appending(path: "xpnd-ssh-\(UUID().uuidString)")
+    /// A local shell: no helper, no status file, no passwords; it ends (and its tab closes) when the shell exits.
+    private let isLocal: Bool
     private var exited = false
     var onExit: ((Int32?) -> Void)?
 
+    /// The user's login shell in `directory`; xpnd passes libghostty no command.
+    init(directory: URL) {
+        isLocal = true
+        surfaceView = GhosttySurfaceView(runtime: .shared, command: nil, workingDirectory: directory.path, environment: [:])
+        view = surfaceView ?? Self.failureLabel()
+        surfaceView?.onChildExited = { [weak self] in self?.finish(0) }
+        if surfaceView == nil { DispatchQueue.main.async { [weak self] in self?.finish(nil) } }
+    }
+
+    /// A local shell asks before it ends only when something runs in it; an ssh tab always asks.
+    var needsCloseConfirmation: Bool {
+        guard isLocal, !exited, let surface = surfaceView?.surface else { return !exited }
+        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(surface))
+        var name = [CChar](repeating: 0, count: 256)
+        let foreground = pid > 0 && proc_name(pid, &name, UInt32(name.count)) > 0 ? String(cString: name) : nil
+        return !Self.isIdleShell(foreground: foreground, shell: getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) })
+    }
+
+    /// The terminal's foreground process is the user's shell itself (a login shell's name starts with "-").
+    static func isIdleShell(foreground: String?, shell: String?) -> Bool {
+        guard let foreground, let shell else { return false }
+        let name = foreground.hasPrefix("-") ? String(foreground.dropFirst()) : foreground
+        return name == URL(filePath: shell).lastPathComponent
+    }
+
+    /// `path` when it's an existing folder, else `home`.
+    static func startDirectory(_ path: String?, home: URL, fileManager: FileManager = .default) -> URL {
+        var isDirectory: ObjCBool = false
+        guard let path, fileManager.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else { return home }
+        return URL(filePath: path, directoryHint: .isDirectory)
+    }
+
+    private static func failureLabel() -> NSView {
+        let label = NSTextField(labelWithString: "The terminal couldn't start.")
+        label.alignment = .center
+        return label
+    }
+
     init(command: SSHCommand) {
+        isLocal = false
         var environment = SSHExec.environment(
             arguments: Array(command.arguments.dropFirst()), statusFile: statusFile,
             executable: Bundle.main.executablePath ?? CommandLine.arguments[0])
@@ -20,13 +61,7 @@ import GhosttyKit
             environment["LANG"] = Self.posixLocale(Locale.current.identifier)
         }
         surfaceView = GhosttySurfaceView(runtime: .shared, command: SSHExec.command, environment: environment)
-        if let surfaceView {
-            view = surfaceView
-        } else {
-            let label = NSTextField(labelWithString: "The terminal couldn't start.")
-            label.alignment = .center
-            view = label
-        }
+        view = surfaceView ?? Self.failureLabel()
         surfaceView?.onChildExited = { [weak self] in self?.childExited() }
         if surfaceView == nil { DispatchQueue.main.async { [weak self] in self?.finish(nil) } }
     }
@@ -75,7 +110,7 @@ import GhosttyKit
     private var lastPasswordScreen: String?
 
     func sendPassword(_ password: String) -> Bool {
-        guard let surfaceView, let surface = surfaceView.surface,
+        guard !isLocal, let surfaceView, let surface = surfaceView.surface,
               let screen = Self.screenToCursor(surface, padding: Double(GhosttyRuntime.shared.settings.padding)),
               screen != lastPasswordScreen,
               let line = screen.split(separator: "\n", omittingEmptySubsequences: false).last,

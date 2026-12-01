@@ -20,6 +20,7 @@ import Testing
     func noteCommandUsed() { commandUsed += 1 }
     func exit(_ status: Int32?) { onExit?(status) }
     func disconnect(_ reason: String?) { onDisconnect?(reason) }
+    var needsCloseConfirmation = true
     /// Whether a password prompt is at the cursor.
     var atPrompt = false
     var sent: [String] = []
@@ -54,6 +55,29 @@ import Testing
         let config = RDPOptions().resolved(over: .standard, host: name, port: 3389, username: nil, domain: nil)
         return sessions.open(.remoteDesktop(config, password: "", gatewayPassword: nil),
                              for: Connection(name: name, type: .rdp, host: name), color: nil)
+    }
+
+    @Test func onlyTabsDoingSomethingAskBeforeTheyEnd() {
+        open("web")
+        sessions.openLocal(URL(filePath: "/tmp"))
+        sessions.openLocal(URL(filePath: "/tmp"))
+        hosts.all[1].needsCloseConfirmation = false // a shell at its prompt
+        #expect(sessions.liveCount == 3 && sessions.confirmCount == 2)
+        hosts.all[0].exit(1) // an ended tab asks nothing
+        #expect(sessions.confirmCount == 1)
+    }
+
+    @Test func aLocalTabHasNoConnectionAndClosesWhenItsShellExits() throws {
+        let ssh = open("web")
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let id = sessions.openLocal(home)
+        let local = try #require(sessions.sessions.first { $0.id == id })
+        #expect(local.name == "~" && local.connectionID == nil && local.kind == .terminal && sessions.selected == id)
+        #expect(sessions.liveConnectionIDs.count == 1 && sessions.establishedConnectionIDs.count == 1)
+        #expect(sessions.openLocal(URL(filePath: "/tmp")) != id)
+        #expect(sessions.sessions.last?.name == "tmp")
+        hosts.all[1].exit(0)
+        #expect(!sessions.sessions.contains { $0.id == id } && sessions.sessions.contains { $0.id == ssh })
     }
 
     private let connectionX = Connection(name: "x", host: "x")

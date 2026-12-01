@@ -53,6 +53,17 @@ struct TerminalSettingsView: View {
                 Text("Used when none of the terminal apps below is in front.").font(.callout).foregroundStyle(.secondary)
             }
             Section {
+                Toggle("Open a terminal tab when xpnd starts", isOn: $settings.builtInTerminal.openAtLaunch)
+                LabeledContent("Start new terminals in") {
+                    HStack {
+                        Text(Self.folderLabel(settings.builtInTerminal.startDirectory))
+                            .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                        if settings.builtInTerminal.startDirectory != nil {
+                            Button("Use Home") { settings.builtInTerminal.startDirectory = nil }
+                        }
+                        Button("Choose…", action: chooseStartFolder)
+                    }
+                }
                 VStack(alignment: .leading) {
                     Picker("Passwords", selection: $settings.tabPasswords) {
                         Text("Copy to clipboard").tag(TabPasswordMode.clipboard)
@@ -121,6 +132,24 @@ struct TerminalSettingsView: View {
                 template = saved
             }
         }
+    }
+
+    /// "Home", or the folder with the home folder shown as ~.
+    static func folderLabel(_ path: String?) -> String {
+        guard let path else { return "Home" }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return path == home ? "Home" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
+
+    private func chooseStartFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = settings.builtInTerminal.startDirectory.map { URL(filePath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        settings.builtInTerminal.startDirectory = url.path
     }
 
     /// Empty counts as a problem, since it would run nothing but the command itself.

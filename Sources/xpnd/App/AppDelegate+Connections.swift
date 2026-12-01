@@ -72,6 +72,7 @@ extension AppDelegate {
                     Task { await self?.connectExclusively(id, from: nil, sudo: sudo, preferBuiltIn: true) }
                 },
                 duplicate: { [weak self] id in
+                    guard let id else { return self?.mainWindow?.openLocalTab() ?? () }
                     Task { await self?.connectExclusively(id, from: nil, preferBuiltIn: true) }
                 },
                 cancelPasswordPhase: { [weak self] in self?.service.cancelPasswordPhase() },

@@ -30,6 +30,10 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
     var hideMouseWhileTyping = false
     /// Asks before pasting text with a newline, which a shell would run.
     var pasteProtection = true
+    /// Where local shells start; nil (or a folder that's gone) is the home folder.
+    var startDirectory: String? = nil
+    /// A launch that isn't a login item opens a local shell tab.
+    var openAtLaunch = true
 
     static let standard = BuiltInTerminalSettings(
         fontName: nil, fontSize: 13, scheme: .system, cursor: .block, cursorBlinks: true, scrollback: 10_000)
@@ -63,5 +67,7 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
         copyOnSelect = try c.decodeIfPresent(Bool.self, forKey: .copyOnSelect) ?? s.copyOnSelect
         hideMouseWhileTyping = try c.decodeIfPresent(Bool.self, forKey: .hideMouseWhileTyping) ?? s.hideMouseWhileTyping
         pasteProtection = try c.decodeIfPresent(Bool.self, forKey: .pasteProtection) ?? s.pasteProtection
+        startDirectory = try c.decodeIfPresent(String.self, forKey: .startDirectory)
+        openAtLaunch = try c.decodeIfPresent(Bool.self, forKey: .openAtLaunch) ?? s.openAtLaunch
     }
 }

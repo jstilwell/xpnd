@@ -4,7 +4,8 @@ import SwiftUI
 /// The detail column while sessions are open: a row of tabs over the selected session's terminal.
 struct TerminalWorkspace: View {
     let sessions: TerminalSessions
-    let duplicate: (Connection.ID) -> Void
+    /// nil: another local shell.
+    let duplicate: (Connection.ID?) -> Void
     /// Re-applied to every host on change.
     let settings: BuiltInTerminalSettings
     /// Writes a desktop's display choice to its connection (the notch's "Set as default").
@@ -52,7 +53,9 @@ struct TerminalWorkspace: View {
 
     @ViewBuilder private func notch(_ session: TerminalSession) -> some View {
         if let host = session.host as? RDPHost {
-            RDPNotch(model: host.notch).onAppear { host.saveDisplay(to: session.connectionID, with: saveDisplay) }
+            RDPNotch(model: host.notch).onAppear {
+                if let id = session.connectionID { host.saveDisplay(to: id, with: saveDisplay) }
+            }
         }
     }
 
