@@ -156,10 +156,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// On every change of tabs: closes the file sessions of logins that ended, and deletes a connection's copies once
-    /// it has no tab and every edit reached the server.
+    /// no open tab has it (or has run it) and every edit reached the server.
     private func followTabs() {
         let referenced = withObservationTracking {
-            Set(sessions.sessions.compactMap { $0.connectionID ?? $0.runConnectionID })
+            Set(sessions.sessions.flatMap(\.connections))
         } onChange: { [weak self] in
             Task { @MainActor in self?.followTabs() }
         }
@@ -172,7 +172,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// The servers with edits that haven't reached them, for the quit question; `withTabs`, only those of connections
     /// with a tab, for closing the window.
     func unsentServers(withTabs: Bool = false) -> [String] {
-        let tabs = Set(sessions.sessions.compactMap { $0.connectionID ?? $0.runConnectionID })
+        let tabs = Set(sessions.sessions.flatMap(\.connections))
         return Dictionary(grouping: remoteEditing.edited.values, by: \.connectionID)
             .compactMap { id, copies in (!withTabs || tabs.contains(id)) && remoteEditing.hasUnsent(id) ? copies.first?.connectionName : nil }
             .sorted()

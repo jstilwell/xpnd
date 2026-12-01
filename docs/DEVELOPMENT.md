@@ -224,7 +224,8 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   sudo's own prompt, and `SFTPConnector` starts either. `FileSessions` keeps one session per tab socket and mode.
   `RemoteEditing` owns the opened copies: it uploads each save in place over the file's own connection
   (`filesConnectionID`, each ssh run in a shell tab having its own socket and `runConnectionID`), checks the server's
-  size and time first, and never deletes an unsent edit. `EditFolder` makes the 0700 copy folders and quarantines
+  size and time first, and never deletes an unsent edit. A connection's copies go once no open tab has it, or has run
+  it (`TerminalSession.connections`). `EditFolder` makes the 0700 copy folders and quarantines
   copies. `FilesDrawerModel` is a tab's rows and actions, `FilesDrawer` the SwiftUI view, `FilesSettings` the stored
   choices (apps by bundle id).
 

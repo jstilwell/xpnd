@@ -388,11 +388,10 @@ extension TerminalSessions {
 /// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
 /// asks to be terminated.
 @MainActor func confirmClose(_ session: TerminalSession, in sessions: TerminalSessions, editing: RemoteEditing, window: NSWindow?) {
-    if let id = session.connectionID ?? session.runConnectionID,
-       TerminalSessions.lastTab(of: id, closing: session.id, in: sessions.sessions), editing.hasUnsent(id) {
-        let server = editing.edited.values.first { $0.connectionID == id }?.connectionName ?? session.name
-        return confirmUnsentEdits(on: [server], in: window) { sessions.close(session.id) }
-    }
+    let servers = session.connections
+        .filter { TerminalSessions.lastTab(of: $0, closing: session.id, in: sessions.sessions) && editing.hasUnsent($0) }
+        .map { id in editing.edited.values.first { $0.connectionID == id }?.connectionName ?? session.name }
+    if !servers.isEmpty { return confirmUnsentEdits(on: servers.sorted(), in: window) { sessions.close(session.id) } }
     guard session.isLive else { return sessions.close(session.id) }
     confirmTerminate(count: 1, in: window) { sessions.close(session.id) }
 }

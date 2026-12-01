@@ -59,9 +59,12 @@ private struct TwoAccountProvider: CredentialProvider {
         #expect(!TerminalSessions.lastTab(of: a.id, closing: first.id, in: [first, second, other]))
         #expect(TerminalSessions.lastTab(of: a.id, closing: first.id, in: [first, other, shell]))
         #expect(!TerminalSessions.lastTab(of: a.id, closing: other.id, in: [first, other]))
-        shell.runConnectionID = a.id
+        shell.ranConnections = [a.id]
         #expect(!TerminalSessions.lastTab(of: a.id, closing: first.id, in: [first, shell]))
         #expect(TerminalSessions.lastTab(of: a.id, closing: shell.id, in: [shell, other]))
+        shell.ranConnections = [a.id, b.id] // ran a, then b: still holds a's copies
+        #expect(!TerminalSessions.lastTab(of: a.id, closing: first.id, in: [first, shell]))
+        #expect(TerminalSessions.lastTab(of: b.id, closing: shell.id, in: [first, shell]))
     }
 
     @MainActor @Test func withNoTabsTheSidebarShows() {

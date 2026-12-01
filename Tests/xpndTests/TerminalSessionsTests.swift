@@ -89,6 +89,9 @@ import Testing
         #expect(session.filesConnectionID == b.id)
         #expect(sessions.fileSocket(for: a.id, preferring: shell) == nil)
         #expect(sessions.fileSocket(for: b.id, preferring: nil) == "/tmp/b.sock")
+        // Copies opened during the run of a keep their connection while this tab is open.
+        #expect(session.connections == [a.id, b.id])
+        #expect(TerminalSessions.lastTab(of: a.id, closing: shell, in: sessions.sessions))
     }
 
     @Test func filesConnectionNeedsLiveSocket() throws {
