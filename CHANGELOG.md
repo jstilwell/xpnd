@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Changed
+- The sidebar of snippets and connections shows by default again, also when xpnd opens into a terminal; the tab bar's button and ⌃⌘S still hide it.
+
+### Added
+- Settings → General → Sidebar → "Show on mouse-over": with tabs open, rest the pointer at the window's left edge and the sidebar slides out over the terminal, and away when you move off.
+- A connection picked while the selected tab is a shell at its prompt runs in that shell (as `ssh` typed there), with passwords offered in that tab as usual. Settings → Terminal → "Open connections in the terminal you're using" turns it off.
+
 ## 0.7.1 - 12-01-2026
 
 ### Fixed
