@@ -132,7 +132,11 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   `SSHExec.command`: libghostty runs every command through `login(1)` and `bash -c`, and login reports 0 whatever
   happened, so the command starts xpnd itself with `--ssh-exec` (`main.swift`), which reads ssh's argv from the
   environment as JSON, clears login's banner, runs `/usr/bin/ssh` as its child, and writes its exit status to a
-  temporary file the host reads when libghostty says the child exited. A password goes in only on the cursor's
+  temporary file the host reads when libghostty says the child exited. A local tab (`TabRequest.local`,
+  `TerminalSessions.openLocal`, no connection) passes libghostty no command, so it runs the user's login shell, and
+  sets the surface's working directory (`GhosttyTerminalHost.startDirectory`: Settings' folder, else home); it closes
+  when the shell exits. `AppDelegate` opens one at a non-login launch, and File → New Terminal Tab (⌘T) another.
+  `MainWindowModel.sidebarShown` drives the main window's column visibility (View → Hide Sidebar, ⌃⌘S). A password goes in only on the cursor's
   row (from libghostty's IME point, so the padding isn't balanced), once per screen. `GhosttyTheme` reads a
   theme file for Settings' previews. `MainWindowController` owns `TerminalSessions` and shows `TerminalWorkspace`
   (tab bar, ended bar, shortcuts, `confirmTerminate`) when any exist, with the editor as an overlay card.

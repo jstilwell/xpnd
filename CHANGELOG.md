@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+- xpnd opens into a terminal: a launch other than at login opens the window with a shell tab in your home folder, or the folder set in Settings → Terminal → "Start new terminals in". "Open a terminal tab when xpnd starts" turns it off.
+- File → New Terminal Tab (⌘T) opens another shell, and Duplicate on a shell tab does too. A shell tab closes when the shell exits.
+- The sidebar of snippets and connections hides and shows with View → Hide Sidebar (⌃⌘S) or the toolbar button, and xpnd remembers which. It starts hidden when xpnd opens into a terminal.
+
 ## 0.6.0 - 12-01-2026
 
 ### Changed
