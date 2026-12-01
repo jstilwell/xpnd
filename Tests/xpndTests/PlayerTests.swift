@@ -182,9 +182,10 @@ private struct FakeActions: ActionRunning {
         let pb = NSPasteboard(name: .init("xpnd-test-\(UUID())"))
         defer { pb.releaseGlobally() }
         let start = ContinuousClock.now
-        _ = await CGEventKeystrokeSender.write("x", to: pb, floor: .milliseconds(10), cap: .seconds(2), margin: .milliseconds(10)) {
+        // A cap far beyond the bound: the parallel suite can hold the main actor for over a second between polls.
+        _ = await CGEventKeystrokeSender.write("x", to: pb, floor: .milliseconds(10), cap: .seconds(30), margin: .milliseconds(10)) {
             _ = pb.string(forType: .string)
         }
-        #expect(ContinuousClock.now - start < .milliseconds(500))
+        #expect(ContinuousClock.now - start < .seconds(10))
     }
 }

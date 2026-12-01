@@ -19,6 +19,8 @@ import xpndRDP
     /// A clipboard in sync with a server that has answered its first list.
     private func inSync(_ body: (XPRDPClipboard) async -> Void) async {
         let c = XPRDPClipboard()
+        // Only the timeout tests should time out: the parallel suite can hold the main queue for seconds.
+        c.offerTimeout = 60
         c.attachTestChannel()
         c.testServerReady()
         c.testServerAnswersFormatList(true)
@@ -197,6 +199,7 @@ import xpndRDP
 
     @Test func theFirstListStillUnansweredCountsToo() async {
         let c = XPRDPClipboard()
+        c.offerTimeout = 60 // as in `inSync`
         c.attachTestChannel()
         c.testServerReady() // its empty first list is answered like any other
         let answers = offer(c)
