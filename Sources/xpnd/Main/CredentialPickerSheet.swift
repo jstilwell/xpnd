@@ -25,7 +25,7 @@ struct CredentialRow: View {
                     }
                 }
                 .controlSize(.small)
-                if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
+                if let problem { InlineMessage(problem) }
             }
         }
         .sheet(isPresented: $choosing) {
@@ -93,7 +93,7 @@ struct CredentialPickerSheet: View {
                 .textFieldStyle(.roundedBorder)
             if let problem {
                 HStack {
-                    Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                    InlineMessage(problem).textSelection(.enabled)
                     Spacer()
                     Button("Try Again") { Task { await load() } }
                 }
@@ -209,7 +209,7 @@ private struct NewKeychainPasswordForm: View {
             }
             Text("Saved in your login keychain. Change or delete it later in Keychain Access.")
                 .font(.callout).foregroundStyle(.secondary)
-            if let problem { Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
+            if let problem { InlineMessage(problem).textSelection(.enabled) }
             Spacer()
             HStack {
                 Spacer()

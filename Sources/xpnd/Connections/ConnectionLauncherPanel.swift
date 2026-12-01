@@ -120,6 +120,10 @@ private struct ConnectionLauncherView: View {
                         }
                     }
                     .listStyle(.plain)
+                    // A double-click, as in the sidebar; a tap gesture on each row would hold up single clicks.
+                    .contextMenu(forSelectionType: LauncherRow.self, menu: { _ in EmptyView() }) { rows in
+                        if let row = rows.first { activate(row) }
+                    }
                     .onChange(of: selected) { _, row in if let row { proxy.scrollTo(row) } }
                 }
             }
@@ -145,15 +149,16 @@ private struct ConnectionLauncherView: View {
     }
 
     private func entryRow(_ entry: ConnectionEntry, _ row: LauncherRow) -> some View {
-        HStack {
-            Text(entry.connection.name).lineLimit(1).foregroundStyle(entry.color?.ui ?? Color.primary)
+        HStack(spacing: 6) {
+            // The colour goes on the icon: as text, yellow or green is unreadable on a light list.
+            Image(systemName: entry.connection.type.symbol).frame(width: 14).foregroundStyle(entry.color?.ui ?? Color.primary)
+                .accessibilityHidden(true)
+            Text(entry.connection.name).lineLimit(1)
             Spacer()
             Text(entry.pathText).font(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
         .tag(row)
         .id(row)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { pick(entry.connection.id) }
     }
 
     private func treeRow(_ row: ConnectionTreeRow) -> some View {
@@ -161,24 +166,34 @@ private struct ConnectionLauncherView: View {
             switch row.kind {
             case .folder(let open):
                 Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 14).accessibilityHidden(true)
-                Image(systemName: row.icon.symbol).accessibilityHidden(true)
+                Image(systemName: row.icon.symbol).foregroundStyle(row.color?.ui ?? Color.primary).accessibilityHidden(true)
             case .connection(let c):
-                Image(systemName: c.type.symbol).frame(width: 14).accessibilityHidden(true)
+                Image(systemName: c.type.symbol).frame(width: 14).foregroundStyle(row.color?.ui ?? Color.primary)
+                    .accessibilityHidden(true)
             }
-            Text(row.title).lineLimit(1).foregroundStyle(row.color?.ui ?? Color.primary)
+            Text(row.title).lineLimit(1)
             Spacer()
         }
         .padding(.leading, CGFloat(row.depth) * 16)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { activate(row) }
+        // The chevron and icons are hidden, so VoiceOver hears the kind and the folder's state here.
+        .accessibilityElement(children: .combine)
+        .accessibilityValue({
+            switch row.kind {
+            case .folder(let open): open ? "Folder, expanded" : "Folder, collapsed"
+            case .connection(let c): c.type.rawValue.uppercased()
+            }
+        }())
     }
 
     private func activate() {
-        switch current {
-        case .favorite(let id)?, .recent(let id)?: pick(id)
-        case .tree(let id)?:
+        if let current { activate(current) }
+    }
+
+    private func activate(_ row: LauncherRow) {
+        switch row {
+        case .favorite(let id), .recent(let id): pick(id)
+        case .tree(let id):
             if searching { pick(id) } else if let row = tree.first(where: { $0.id == id }) { activate(row) }
-        case nil: break
         }
     }
 

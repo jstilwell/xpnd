@@ -165,8 +165,9 @@ private struct QuickMenuView: View {
         return HStack(spacing: 10) {
             Text(row.number.map(String.init) ?? "").font(.body.monospacedDigit()).foregroundStyle(.secondary)
                 .frame(width: 20, alignment: .trailing)
-            Image(systemName: symbol).frame(width: 20).accessibilityHidden(true)
-            Text(row.title).lineLimit(1).foregroundStyle(row.color?.ui ?? Color.primary)
+            // The colour goes on the icon: as text, yellow or green is unreadable on a light panel.
+            Image(systemName: symbol).frame(width: 20).foregroundStyle(row.color?.ui ?? Color.primary).accessibilityHidden(true)
+            Text(row.title).lineLimit(1)
             Spacer()
             if kind != "folder" { Text(kind).font(.callout.monospaced()).foregroundStyle(.secondary) }
         }

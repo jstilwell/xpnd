@@ -59,9 +59,9 @@ struct FolderEditorView: View {
                                 // Leaving Custom for Derived or None takes the field away: that's no save.
                                 .commitsOnPause(customText) { if mode == .custom { saveCustom() } }
                             if let problem = customProblem(namespace) {
-                                Text(problem).font(.callout).foregroundStyle(.red)
+                                InlineMessage(problem)
                             } else if !customText.isEmpty, let note = namespace.hidingNote(customText, for: .folder(folder.id)) {
-                                Text(note).font(.callout).foregroundStyle(.orange)
+                                InlineMessage(note, .note)
                             }
                         }
                     case .none:

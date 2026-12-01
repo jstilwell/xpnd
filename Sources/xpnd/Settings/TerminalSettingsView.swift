@@ -37,8 +37,7 @@ struct TerminalSettingsView: View {
                         // Not on each keystroke, which would save every valid prefix on the way.
                         .onChange(of: editingTemplate) { if !editingTemplate { save() } }
                     if let problem = templateProblem {
-                        Text(problem + " Not saved until it's valid; xpnd keeps using your previous choice.")
-                            .font(.callout).foregroundStyle(.red)
+                        InlineMessage(problem + " Not saved until it's valid; xpnd keeps using your previous choice.")
                     }
                     Text("""
                         Runs with /bin/sh. {command} is inserted already quoted, so leave it outside quotes. \
@@ -111,7 +110,7 @@ struct TerminalSettingsView: View {
                     Button("Remove", action: { settings.terminal.terminalBundleIDs.removeAll { selection.contains($0) } })
                         .disabled(selection.isEmpty)
                 }
-                if let addProblem { Text(addProblem).font(.callout).foregroundStyle(.red) }
+                if let addProblem { InlineMessage(addProblem) }
             } header: {
                 Text("Terminal apps")
             } footer: {

@@ -214,6 +214,8 @@ private struct ThemeBrowser: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var filter: Filter
+    /// Until the themes are read (off the main thread), only Plain is listed.
+    @State private var loaded = false
 
     enum Filter: Hashable { case all, light, dark }
 
@@ -224,7 +226,8 @@ private struct ThemeBrowser: View {
     }
 
     private var names: [String] {
-        GhosttyRuntime.themes.filter { name in
+        guard loaded else { return [] }
+        return GhosttyRuntime.themes.filter { name in
             (query.isEmpty || name.localizedCaseInsensitiveContains(query)) && {
                 guard filter != .all, let theme = GhosttyTheme.named(name) else { return true }
                 return theme.isDark == (filter == .dark)
@@ -259,6 +262,10 @@ private struct ThemeBrowser: View {
             .padding(12)
         }
         .frame(width: 460, height: 520)
+        .task {
+            await GhosttyTheme.loadAll()
+            loaded = true
+        }
     }
 
     private func row(_ name: String?, theme: GhosttyTheme, title: String) -> some View {

@@ -109,10 +109,12 @@ private struct PickerView: View {
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .tag(snippet.id)
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) { choose(snippet) }
             }
             .listStyle(.plain)
+            // A double-click, as in the sidebar; a tap gesture on each row would hold up single clicks.
+            .contextMenu(forSelectionType: Snippet.ID.self, menu: { _ in EmptyView() }) { ids in
+                if let id = ids.first, let snippet = results.first(where: { $0.id == id }) { choose(snippet) }
+            }
             .onChange(of: selected) { _, id in if let id { proxy.scrollTo(id) } }
         }
     }

@@ -115,7 +115,7 @@ struct SnippetPreview: View {
                 case .success(let text)?:
                     Text(text.isEmpty ? " " : text).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                 case .failure(let error)?:
-                    Text(error.message).foregroundStyle(.red)
+                    InlineMessage(error.message)
                 case nil:
                     Text(" ")
                 }

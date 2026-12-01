@@ -16,7 +16,7 @@ struct RemoteDesktopSettingsView: View {
                 Text("The drop drive redirects one folder only; a connection's own File drop drive option overrides the default above.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Clear now…", role: .destructive) { confirmingClear = true }
-                if let clearProblem { Text(clearProblem).font(.callout).foregroundStyle(.red) }
+                if let clearProblem { InlineMessage(clearProblem) }
             }
         }
         .confirmationDialog("Clear every drop folder?", isPresented: $confirmingClear) {

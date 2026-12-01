@@ -33,7 +33,7 @@ struct PasswordManagerSettingsView: View {
                 Text("Off, sudo is only filled in where a folder or connection sets its own.")
                     .font(.callout).foregroundStyle(.secondary)
                 if let problem = editing.saveProblem ?? (editing.readOnly ? "Fix connections.yaml to change these." : nil) {
-                    Text(problem).font(.callout).foregroundStyle(.red)
+                    InlineMessage(problem)
                 }
             } header: {
                 Text("Global credentials")
@@ -82,7 +82,7 @@ struct PasswordManagerSettingsView: View {
                         .focused($editingPath)
                         .onSubmit(savePath)
                         .onChange(of: editingPath) { if !editingPath { savePath() } }
-                    if let pathProblem { Text(pathProblem).font(.callout).foregroundStyle(.red) }
+                    if let pathProblem { InlineMessage(pathProblem) }
                 }
             }
             Text("Leave empty to look in /opt/homebrew/bin and /usr/local/bin. It saves when you press Return or leave the field.")
@@ -93,12 +93,16 @@ struct PasswordManagerSettingsView: View {
     @ViewBuilder private var statusText: some View {
         switch status {
         case nil: ProgressView().controlSize(.small)
-        case .notInstalled?: Label("1Password CLI not found", systemImage: "xmark.circle").foregroundStyle(.red)
-        case .notSignedIn?: Label("Not signed in, or integration off", systemImage: "exclamationmark.triangle")
-            .foregroundStyle(.orange)
+        case .notInstalled?: status("1Password CLI not found", "xmark.circle", .red)
+        case .notSignedIn?: status("Not signed in, or integration off", "exclamationmark.triangle", .orange)
         case .chooseAccount?: Label("Choose your account", systemImage: "person.crop.circle.badge.questionmark")
-        case .ready?: Label("Ready", systemImage: "checkmark.circle").foregroundStyle(.green)
+        case .ready?: status("Ready", "checkmark.circle", .green)
         }
+    }
+
+    /// The colour on the icon only: as text, green or orange fails contrast on a light form.
+    private func status(_ text: String, _ symbol: String, _ color: Color) -> some View {
+        Label { Text(text) } icon: { Image(systemName: symbol).foregroundStyle(color) }
     }
 
     /// Choosing re-checks, so the probe (and 1Password's approval prompt) is for that account.

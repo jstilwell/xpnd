@@ -76,5 +76,18 @@ struct GhosttyTheme: Equatable, Sendable {
         return theme
     }
 
+    /// Reads every bundled theme into the cache off the main actor: all 819 files took 30-90 ms, which the
+    /// theme browser's light/dark filter would otherwise spend on the main thread as it opens.
+    @MainActor static func loadAll() async {
+        guard let dir = GhosttyRuntime.resourcesDirectory?.appending(path: "themes") else { return }
+        let names = GhosttyRuntime.themes.filter { cache[$0] == nil }
+        let read = await Task.detached {
+            names.map { name in
+                (name, (try? String(contentsOf: dir.appending(path: name), encoding: .utf8)).flatMap(GhosttyTheme.init(parsing:)))
+            }
+        }.value
+        for (name, theme) in read { cache[name] = theme }
+    }
+
     @MainActor private static var cache: [String: GhosttyTheme?] = [:]
 }

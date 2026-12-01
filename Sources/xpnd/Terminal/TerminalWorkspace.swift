@@ -17,6 +17,7 @@ struct TerminalWorkspace: View {
     var edgeOverlay: AnyView?
     /// A `.system` scheme is read when `apply` runs, so an appearance change re-applies too.
     @Environment(\.colorScheme) private var colorScheme
+    @State private var hoveredTab: TerminalSession.ID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -141,7 +142,7 @@ struct TerminalWorkspace: View {
                     Button("Cancel") { offer.finish(sent: false) }
                 }
                 .controlSize(.small)
-                if let problem = offer.problem { Text(problem).font(.callout).foregroundStyle(.red) }
+                if let problem = offer.problem { InlineMessage(problem) }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -175,21 +176,30 @@ struct TerminalWorkspace: View {
         return HStack(spacing: 6) {
             Button { sessions.selected = session.id } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal").foregroundStyle(.secondary)
-                    Text(session.name).foregroundStyle(session.color?.ui ?? .primary).lineLimit(1)
+                    // The colour goes on the icon: as text, yellow or green is unreadable on a light bar.
+                    Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal")
+                        .foregroundStyle(session.color?.ui ?? Color.secondary)
+                    Text(session.name).lineLimit(1)
                     if !session.isLive {
                         Text("ended").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            Button { close(session) } label: { Image(systemName: "xmark").font(.caption) }
+            Button { close(session) } label: { Image(systemName: "xmark").font(.caption).padding(3) }
+                .buttonStyle(HoverButtonStyle())
                 .accessibilityLabel("Close \(session.name)")
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 10)
+        .padding(.leading, 10)
+        .padding(.trailing, 7)
         .padding(.vertical, 4)
-        .background(isSelected ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.2))
+                        : hoveredTab == session.id ? AnyShapeStyle(.primary.opacity(0.06)) : AnyShapeStyle(.clear),
+                    in: RoundedRectangle(cornerRadius: 6))
+        .onHover { inside in
+            if inside { hoveredTab = session.id } else if hoveredTab == session.id { hoveredTab = nil }
+        }
         .contextMenu {
             Button("Duplicate") { duplicate(session.connectionID) }
             if sessions.canUpload(session.id) {

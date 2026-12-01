@@ -364,6 +364,7 @@ private struct MainView: View {
 private struct SidebarEdgeTab: View {
     let show: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -383,7 +384,7 @@ private struct SidebarEdgeTab: View {
         .frame(width: hovering ? 32 : 6)
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
-        .onHover { inside in withAnimation(.easeOut(duration: 0.15)) { hovering = inside } }
+        .onHover { inside in withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { hovering = inside } }
     }
 }
 
@@ -391,6 +392,7 @@ private struct HoverSidebar<Content: View>: View {
     @Binding var shown: Bool
     @ViewBuilder let content: () -> Content
     @State private var pending: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -402,7 +404,7 @@ private struct HoverSidebar<Content: View>: View {
                     guard inside else { return }
                     pending = Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(350))
-                        if !Task.isCancelled { withAnimation(.easeOut(duration: 0.18)) { shown = true } }
+                        if !Task.isCancelled { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { shown = true } }
                     }
                 }
             if shown {
@@ -412,7 +414,7 @@ private struct HoverSidebar<Content: View>: View {
                     .background(.regularMaterial)
                     .overlay(alignment: .trailing) { Divider() }
                     .shadow(color: .black.opacity(0.25), radius: 12, x: 4)
-                    .onHover { inside in if !inside { withAnimation(.easeIn(duration: 0.15)) { shown = false } } }
+                    .onHover { inside in if !inside { withAnimation(reduceMotion ? nil : .easeIn(duration: 0.15)) { shown = false } } }
                     .transition(.move(edge: .leading))
             }
         }
