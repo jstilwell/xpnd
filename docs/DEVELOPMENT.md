@@ -210,7 +210,7 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
 - Tests never run `op` against an account: they inject a fake runner into `OnePasswordProvider` or a fake `CredentialProvider`.
   Keep it that way, because a real call prompts for Touch ID and reads a real vault.
 - The app is a Dock app (`LSUIElement` false) with `MainWindowController`; Settings has General,
-  Terminal, Remote Desktop, Password Manager, and Import/Export.
+  Terminal, Files, Appearance, Remote Desktop, Passwords, and Import & Export.
 - `./bin/run.sh --test-snippets` copies `Tests/Manual/test-snippets.yaml` (with `__MANUAL__` filled in)
   and `Tests/Manual/test-connections.yaml` into Application Support, first backing up any existing
   `snippets.yaml` and `connections.yaml` under a dated name. `manualTestSnippetsDecode` and
