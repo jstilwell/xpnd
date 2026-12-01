@@ -79,7 +79,7 @@ pairs). Integers are big-endian. Strings are uint32 length plus bytes. MKDIR and
 (flags 0). An unknown reply type is a `protocolError`. So is a non-UTF-8 name: list it with `String(decoding:)`,
 but Task 2 marks it unusable.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `initEncodesVersion3`: `SFTPRequest.initialize.encoded(id: 0) == Data([0,0,0,5, 1, 0,0,0,3])`.
   - `openEncodesPathFlagsAndEmptyAttrs`: `.open("/a b", flags: SFTPOpenFlag.write | SFTPOpenFlag.truncate).encoded(id: 7)`
     equals the bytes `len, 3, 0,0,0,7, 0,0,0,4, "/a b", 0,0,0,0x12, 0,0,0,0`.
@@ -90,12 +90,12 @@ but Task 2 marks it unusable.
     0o120777) decodes to the expected `SFTPEntry`s, and `isDirectory`/`isSymlink` are right.
   - `truncatedFieldsThrow`: a NAME whose count says 5 but holds 1 entry throws, and never crashes or allocates the
     count.
-- [ ] **Step 2: Run `swift test --filter SFTPPacketTests`.** Expected: FAIL (types undefined).
-- [ ] **Step 3: Implement the types in `SFTPPacket.swift`.** A small `ByteReader` over `Data`, with bounds-checked
+- [x] **Step 2: Run `swift test --filter SFTPPacketTests`.** Expected: FAIL (types undefined).
+- [x] **Step 3: Implement the types in `SFTPPacket.swift`.** A small `ByteReader` over `Data`, with bounds-checked
   `uint32()`, `uint64()` and `string()`. It throws `.protocolError("truncated")`. Check every length against the
   remaining bytes before slicing.
-- [ ] **Step 4: Run `swift test --filter SFTPPacketTests`.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat(files): sftp v3 packet encoding and framing`
+- [x] **Step 4: Run `swift test --filter SFTPPacketTests`.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat(files): sftp v3 packet encoding and framing`
 
 ### Task 2: SFTP client and process transport
 
@@ -125,7 +125,7 @@ One request in flight at a time (an actor-serialized `request(_:) -> SFTPReply` 
 that doesn't match is a `protocolError`. A transport EOF becomes `.closed(stderrTail)`. `download` writes to the
 URL, which must not exist yet: create it 0600.
 
-- [ ] **Step 1: Write the failing tests.** They run against the Mac's server: `SFTPProcess(executable: URL(filePath: "/usr/libexec/sftp-server"), arguments: [])`,
+- [x] **Step 1: Write the failing tests.** They run against the Mac's server: `SFTPProcess(executable: URL(filePath: "/usr/libexec/sftp-server"), arguments: [])`,
   with `FileManager` temp folders.
   - `listsFolderWithoutDots`: make `a.txt` and folder `d`. `list(tmp)` names are exactly `["a.txt", "d"]` in any
     order, and `d` is a directory.
@@ -137,11 +137,11 @@ URL, which must not exist yet: create it 0600.
     overwritten correctly.
   - `largeFileChunks`: a 200 KB file downloads byte-identical.
   - `serverExitBecomesClosed`: closing the transport mid-session makes the next call throw `.closed`.
-- [ ] **Step 2: Run `swift test --filter SFTPClientTests`.** Expected: FAIL.
-- [ ] **Step 3: Implement `SFTPProcess` and `SFTPClient`.** Read with a `Pipe`'s `fileHandleForReading` on a
+- [x] **Step 2: Run `swift test --filter SFTPClientTests`.** Expected: FAIL.
+- [x] **Step 3: Implement `SFTPProcess` and `SFTPClient`.** Read with a `Pipe`'s `fileHandleForReading` on a
   background thread feeding an `AsyncStream<Data>`. Terminate the process in `close()` and in `deinit`.
-- [ ] **Step 4: Run `swift test --filter SFTPClientTests`.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat(files): sftp client over a child process`
+- [x] **Step 4: Run `swift test --filter SFTPClientTests`.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat(files): sftp client over a child process`
 
 ### Task 3: Launch commands, sudo handshake, shell folder lookup
 
@@ -181,7 +181,7 @@ static let rootCommand = #"sudo -k -S -p 'xpnd-sudo-prompt:' /bin/sh -c 'for p i
 static let shellFolderCommand = #"/bin/sh -c 'p=$$; while [ "$p" -gt 1 ]; do case "$(cat /proc/$p/comm 2>/dev/null)" in sshd*) break;; esac; p=$(ps -o ppid= -p "$p" | tr -d " "); [ -n "$p" ] || exit 0; done; [ "$p" -gt 1 ] || exit 0; for s in $(ps -o pid=,tty= --ppid "$p" | awk "\$2 != \"?\" {print \$1}"); do best=$(readlink "/proc/$s/cwd" 2>/dev/null); c=$s; while c=$(ps -o pid= --ppid "$c" | head -n 1 | tr -d " "); [ -n "$c" ]; do d=$(readlink "/proc/$c/cwd" 2>/dev/null) && best=$d; done; [ -n "$best" ] && printf "%s\0" "$best"; done'"#
 ```
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `argumentsRideTheSocketOnly`: `userArguments(socket: "/tmp/s")` equals the exact array above. `rootArguments`
     ends with `["--", "xpnd", SFTPLaunch.rootCommand]`.
   - `fixedCommandsHoldNoInput`: for two different sockets, the last argument of `rootArguments` and
@@ -198,10 +198,10 @@ static let shellFolderCommand = #"/bin/sh -c 'p=$$; while [ "$p" -gt 1 ]; do cas
     - `connectRefusesWrongPassword`: `"nope"` throws `.closed("The sudo password was refused.")`, with
       `password()` called once.
     - `connectTimesOut`: `readyTimeout: .milliseconds(300)` with a script that never prints throws within 30 s.
-- [ ] **Step 2: Run `swift test --filter SFTPLaunchTests`.** Expected: FAIL.
-- [ ] **Step 3: Implement `SFTPLaunch`, `SudoHandshake` and `SFTPConnector`.**
-- [ ] **Step 4: Run `swift test --filter SFTPLaunchTests`.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat(files): sudo and shell-folder launch over the tab's socket`
+- [x] **Step 2: Run `swift test --filter SFTPLaunchTests`.** Expected: FAIL.
+- [x] **Step 3: Implement `SFTPLaunch`, `SudoHandshake` and `SFTPConnector`.**
+- [x] **Step 4: Run `swift test --filter SFTPLaunchTests`.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat(files): sudo and shell-folder launch over the tab's socket`
 
 ### Task 4: Each ssh run in a shell tab gets its own socket and connection
 
@@ -222,7 +222,7 @@ static let shellFolderCommand = #"/bin/sh -c 'p=$$; while [ "$p" -gt 1 ]; do cas
   - `TerminalSessions.fileSocket(for connection: Connection.ID, preferring: TerminalSession.ID?) -> String?`. It
     returns the preferred session's socket when its `filesConnectionID` matches, else any live match.
 
-- [ ] **Step 1: Write the failing tests.** Give `FakeHost` a settable `uploadSocket` and a `sharing` that records the
+- [x] **Step 1: Write the failing tests.** Give `FakeHost` a settable `uploadSocket` and a `sharing` that records the
   socket it minted.
   - `newRunGetsNewSocketAndConnection`: two `runInSelectedShell` calls for connections A and B (taking lines) give
     `filesConnectionID == B`. `fileSocket(for: A, …)` is nil.
@@ -230,10 +230,10 @@ static let shellFolderCommand = #"/bin/sh -c 'p=$$; while [ "$p" -gt 1 ]; do cas
   - In `GhosttyTerminalHostTests`, `localSharingMintsFreshSocket`: two `sharing` calls on a local host return
     different `-S` paths. This needs the host's socket minting factored into a testable static,
     `static func nextSocket(isLocal: Bool, current: String?) -> String?`.
-- [ ] **Step 2: Run `swift test --filter TerminalSessionsTests` and `--filter GhosttyTerminalHostTests`.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Update the one caller in `MainWindowController.openTab`.
-- [ ] **Step 4: Run `make test`.** Expected: all pass.
-- [ ] **Step 5: Commit.** `feat(terminal): each connection run in a shell tab gets its own socket`
+- [x] **Step 2: Run `swift test --filter TerminalSessionsTests` and `--filter GhosttyTerminalHostTests`.** Expected: FAIL.
+- [x] **Step 3: Implement.** Update the one caller in `MainWindowController.openTab`.
+- [x] **Step 4: Run `make test`.** Expected: all pass.
+- [x] **Step 5: Commit.** `feat(terminal): each connection run in a shell tab gets its own socket`
 
 ### Task 5: Files settings and its Settings pane
 
@@ -254,20 +254,20 @@ static let shellFolderCommand = #"/bin/sh -c 'p=$$; while [ "$p" -gt 1 ]; do cas
   - `func editor(for fileName: String) -> String?` checks the rule, then `defaultEditor`. nil means the Mac's
     default for plain text.
   - `AppSettings.files: FilesSettings`, decoded with `decodeIfPresent` defaults so older defaults load.
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `ruleKeys`: `nginx.conf` gives `"conf"`, `README.MD` gives `"md"`, `Dockerfile` gives `""`, `.bashrc` gives
     `""`, `a.tar.gz` gives `"gz"`.
   - `editorPrefersRule`: with rules `["conf": "com.barebones.bbedit"]` and default `"com.microsoft.VSCode"`,
     `x.conf` gives BBEdit and `x.yml` gives VS Code.
   - `decodesOldDefaults`: `{}` decodes to `enabled == true` with empty rules. In `AppSettingsTests`, `files`
     round-trips through UserDefaults.
-- [ ] **Step 2: Run `swift test --filter FilesSettingsTests`.** Expected: FAIL.
-- [ ] **Step 3: Implement the struct, the `AppSettings` property, and the pane.** The pane has a Toggle "Show Files
+- [x] **Step 2: Run `swift test --filter FilesSettingsTests`.** Expected: FAIL.
+- [x] **Step 3: Implement the struct, the `AppSettings` property, and the pane.** The pane has a Toggle "Show Files
   for SSH tabs" and a "Default editor" row, with Choose… (an `NSOpenPanel` on `/Applications` for `.application`,
   storing `Bundle(url:)?.bundleIdentifier`) and Reset. It also has a rules list (extension, app name and icon via
   `NSWorkspace.urlForApplication(withBundleIdentifier:)`, marked "missing" when nil) with remove.
-- [ ] **Step 4: Run `make test`.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat(settings): files section with per-extension editors`
+- [x] **Step 4: Run `make test`.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat(settings): files section with per-extension editors`
 
 ### Task 6: Edit copies folder and save watcher
 
@@ -287,7 +287,7 @@ static let shellFolderCommand = #"/bin/sh -c 'p=$$; while [ "$p" -gt 1 ]; do cas
   - `final class SaveWatcher`, with `init(file: URL, debounce: Duration = .milliseconds(300), onSave: @escaping @MainActor () -> Void)`.
     It watches the file's folder with `DispatchSource.makeFileSystemObjectSource(.write)`, debounced, and its
     `cancel()` stops it.
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `copyFolderIsPrivate`: the made folder has POSIX permissions 0o700 and the file URL is inside root.
   - `unsafeNamesAreSanitised`: `"../x"`, `"a/b"` and `"\u{7}bell"` all give a last component without `/` or
     control characters, and the URL stays under root.
@@ -295,11 +295,11 @@ static let shellFolderCommand = #"/bin/sh -c 'p=$$; while [ "$p" -gt 1 ]; do cas
     `setAttributes`.
   - `watcherSurvivesAtomicReplace`: write, then replace via a temp file and `replaceItemAt`, twice, about 1 s
     apart. `onSave` fires at least twice within 30 s.
-- [ ] **Step 2: Run `swift test --filter EditFolderTests`.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Call `cleanUp` once at launch from `AppDelegate`, where `RDPDropFolder`'s launch cleanup
+- [x] **Step 2: Run `swift test --filter EditFolderTests`.** Expected: FAIL.
+- [x] **Step 3: Implement.** Call `cleanUp` once at launch from `AppDelegate`, where `RDPDropFolder`'s launch cleanup
   runs.
-- [ ] **Step 4: Run `swift test --filter EditFolderTests`.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat(files): private edit copies and a save watcher`
+- [x] **Step 4: Run `swift test --filter EditFolderTests`.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat(files): private edit copies and a save watcher`
 
 ### Task 7: RemoteEditing: open, upload on save, conflicts, routing
 
@@ -330,7 +330,7 @@ differ from `baseline`, call `confirmOverwrite`, and on false notify `.failed("N
 hash. A permission-denied status gives `offerRoot: true` when `!asRoot`. `noSuchFile` gives "<name> no longer exists
 on <server>". A connection that isn't live gives `.waiting("Not uploaded: <server> isn't connected", …)`.
 
-- [ ] **Step 1: Write the failing tests** with a `FakeRemoteFiles`: an in-memory dictionary of path to
+- [x] **Step 1: Write the failing tests** with a `FakeRemoteFiles`: an in-memory dictionary of path to
   (bytes, attrs), a `live` flag, and a `denied` set.
   - `openDownloadsAndOpensEditor`: the copy exists with the server bytes, and `openApp` is called with
     (copy URL, editor).
@@ -344,10 +344,10 @@ on <server>". A connection that isn't live gives `.waiting("Not uploaded: <serve
     upload happens.
   - `permissionDeniedOffersRoot`, then `retry(id, asRoot: true)` uploads through the root fake.
   - `hasUnsentTracksFailedSaves` and `discardRemovesCopies`.
-- [ ] **Step 2: Run `swift test --filter RemoteEditingTests`.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Tests drive `saved(_:)` directly. The watcher is wired in `open`.
-- [ ] **Step 4: Run `swift test --filter RemoteEditingTests`.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat(files): upload edited copies on save, with conflict checks`
+- [x] **Step 2: Run `swift test --filter RemoteEditingTests`.** Expected: FAIL.
+- [x] **Step 3: Implement.** Tests drive `saved(_:)` directly. The watcher is wired in `open`.
+- [x] **Step 4: Run `swift test --filter RemoteEditingTests`.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat(files): upload edited copies on save, with conflict checks`
 
 ### Task 8: FilesDrawerModel: browsing and file operations
 
@@ -377,7 +377,7 @@ on <server>". A connection that isn't live gives `.waiting("Not uploaded: <serve
 Sort folders first, then by `localizedStandardCompare`. Show hidden files. A child row's path is
 `folder == "/" ? "/" + name : folder + "/" + name`.
 
-- [ ] **Step 1: Write the failing tests** with the `FakeRemoteFiles` from Task 7 (move it to
+- [x] **Step 1: Write the failing tests** with the `FakeRemoteFiles` from Task 7 (move it to
   `Tests/xpndTests/FakeRemoteFiles.swift`).
   - `startsInShellFolderElseLastElseHome`: three cases, including a shell folder that fails to list falling back to
     `lastFolder`.
@@ -388,10 +388,10 @@ Sort folders first, then by `localizedStandardCompare`. Show hidden files. A chi
   - `uploadRefusesFolders`
   - `sizeWarningAt10MB`: exactly 10_000_000 gives false, and 10_000_001 gives true.
   - `unusableNamesCantOpen`: an entry named `"a\nb"` has `isUsable == false`.
-- [ ] **Step 2: Run `swift test --filter FilesDrawerModelTests`.** Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run `swift test --filter FilesDrawerModelTests`.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat(files): drawer model for browsing and file actions`
+- [x] **Step 2: Run `swift test --filter FilesDrawerModelTests`.** Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run `swift test --filter FilesDrawerModelTests`.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat(files): drawer model for browsing and file actions`
 
 ### Task 9: The drawer UI, wiring, and close/quit questions
 
@@ -430,10 +430,10 @@ Upload Files Here…, and Refresh. A double-click on a folder enters it. On a fi
 `RemoteEditing.open` with `AppSettings.shared.files.editor(for:)`. Drops use `.dropDestination(for: URL.self)` on
 rows and the list background. Rows with `!isUsable` are dimmed and their Open items disabled.
 
-- [ ] **Step 1: Write the failing test.** `lastTabOfConnection`: two tabs of A with one closing gives false, and a
+- [x] **Step 1: Write the failing test.** `lastTabOfConnection`: two tabs of A with one closing gives false, and a
   single tab gives true. A shell tab whose `runConnectionID` is A counts.
-- [ ] **Step 2: Run `swift test --filter MainWindowLogicTests`.** Expected: FAIL.
-- [ ] **Step 3: Implement the UI and wiring.**
+- [x] **Step 2: Run `swift test --filter MainWindowLogicTests`.** Expected: FAIL.
+- [x] **Step 3: Implement the UI and wiring.**
   - Follow `HoverButtonStyle` and the existing banner styles. Keep the drawer's text at system sizes, with
     accessibility labels on icon buttons.
   - `notify` sets `TerminalSession.editNotice: EditNotice?` on the session `fileSocket(for:preferring: selected)`
@@ -442,7 +442,7 @@ rows and the list background. Rows with `!isUsable` are dimmed and their Open it
     (`NSWorkspace.shared.activateFileViewerSelecting`).
   - Closing the drawer leaves its clients cached until `prune` (the spec leaves the idle teardown to the builder;
     a socket's end is enough).
-- [ ] **Step 4: Run `make test`, then `make app`.** Expected: all tests pass and the app bundles.
+- [x] **Step 4: Run `make test`, then `make app`.** Expected: all tests pass and the app bundles.
 - [ ] **Step 5: Check by hand with `./bin/run.sh`** against a Linux server (or a user-level sshd on 127.0.0.1, as in
   CLAUDE.md):
   - The drawer opens in the shell's folder.
@@ -451,7 +451,7 @@ rows and the list background. Rows with `!isUsable` are dimmed and their Open it
   - Root mode works with and without a sudo password.
   - Exiting ssh in a shell tab then connecting elsewhere leaves old copies waiting.
   - `printf '\e]52;c;?\a'` in a tab gets no reply.
-- [ ] **Step 6: Commit.** `feat(files): files drawer beside ssh tabs`
+- [x] **Step 6: Commit.** `feat(files): files drawer beside ssh tabs`
 
 ### Task 10: Docs and rules
 
@@ -471,9 +471,9 @@ rows and the list background. Rows with `!isUsable` are dimmed and their Open it
   - Under Platform findings, what the hand check of `shellFolderCommand` showed (distro, OpenSSH version).
 - Modify: `docs/superpowers/plans/2026-12-01-files-drawer.md` (check off the steps)
 
-- [ ] **Step 1: Make the edits.**
-- [ ] **Step 2: Run `make test`.** Expected: PASS.
-- [ ] **Step 3: Commit.** `docs: files drawer in readme, development notes and rules`
+- [x] **Step 1: Make the edits.**
+- [x] **Step 2: Run `make test`.** Expected: PASS.
+- [x] **Step 3: Commit.** `docs: files drawer in readme, development notes and rules`
 - [ ] **Step 4: Open the website PR** in `~/code/websites/xpnd.dev` per its CLAUDE.md (the showcases and the
   trust section, which should mention that files stay on the Mac only while open). Then open this repo's PR with
   `gh pr create`. Its body carries Task 9's checklist.
