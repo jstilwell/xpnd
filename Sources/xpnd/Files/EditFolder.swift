@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 
 /// Where a server file's private copy lives while it's edited: `<root>/<connection>/<UUID>/<safe name>`, every
@@ -16,6 +17,18 @@ enum EditFolder {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         let name = RDPDropFolder.safeName(remoteName, existing: [])
         return folder.appending(path: name.isEmpty ? "file" : name)
+    }
+
+    /// Marks a file from a server as downloaded, so Gatekeeper checks it if it's ever opened in something that runs it.
+    /// Best effort: the copy opens in an editor either way.
+    static func quarantine(_ url: URL) {
+        var values = URLResourceValues()
+        values.quarantineProperties = [
+            kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload as String,
+            kLSQuarantineAgentNameKey as String: "xpnd",
+        ]
+        var target = url
+        try? target.setResourceValues(values)
     }
 
     static func clear(connectionID: Connection.ID, root: URL) {

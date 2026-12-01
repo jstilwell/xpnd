@@ -182,6 +182,7 @@ import Observation
             defer { try? manager.removeItem(at: folder) }
             let whole = folder.appending(path: destination.lastPathComponent)
             _ = try await client(asRoot).download(row.id, to: whole)
+            EditFolder.quarantine(whole)
             if manager.fileExists(atPath: destination.path) {
                 _ = try manager.replaceItemAt(destination, withItemAt: whole)
             } else {

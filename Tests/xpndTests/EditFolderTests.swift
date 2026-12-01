@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import xpnd
@@ -8,6 +9,15 @@ struct EditFolderTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try await body(dir)
+    }
+
+    /// A copy may be anything the server holds; Gatekeeper must still check it if the user opens it in something that runs it.
+    @Test func quarantineMarksTheCopy() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "xpnd-quarantine-\(UUID().uuidString).command")
+        try Data("echo hi\n".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        EditFolder.quarantine(url)
+        #expect(getxattr(url.path, "com.apple.quarantine", nil, 0, 0, 0) > 0)
     }
 
     @Test func copyFolderIsPrivate() async throws {

@@ -61,6 +61,7 @@ enum EditNotice: Equatable {
             try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
             throw error
         }
+        EditFolder.quarantine(url)
         let id = UUID()
         edited[id] = EditedFile(id: id, connectionID: connectionID, connectionName: connectionName, remotePath: remotePath,
                                 asRoot: asRoot, localURL: url, baseline: attrs, uploadedHash: Self.hash(url) ?? Data())

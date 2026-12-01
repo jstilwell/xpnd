@@ -32,4 +32,11 @@ struct FilesSettings: Codable, Equatable, Sendable {
     func editor(for fileName: String) -> String? {
         rules[Self.ruleKey(for: fileName)] ?? defaultEditor
     }
+
+    /// The app a downloaded copy opens in: `chosen` (Open With, or `editor(for:)`) when installed, else the default
+    /// editor, else the Mac's plain-text app. Never the file type's own default app: for a server's `.command` or
+    /// `.terminal` that is Terminal, which would run it.
+    func openingApp(chosen: String?, installed: (String) -> URL?, plainText: URL?) -> URL? {
+        chosen.flatMap(installed) ?? defaultEditor.flatMap(installed) ?? plainText
+    }
 }

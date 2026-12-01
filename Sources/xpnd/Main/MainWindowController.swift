@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class MainWindowModel {
@@ -139,14 +140,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         followTabs()
     }
 
-    /// `url` in `bundleID`'s app; a rule whose app is gone falls back to the default editor, then the Mac's default
-    /// app for the file, then for plain text.
+    /// A downloaded copy in `bundleID`'s app (`FilesSettings.openingApp`); never the file type's default, which could run it.
     private static func open(_ url: URL, with bundleID: String?) {
         let workspace = NSWorkspace.shared
-        let app = bundleID.flatMap(workspace.urlForApplication(withBundleIdentifier:))
-            ?? AppSettings.shared.files.defaultEditor.flatMap(workspace.urlForApplication(withBundleIdentifier:))
-            ?? workspace.urlForApplication(toOpen: url) ?? workspace.urlForApplication(toOpen: .plainText)
-        guard let app else { return _ = workspace.open(url) }
+        guard let app = AppSettings.shared.files.openingApp(
+            chosen: bundleID, installed: workspace.urlForApplication(withBundleIdentifier:),
+            plainText: workspace.urlForApplication(toOpen: .plainText)) else {
+            let alert = NSAlert()
+            alert.messageText = "No app to open “\(url.lastPathComponent)” with"
+            alert.informativeText = "Choose an editor in Settings → Files."
+            alert.runModal()
+            return
+        }
         workspace.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 

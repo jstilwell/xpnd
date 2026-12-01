@@ -18,6 +18,21 @@ struct FilesSettingsTests {
         #expect(FilesSettings().editor(for: "x.yml") == nil)
     }
 
+    /// Never the file type's own default app: for a `.command` that is Terminal, which would run it.
+    @Test func openingAppFallsBackToPlainTextNeverTheTypesDefault() {
+        let textEdit = URL(filePath: "/System/Applications/TextEdit.app")
+        let bbedit = URL(filePath: "/Applications/BBEdit.app")
+        let installed = ["com.barebones.bbedit": bbedit]
+        let plain = FilesSettings()
+        #expect(plain.openingApp(chosen: plain.editor(for: "x.command"), installed: { installed[$0] }, plainText: textEdit) == textEdit)
+        // A rule whose app is gone falls back to the default editor, then to plain text.
+        let ruled = FilesSettings(defaultEditor: "com.barebones.bbedit", rules: ["command": "gone.app"])
+        #expect(ruled.openingApp(chosen: ruled.editor(for: "x.command"), installed: { installed[$0] }, plainText: textEdit) == bbedit)
+        let gone = FilesSettings(defaultEditor: "gone.too", rules: ["command": "gone.app"])
+        #expect(gone.openingApp(chosen: gone.editor(for: "x.command"), installed: { installed[$0] }, plainText: textEdit) == textEdit)
+        #expect(plain.openingApp(chosen: nil, installed: { installed[$0] }, plainText: nil) == nil)
+    }
+
     @Test func decodesOldDefaults() throws {
         let settings = try JSONDecoder().decode(FilesSettings.self, from: Data("{}".utf8))
         #expect(settings.enabled)
