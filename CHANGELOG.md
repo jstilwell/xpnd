@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.8.0 - 12-01-2026
 
 ### Changed
 - The sidebar of snippets and connections shows by default again, also when xpnd opens into a terminal; the tab bar's button and ⌃⌘S still hide it.
