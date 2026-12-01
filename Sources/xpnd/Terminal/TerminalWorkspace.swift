@@ -175,8 +175,10 @@ struct TerminalWorkspace: View {
         return HStack(spacing: 6) {
             Button { sessions.selected = session.id } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal").foregroundStyle(.secondary)
-                    Text(session.name).foregroundStyle(session.color?.ui ?? .primary).lineLimit(1)
+                    // The colour goes on the icon: as text, yellow or green is unreadable on a light bar.
+                    Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal")
+                        .foregroundStyle(session.color?.ui ?? Color.secondary)
+                    Text(session.name).lineLimit(1)
                     if !session.isLive {
                         Text("ended").font(.caption).foregroundStyle(.secondary)
                     }

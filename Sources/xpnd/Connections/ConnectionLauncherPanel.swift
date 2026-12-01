@@ -145,8 +145,11 @@ private struct ConnectionLauncherView: View {
     }
 
     private func entryRow(_ entry: ConnectionEntry, _ row: LauncherRow) -> some View {
-        HStack {
-            Text(entry.connection.name).lineLimit(1).foregroundStyle(entry.color?.ui ?? Color.primary)
+        HStack(spacing: 6) {
+            // The colour goes on the icon: as text, yellow or green is unreadable on a light list.
+            Image(systemName: entry.connection.type.symbol).frame(width: 14).foregroundStyle(entry.color?.ui ?? Color.primary)
+                .accessibilityHidden(true)
+            Text(entry.connection.name).lineLimit(1)
             Spacer()
             Text(entry.pathText).font(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
@@ -161,11 +164,12 @@ private struct ConnectionLauncherView: View {
             switch row.kind {
             case .folder(let open):
                 Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 14).accessibilityHidden(true)
-                Image(systemName: row.icon.symbol).accessibilityHidden(true)
+                Image(systemName: row.icon.symbol).foregroundStyle(row.color?.ui ?? Color.primary).accessibilityHidden(true)
             case .connection(let c):
-                Image(systemName: c.type.symbol).frame(width: 14).accessibilityHidden(true)
+                Image(systemName: c.type.symbol).frame(width: 14).foregroundStyle(row.color?.ui ?? Color.primary)
+                    .accessibilityHidden(true)
             }
-            Text(row.title).lineLimit(1).foregroundStyle(row.color?.ui ?? Color.primary)
+            Text(row.title).lineLimit(1)
             Spacer()
         }
         .padding(.leading, CGFloat(row.depth) * 16)

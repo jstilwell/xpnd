@@ -416,7 +416,13 @@ private func sidebarItems(_ texts: [String]) -> [SidebarItem] {
 
 private func sidebarRow(_ title: String, detail: String?, symbol: String, color: ItemColor? = nil, connected: Bool = false) -> some View {
     HStack {
-        Label(title, systemImage: symbol).lineLimit(1).foregroundStyle(color?.ui ?? Color.primary)
+        // The colour goes on the icon: as text, yellow or green is unreadable, and blue vanishes on the selection.
+        Label {
+            Text(title)
+        } icon: {
+            if let color { Image(systemName: symbol).foregroundStyle(color.ui) } else { Image(systemName: symbol) }
+        }
+        .lineLimit(1)
         if let detail {
             Text(detail).font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(1)
         }
