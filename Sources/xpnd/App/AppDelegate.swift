@@ -129,9 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// A synchronous modal (no window passed), so the answer is known before returning.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let sessions = mainWindow?.sessions, sessions.liveCount > 0 else { return .terminateNow }
+        guard let sessions = mainWindow?.sessions, sessions.confirmCount > 0 else { return .terminateNow }
         var confirmed = false
-        confirmTerminate(count: sessions.liveCount, in: nil) { confirmed = true }
+        confirmTerminate(count: sessions.confirmCount, in: nil) { confirmed = true }
         guard confirmed else { return .terminateCancel }
         sessions.terminateAll()
         service.cancelPasswordPhase()

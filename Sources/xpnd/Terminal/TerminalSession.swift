@@ -40,6 +40,8 @@ enum TabRequest: Equatable {
     var isEstablished: Bool { get }
     /// Writes `password` and Return into the session, only at a password prompt that hasn't had one; false otherwise.
     func sendPassword(_ password: String) -> Bool
+    /// Whether ending it should be confirmed: false for a local shell at its prompt.
+    var needsCloseConfirmation: Bool { get }
 }
 
 extension TerminalHost {
@@ -57,6 +59,7 @@ extension TerminalHost {
     func noteCommandUsed() {}
     var isEstablished: Bool { true }
     func sendPassword(_ password: String) -> Bool { false }
+    var needsCloseConfirmation: Bool { true }
 }
 
 /// A password waiting to go into a tab. Ends once: sent, cancelled, superseded, or after `lifetime`.
@@ -144,6 +147,8 @@ extension TerminalHost {
     var selected: TerminalSession.ID?
 
     var liveCount: Int { sessions.filter(\.isLive).count }
+    /// The live tabs closing the window or quitting asks about; a shell at its prompt goes quietly.
+    var confirmCount: Int { sessions.filter { $0.isLive && $0.host.needsCloseConfirmation }.count }
     /// Connections with a running session; one read per list lets SwiftUI track every session's state.
     var liveConnectionIDs: Set<Connection.ID> { Set(sessions.filter(\.isLive).compactMap(\.connectionID)) }
     /// The ones actually connected, for the sidebar's dot; a connecting tab is only live, so it can be cancelled.

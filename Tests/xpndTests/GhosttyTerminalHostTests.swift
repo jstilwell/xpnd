@@ -24,6 +24,17 @@ import Testing
         #expect(GhosttyTerminalHost.startDirectory(file.path, home: home) == home)
     }
 
+    @Test func aShellAtItsPromptIsIdle() {
+        #expect(GhosttyTerminalHost.isIdleShell(foreground: "zsh", shell: "/bin/zsh"))
+        #expect(GhosttyTerminalHost.isIdleShell(foreground: "-zsh", shell: "/bin/zsh"))
+        #expect(GhosttyTerminalHost.isIdleShell(foreground: "fish", shell: "/opt/homebrew/bin/fish"))
+        #expect(!GhosttyTerminalHost.isIdleShell(foreground: "vim", shell: "/bin/zsh"))
+        #expect(!GhosttyTerminalHost.isIdleShell(foreground: "ssh", shell: "/bin/zsh"))
+        // Unknown: ask, rather than end a job silently.
+        #expect(!GhosttyTerminalHost.isIdleShell(foreground: nil, shell: "/bin/zsh"))
+        #expect(!GhosttyTerminalHost.isIdleShell(foreground: "zsh", shell: nil))
+    }
+
     @Test func cursorRowFromIMEPoint() {
         // 4 pt padding, 16 pt cells: row 0's bottom is at 20, row 2's at 52.
         #expect(GhosttyTerminalHost.cursorRow(imeBottom: 20, cellHeight: 16, padding: 4) == 0)

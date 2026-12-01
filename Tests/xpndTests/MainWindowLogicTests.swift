@@ -43,6 +43,33 @@ private struct TwoAccountProvider: CredentialProvider {
 }
 
 @Suite struct MainWindowLogicTests {
+    @MainActor @Test func aLaunchCollapseIsNotRemembered() {
+        let defaults = UserDefaults(suiteName: "sidebar-\(UUID())")!
+        let model = MainWindowModel(defaults: defaults)
+        model.collapseForLaunch()
+        #expect(!model.sidebarVisible(hasTabs: true))
+        #expect(MainWindowModel(defaults: defaults).sidebarVisible(hasTabs: true))
+    }
+
+    @MainActor @Test func withNoTabsTheSidebarShows() {
+        let model = MainWindowModel(defaults: UserDefaults(suiteName: "sidebar-\(UUID())")!)
+        model.setSidebarVisible(false)
+        #expect(!model.sidebarVisible(hasTabs: true))
+        #expect(model.sidebarVisible(hasTabs: false))
+        model.collapseForLaunch()
+        #expect(model.sidebarVisible(hasTabs: false))
+    }
+
+    @MainActor @Test func showingTheSidebarEndsTheLaunchCollapseAndIsRemembered() {
+        let defaults = UserDefaults(suiteName: "sidebar-\(UUID())")!
+        let model = MainWindowModel(defaults: defaults)
+        model.setSidebarVisible(false)
+        model.collapseForLaunch()
+        model.setSidebarVisible(true)
+        #expect(model.sidebarVisible(hasTabs: true))
+        #expect(MainWindowModel(defaults: defaults).sidebarVisible(hasTabs: true))
+    }
+
     @MainActor @Test func sidebarShownIsRemembered() {
         let defaults = UserDefaults(suiteName: "sidebar-\(UUID())")!
         let model = MainWindowModel(defaults: defaults)

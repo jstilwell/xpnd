@@ -22,6 +22,22 @@ import GhosttyKit
         if surfaceView == nil { DispatchQueue.main.async { [weak self] in self?.finish(nil) } }
     }
 
+    /// A local shell asks before it ends only when something runs in it; an ssh tab always asks.
+    var needsCloseConfirmation: Bool {
+        guard isLocal, !exited, let surface = surfaceView?.surface else { return !exited }
+        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(surface))
+        var name = [CChar](repeating: 0, count: 256)
+        let foreground = pid > 0 && proc_name(pid, &name, UInt32(name.count)) > 0 ? String(cString: name) : nil
+        return !Self.isIdleShell(foreground: foreground, shell: getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) })
+    }
+
+    /// The terminal's foreground process is the user's shell itself (a login shell's name starts with "-").
+    static func isIdleShell(foreground: String?, shell: String?) -> Bool {
+        guard let foreground, let shell else { return false }
+        let name = foreground.hasPrefix("-") ? String(foreground.dropFirst()) : foreground
+        return name == URL(filePath: shell).lastPathComponent
+    }
+
     /// `path` when it's an existing folder, else `home`.
     static func startDirectory(_ path: String?, home: URL, fileManager: FileManager = .default) -> URL {
         var isDirectory: ObjCBool = false

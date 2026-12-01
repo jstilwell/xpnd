@@ -10,14 +10,26 @@ final class MainWindowModel {
     var editorShown = false
     /// Edit → Find puts the keyboard in the sidebar's search field.
     var searching = false
-    /// View → Hide Sidebar and the toolbar's sidebar button; remembered across launches.
+    /// The user's choice from View → Hide Sidebar and the toolbar's sidebar button; remembered across launches.
     var sidebarShown: Bool { didSet { defaults.set(sidebarShown, forKey: "sidebarShown") } }
+    /// Hidden for this launch only, because xpnd opened into a terminal; the user's choice stays as it was.
+    private var collapsedForLaunch = false
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         sidebarShown = defaults.object(forKey: "sidebarShown") as? Bool ?? true
     }
+
+    /// With no tabs the sidebar always shows: the Details beside it would otherwise be a dead end.
+    func sidebarVisible(hasTabs: Bool) -> Bool { !hasTabs || (sidebarShown && !collapsedForLaunch) }
+
+    func setSidebarVisible(_ visible: Bool) {
+        collapsedForLaunch = false
+        sidebarShown = visible
+    }
+
+    func collapseForLaunch() { collapsedForLaunch = true }
 
     /// Clears the selection too, so a click on the same sidebar row opens the card again.
     func hideEditor() {
@@ -103,9 +115,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         return sessions.open(request, for: connection, color: color)
     }
 
-    func toggleSidebar() { model.sidebarShown.toggle() }
-    func collapseSidebar() { model.sidebarShown = false }
-    var sidebarShown: Bool { model.sidebarShown }
+    func toggleSidebar() { model.setSidebarVisible(!sidebarShown) }
+    func collapseSidebar() { model.collapseForLaunch() }
+    var sidebarShown: Bool { model.sidebarVisible(hasTabs: !sessions.sessions.isEmpty) }
 
     /// A local shell in the folder Settings names (home if it's gone), over any editor card.
     func openLocalTab() {
@@ -161,8 +173,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard sessions.liveCount > 0 else { return true }
-        confirmTerminate(count: sessions.liveCount, in: sender) { [weak self] in
+        guard sessions.confirmCount > 0 else {
+            sessions.terminateAll() // idle shells end with the window, unasked
+            return true
+        }
+        confirmTerminate(count: sessions.confirmCount, in: sender) { [weak self] in
             self?.sessions.terminateAll()
             self?.cancelPasswordPhase()
             sender.close()
@@ -196,7 +211,8 @@ private struct MainView: View {
     var body: some View {
         let question = deleting.flatMap { EditorRules.deleteQuestion(for: $0, connections: connections.library, snippets: editing.store.library) }
         NavigationSplitView(columnVisibility: Binding(
-            get: { model.sidebarShown ? .all : .detailOnly }, set: { model.sidebarShown = $0 != .detailOnly })) {
+            get: { model.sidebarVisible(hasTabs: !sessions.sessions.isEmpty) ? .all : .detailOnly },
+            set: { model.setSidebarVisible($0 != .detailOnly) })) {
             Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
                     searchPresented: $model.searching, openSettings: openSettings, delete: askDelete)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260)
