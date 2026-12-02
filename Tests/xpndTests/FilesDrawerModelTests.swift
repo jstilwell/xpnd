@@ -201,6 +201,18 @@ struct FilesDrawerModelTests {
         #expect(h.user.text("/d/a") == "new" && h.user.text("/d/b") == "new" && h.user.text("/d/new") == "new")
     }
 
+    @Test func uploadKeepsGoingPastARefusedFile() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        h.user.denied = ["/d/b"]
+        let m = h.model()
+        await m.go(to: "/d")
+        await m.upload([try url("a"), try url("b"), try url("c")], into: "/d", replace: { _, _ in .replace })
+        #expect(h.user.text("/d/a") == "x" && h.user.text("/d/c") == "x")
+        #expect(m.rows.map(\.id) == ["/d/a", "/d/c"])
+        #expect(m.problem == "Couldn't upload “b”: Permission denied.")
+    }
+
     @Test func downloadReplacesOnlyWhenWhole() async throws {
         let h = Harness()
         h.user.folder("/d")
