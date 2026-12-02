@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 - Clicking in a document while a snippet's form is open, or while its script runs, now cancels the expansion and leaves the keyword. Before, the snippet's backspaces landed where you clicked and deleted the text there.
 - After a snippet pastes into an app that takes more than a second to read it, xpnd no longer puts back a password you had copied, which that app could then paste instead of the snippet. Any other clipboard is still put back.
 - `#{key:<name>:<count>}` takes at most 1000 presses and `#{delay:<ms>}` at most a minute; a larger number is underlined and typed as written. A typo like `#{key:tab:100000000}` froze xpnd, and a day-long delay blocked every keyword for a day.
+- A snippet with thousands of unclosed `#{name:` no longer freezes xpnd while you import, edit, or expand it.
 
 ## 0.10.0 - 12-01-2026
 
