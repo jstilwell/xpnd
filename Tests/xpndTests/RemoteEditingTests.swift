@@ -387,4 +387,16 @@ private let path = "/etc/nginx/nginx.conf"
         #expect(!FileManager.default.fileExists(atPath: h.folder.appending(path: h.connection.uuidString).path))
         #expect(!h.editing.hasUnsent(h.connection))
     }
+
+    /// A copy left by an earlier run isn't in `edited`, so nothing says whether it reached the server: it stays.
+    @Test func discardKeepsAnEarlierRunsCopy() async throws {
+        let h = Harness()
+        let earlier = try EditFolder.newCopyURL(connectionID: h.connection, remoteName: "app.conf", root: h.folder)
+        try Data("unsent\n".utf8).write(to: earlier)
+        let file = try await h.open()
+
+        h.editing.discard(h.connection)
+        #expect(!FileManager.default.fileExists(atPath: file.localURL.path))
+        #expect(FileManager.default.fileExists(atPath: earlier.path))
+    }
 }

@@ -91,8 +91,8 @@ enum EditNotice: Equatable {
             watchers.removeValue(forKey: file.id)?.cancel()
             damaged.remove(file.id)
             edited[file.id] = nil
+            EditFolder.clear(copy: file.localURL)
         }
-        EditFolder.clear(connectionID: connectionID, root: root)
     }
 
     private func upload(_ id: UUID) async {
