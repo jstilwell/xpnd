@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
 - Importing `~/.ssh/config` keeps a host's alias when a pattern entry such as `Host prod-*` also covers it, or when its HostName uses `%h`. Before, it connected to the bare address and lost the pattern's User and ProxyJump, or tried to resolve `%h` literally.
 - 1Password errors no longer all read "1Password CLI (op) isn't installed": an item list too large to read or a cancelled request now says so.
 - A connection's Host, gateway host, and jump host address drop spaces and line breaks pasted around them, which made ssh say "Could not resolve hostname".
+- `connections.yaml` is now written as version 2, so an xpnd older than this one, sharing the file through a synced folder, refuses it instead of saving over the notes and favorites it doesn't know. Version 1 files still load.
 
 ## 0.10.0 - 12-01-2026
 

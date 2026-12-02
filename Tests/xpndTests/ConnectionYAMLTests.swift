@@ -113,11 +113,15 @@ import Testing
         #expect(lib.folders[1].activation == nil)
     }
 
-    @Test func malformedAndVersion() {
+    @Test func malformedAndVersion() throws {
         #expect(throws: ConnectionYAMLError.self) { try ConnectionYAML.decode("folders: [") }
         do { _ = try ConnectionYAML.decode("folders: ["); Issue.record("no throw") }
         catch { if case .malformed = error {} else { Issue.record("wrong error \(error)") } }
-        #expect(throws: ConnectionYAMLError.unsupportedVersion(2)) { try ConnectionYAML.decode("version: 2\n") }
+        #expect(throws: ConnectionYAMLError.unsupportedVersion(3)) { try ConnectionYAML.decode("version: 3\n") }
+        #expect(throws: ConnectionYAMLError.unsupportedVersion(0)) { try ConnectionYAML.decode("version: 0\n") }
+        // Files written before the raise still load, and are written back as the current version.
+        let old = try ConnectionYAML.decode("version: 1\nfolders:\n- name: Work\n")
+        #expect(ConnectionYAML.encode(old).hasPrefix("version: 2\n"))
     }
 
     /// Written by hand, a 1Password ref needn't say which provider it is.

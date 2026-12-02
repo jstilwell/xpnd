@@ -111,10 +111,10 @@ Keep your SSH, VNC and RDP connections in folders and open them by typing, from 
 - **macOS Keychain instead**: no 1Password? Turn on "Use the macOS Keychain instead of 1Password" in Settings → Passwords, then use Choose… → New Password to save a password in your login keychain. Passwords only; SSH keys stay in `~/.ssh`. Credentials you picked from 1Password keep working.
 - **Import and export**: Settings → Import & Export shares connections as YAML (credential references only, never passwords). Importing shows every connection, its jump host, and its SSH options before anything is added, because they run when you connect. With Replace, it also lists the existing connections it removes and those whose jump host moves to an imported one. An imported connection keeps the login its file gave it, and one whose string a snippet already uses comes in without it. **Import from SSH Config…** adds the `Host` entries in `~/.ssh/config` (HostName, User, Port, IdentityFile as `-i`, ProxyJump as a typed jump host) to a folder named "SSH config", skipping patterns like `Host *`, `Include`, `Match` and hosts you already have; the preview says what it left out. A host with other options (ProxyCommand, LocalForward…) connects by its alias, so ssh still reads them from the file.
 
-Connections are kept in `~/Library/Application Support/xpnd/connections.yaml`, edited like the snippet file. If it can't be read, xpnd leaves it alone and pauses connection strings until it's fixed; snippets keep working.
+Connections are kept in `~/Library/Application Support/xpnd/connections.yaml`, edited like the snippet file. Its `version` goes up when a field is added, so an older xpnd sharing the file (through a synced folder) refuses it rather than saving over fields it doesn't know. If it can't be read, xpnd leaves it alone and pauses connection strings until it's fixed; snippets keep working.
 
 ```yaml
-version: 1
+version: 2
 folders:
   - name: prod                    # opens the menu with ;prod
     color: blue                   # everything in prod without its own color
