@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let focused = self?.mainWindow?.terminalHasFocus ?? false
                 self?.engine.handle(key, targetsXpnd: ExpansionTargeting.targetsXpnd(keyTargetsProcess: keyTargetsProcess, terminalFocused: focused))
             },
-            onMouseDown: { [weak self] in self?.engine.resetBuffer() },
+            onMouseDown: { [weak self] onXpnd in self?.engine.mouseDown(onXpnd: onXpnd) },
             onSecureInput: { [weak self] in self?.warnSecureInput() }
         )
         NSWorkspace.shared.notificationCenter.addObserver(

@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - Uploading several files no longer stops at the first one the server refuses: the rest are sent, the folder shows what arrived, and the message names the files that didn't.
 - A copy you moved or deleted in Finder no longer counts as an unsent edit, which made every tab close and quit ask about it until xpnd restarted.
 - Typing `exit` in an SSH tab with the Files drawer open no longer leaves the tab running: ssh waited for the drawer's file session, which stayed open. A file session now closes after 10 seconds unused and reopens on the next action (as root, that fetches the sudo password again).
+- Clicking in a document while a snippet's form is open, or while its script runs, now cancels the expansion and leaves the keyword. Before, the snippet's backspaces landed where you clicked and deleted the text there.
 
 ## 0.10.0 - 12-01-2026
 

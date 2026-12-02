@@ -161,6 +161,13 @@ import Foundation
         buffer.apply(.reset)
     }
 
+    /// A click may move the caret, as an arrow key does, so a typed keyword's expansion in flight is cancelled rather
+    /// than deleting wherever the click landed. A click in xpnd's own windows (the snippet's form) leaves it be.
+    func mouseDown(onXpnd: Bool) {
+        buffer.apply(.reset)
+        if !onXpnd, case .keeping = kept { kept = .lost }
+    }
+
     /// Stops the running evaluation's scripts; the expansion then ends without changing anything.
     func cancelEvaluation() {
         evaluation?.cancel()
