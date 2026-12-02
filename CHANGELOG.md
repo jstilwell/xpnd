@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
 - A snippet with thousands of unclosed `#{name:` no longer freezes xpnd while you import, edit, or expand it.
 - A `#{shell:}` script with no `#!` first line now says that line is missing, instead of telling you to run chmod +x on a script that is already executable.
 - When macOS grants access but won't let xpnd listen for keywords until it's reopened, the welcome window now says so and offers Reopen xpnd. Before, it said "xpnd is ready", and Done quit the app.
+- With Passwords set to send automatically, a connection through a jump host no longer types its password into the jump host's prompt. It waits for the prompt that names the connection's own host; a click on Send Password still sends at any prompt.
 
 ## 0.10.0 - 12-01-2026
 

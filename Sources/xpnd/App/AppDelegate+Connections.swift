@@ -13,8 +13,8 @@ extension AppDelegate {
             notify: { hud.flash($0) },
             showCopied: { [weak self] text, id in self?.mainWindow?.sessions.showCopied(text, in: id) },
             tabPasswords: { AppSettings.shared.tabPasswords },
-            offerInTab: { [weak self] label, password, tab, automatic in
-                await self?.mainWindow?.sessions.offer(label, password: password, in: tab, automatic: automatic) ?? false
+            offerInTab: { [weak self] label, password, tab, automatic, onlyFor in
+                await self?.mainWindow?.sessions.offer(label, password: password, in: tab, automatic: automatic, onlyFor: onlyFor) ?? false
             },
             copySecret: { [weak self] secret in await self?.engine.whenIdle { SecretClipboard.copy(secret) } },
             prompt: PasswordPrompt(),

@@ -169,9 +169,9 @@ private let sudo = ref("sudo", .password)
             notify: { [log] in log.events.append("notify \($0)") },
             showCopied: { [log] text, _ in log.events.append("banner \(text)") },
             tabPasswords: { [unowned self] in tabPasswords },
-            offerInTab: { [unowned self] label, password, tab, automatic in
+            offerInTab: { [unowned self] label, password, tab, automatic, onlyFor in
                 offeredIn.append(tab)
-                log.events.append("offer \(label) \(password)\(automatic ? " auto" : "")")
+                log.events.append("offer \(label) \(password)\(automatic ? " auto" : "")\(onlyFor.map { " for \($0)" } ?? "")")
                 return offerAccepted
             },
             copySecret: { [unowned self] secret in
@@ -695,6 +695,17 @@ struct ConnectionServiceTests {
         h.offerAccepted = false
         await h.connect(aws, typedInto: nil, preferBuiltIn: true)
         #expect(h.log.events == ["tab aws (terminal)", "password login", "offer Password secret-login auto"])
+    }
+
+    /// The jump host asks first: sending by itself must wait for the target's own prompt. Sudo comes once logged in.
+    @Test func throughAJumpHostTheLoginGoesOnlyToTheTargetsPrompt() async throws {
+        var aws = Connection(name: "aws", host: "54.1.2.3", credential: login, sudoCredential: sudo, autoSudo: true)
+        aws.jumpHost = .text("bastion")
+        let h = try Harness(aws)
+        h.tabPasswords = .sendAutomatically
+        await h.connect(aws, typedInto: nil, preferBuiltIn: true)
+        #expect(h.log.events == ["tab aws (terminal)", "password login", "offer Password secret-login auto for 54.1.2.3",
+                                 "password sudo", "offer Sudo password secret-sudo auto"])
     }
 
     /// The setting is for built-in tabs only: an external terminal still gets the clipboard.

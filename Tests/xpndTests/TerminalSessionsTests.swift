@@ -32,9 +32,11 @@ import Testing
     }
     /// Whether a password prompt is at the cursor.
     var atPrompt = false
+    /// The host the prompt names, if any.
+    var promptFor: String?
     var sent: [String] = []
-    func sendPassword(_ password: String) -> Bool {
-        guard atPrompt else { return false }
+    func sendPassword(_ password: String, onlyFor host: String?) -> Bool {
+        guard atPrompt, host == nil || host == promptFor else { return false }
         atPrompt = false
         sent.append(password)
         return true
@@ -475,6 +477,36 @@ import Testing
         #expect(pending.send(through: host))
         #expect(await offer.value)
         #expect(host.sent == ["pw"])
+    }
+
+    /// Through a jump host the bastion asks first: the automatic send waits for the target's prompt; a click doesn't.
+    @Test func anAutomaticOfferForAHostSkipsAnotherHostsPrompt() async throws {
+        open("a")
+        let host = hosts.all[0]
+        let id = sessions.sessions[0].id
+        host.atPrompt = true
+        host.promptFor = "bastion"
+        let offer = Task { await sessions.offer("Password", password: "pw", in: id, automatic: true, onlyFor: "web1") }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(host.sent.isEmpty)
+        host.promptFor = "web1"
+        #expect(await offer.value)
+        #expect(host.sent == ["pw"])
+
+        host.atPrompt = true
+        host.promptFor = "bastion"
+        let click = Task { await sessions.offer("Password", password: "pw2", in: id, automatic: false, onlyFor: "web1") }
+        try await Task.sleep(for: .milliseconds(100))
+        sessions.sessions[0].passwordOffer?.send(through: host)
+        #expect(await click.value)
+        #expect(host.sent == ["pw", "pw2"])
+    }
+
+    @Test func promptHostIsTheOneOpenSSHNames() {
+        #expect(GhosttyTerminalHost.promptHost("jesse@web1.example.com's password: ") == "web1.example.com")
+        #expect(GhosttyTerminalHost.promptHost("(jesse@10.0.0.5) Password: ") == "10.0.0.5")
+        #expect(GhosttyTerminalHost.promptHost("Password:") == nil)
+        #expect(GhosttyTerminalHost.promptHost("[sudo] password for jesse:") == nil)
     }
 
     @Test func passwordPrompts() {
