@@ -13,7 +13,7 @@ import xpndRDP
     var onConnect: (() -> Void)?
     func start() -> Bool { calls.append("start"); onConnect?(); return true }
     func stop() { calls.append("stop") }
-    func forgetPassword() { calls.append("forgetPassword") }
+    func forgetPassword(includingGateway: Bool) { calls.append(includingGateway ? "forgetPassword" : "forgetPassword login") }
     var settingsSeen: [[[String]]] = []
     func reconnect(withSettings settings: [[String]]) { settingsSeen.append(settings); calls.append("reconnect"); onConnect?() }
     var keys: [[XPRDPKeyStep]] = []
@@ -192,6 +192,14 @@ import xpndRDP
         // Cancelling the sheet that reconnect brings ends the tab.
         host.session(s, didDisconnectWithErrorName: "ERRCONNECT_CONNECT_CANCELLED")
         #expect(ended == ["cancelled"])
+    }
+
+    /// Windows refused the login: a gateway's own password was accepted and stays, so the sheet asks for the login's.
+    @Test func aServerRejectionKeepsAGatewaysOwnPassword() {
+        #expect(!RDPHost.gatewayMayHaveRefused("ERRCONNECT_LOGON_FAILURE", sameCredentials: false))
+        #expect(!RDPHost.gatewayMayHaveRefused("ERRCONNECT_WRONG_PASSWORD", sameCredentials: false))
+        #expect(RDPHost.gatewayMayHaveRefused("ERRCONNECT_ACCESS_DENIED", sameCredentials: false))
+        #expect(RDPHost.gatewayMayHaveRefused("ERRCONNECT_LOGON_FAILURE", sameCredentials: true))
     }
 
     @Test func aSecondRejectionWithNoPromptBetweenEndsTheTab() {

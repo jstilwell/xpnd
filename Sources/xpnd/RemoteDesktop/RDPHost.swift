@@ -10,7 +10,7 @@ import xpndRDP
     var commandAsWindowsKey: Bool { get set }
     func start() -> Bool
     func stop()
-    func forgetPassword()
+    func forgetPassword(includingGateway: Bool)
     func reconnect(withSettings settings: [[String]])
     func sendKeySequence(_ steps: [XPRDPKeyStep])
     func sendLeftClick(atViewPoint point: NSPoint)
@@ -121,8 +121,17 @@ extension XPRDPSession: RDPSessionControlling {}
         hadConnected = false
         retries = 0
         // FreeRDP asks (the password sheet) only when it has no password.
-        if RDPErrorText.needsNewPassword(lastError) { session.forgetPassword() }
+        if RDPErrorText.needsNewPassword(lastError) {
+            session.forgetPassword(includingGateway: Self.gatewayMayHaveRefused(lastError, sameCredentials: config.gateway?.credential == nil))
+        }
         ensureDropFolder()
+    }
+
+    /// In FreeRDP 3.33 a gateway refuses only with ACCESS_DENIED (rdg.c, rpc_client.c, wst.c); a logon failure or
+    /// wrong password comes from the server's NLA, so a gateway password of its own was fine and stays. With the same
+    /// credentials, FreeRDP would copy the gateway's back to the login, so it goes too.
+    static func gatewayMayHaveRefused(_ error: String?, sameCredentials: Bool) -> Bool {
+        sameCredentials || error == "ERRCONNECT_ACCESS_DENIED"
     }
 
     /// Every connect after the first uses settings rebuilt from `config`, so live changes survive a retry. The

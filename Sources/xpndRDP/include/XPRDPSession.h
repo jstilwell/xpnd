@@ -98,10 +98,10 @@ NS_SWIFT_UI_ACTOR
 - (void)reconnect;
 /// `reconnect` with `settings` (as at init) in place of the old ones; the passwords and drive stay.
 - (void)reconnectWithSettings:(NSArray<NSArray<NSString *> *> *)settings;
-/// Zeroes and drops the login and gateway passwords, so the next `start` / `reconnect` asks the delegate
-/// for them. Call it while disconnected. With a client thread, FreeRDP's copy goes at the following
+/// Zeroes and drops the login password, and with `gateway` the gateway's, so the next `start` / `reconnect` asks
+/// the delegate for them. Call it while disconnected. With a client thread, FreeRDP's copy goes at the following
 /// `reconnect` or `stop`.
-- (void)forgetPassword;
+- (void)forgetPasswordIncludingGateway:(BOOL)gateway;
 
 /// Scancodes, text and pauses, in order, behind any sequence still pausing. Nothing unless connected; what is
 /// left when the session stops is dropped, its held keys released.

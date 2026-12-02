@@ -390,7 +390,7 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     return _context && !_started ? _context->settings : NULL;
 }
 
-- (void)forgetPassword {
+- (void)forgetPasswordIncludingGateway:(BOOL)gateway {
     [_lock lock];
     XPZeroSecret(_password);
     _password = XPSecret(@"");  // XPSetSecret leaves an empty one unset, so FreeRDP calls AuthenticateEx
@@ -400,14 +400,16 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
         XPZeroSetting(settings, FreeRDP_Password);
         (void)freerdp_settings_set_string(settings, FreeRDP_Password, NULL);
     }
-    // The gateway's too: a gateway refusal is also ACCESS_DENIED, and with the same credentials FreeRDP
-    // copies an accepted gateway password back to the login (utils_sync_credentials). Kept, either would be
-    // sent again without a prompt.
-    XPZeroSecret(_gatewayPassword);
-    _gatewayPassword = nil;
-    if (settings) {
-        XPZeroSetting(settings, FreeRDP_GatewayPassword);
-        (void)freerdp_settings_set_string(settings, FreeRDP_GatewayPassword, NULL);
+    // The caller asks for the gateway's too when it may be what refused (ACCESS_DENIED), and when it shares the
+    // login: FreeRDP copies an accepted gateway password back to the login (utils_sync_credentials). Kept, either
+    // would be sent again without a prompt.
+    if (gateway) {
+        XPZeroSecret(_gatewayPassword);
+        _gatewayPassword = nil;
+        if (settings) {
+            XPZeroSetting(settings, FreeRDP_GatewayPassword);
+            (void)freerdp_settings_set_string(settings, FreeRDP_GatewayPassword, NULL);
+        }
     }
     [_lock unlock];
 }

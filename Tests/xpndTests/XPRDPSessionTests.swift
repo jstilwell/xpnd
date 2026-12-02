@@ -54,14 +54,14 @@ struct XPRDPSessionTests {
     @MainActor @Test func forgetPasswordLeavesFreeRDPToAskAgain() {
         let s = XPRDPSession(settings: [], password: "p", gatewayPassword: "g", delegate: FakeDelegate())
         #expect(s.prepare())
-        s.forgetPassword()
+        s.forgetPassword(includingGateway: true)
         #expect(s.stringSettingNamed("FreeRDP_Password") == nil)
         // A gateway with its own credential too: its refusal is also ACCESS_DENIED.
         #expect(s.stringSettingNamed("FreeRDP_GatewayPassword") == nil)
         s.stop()
         // A fresh context, as reconnect makes, gets no password either.
         let fresh = XPRDPSession(settings: [], password: "p", gatewayPassword: "g", delegate: FakeDelegate())
-        fresh.forgetPassword()
+        fresh.forgetPassword(includingGateway: true)
         #expect(fresh.prepare())
         #expect(fresh.stringSettingNamed("FreeRDP_Password") == nil)
         #expect(fresh.stringSettingNamed("FreeRDP_GatewayPassword") == nil)
@@ -73,10 +73,19 @@ struct XPRDPSessionTests {
         let same = XPRDPSession(settings: [["FreeRDP_GatewayEnabled", "TRUE"], ["FreeRDP_GatewayUseSameCredentials", "TRUE"]],
                                 password: "p", gatewayPassword: "p", delegate: FakeDelegate())
         #expect(same.prepare())
-        same.forgetPassword()
+        same.forgetPassword(includingGateway: true)
         #expect(same.stringSettingNamed("FreeRDP_Password") == nil)
         #expect(same.stringSettingNamed("FreeRDP_GatewayPassword") == nil)
         same.stop()
+    }
+
+    @MainActor @Test func forgettingTheLoginAloneKeepsTheGatewaysPassword() {
+        let s = XPRDPSession(settings: [], password: "p", gatewayPassword: "g", delegate: FakeDelegate())
+        #expect(s.prepare())
+        s.forgetPassword(includingGateway: false)
+        #expect(s.stringSettingNamed("FreeRDP_Password") == nil)
+        #expect(s.stringSettingNamed("FreeRDP_GatewayPassword") == "g")
+        s.stop()
     }
 
     @MainActor @Test func unknownSettingNameFailsPrepare() {
