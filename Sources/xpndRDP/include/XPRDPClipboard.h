@@ -33,6 +33,8 @@ typedef NS_OPTIONS(NSUInteger, XPRDPClipboardFormats) {
 /// `offerTimeout`, when the session ends, when something newer replaces the offer on either side, and at once
 /// when disabled, not yet in sync with the server, with no channel, or for no file URLs.
 - (void)offerFileURLs:(NSArray<NSURL *> *)urls completion:(void (^)(BOOL accepted))completion;
+/// Where Windows' copied text goes: the general pasteboard, or a private one in tests.
+@property (strong) NSPasteboard *pasteboard;
 /// Seconds an offer waits for the server; 2 by default, shorter in tests.
 @property NSTimeInterval offerTimeout;
 /// Test hook: what is on offer now.
@@ -44,6 +46,10 @@ typedef NS_OPTIONS(NSUInteger, XPRDPClipboardFormats) {
 - (void)testServerReady;
 - (void)testServerAnswersFormatList:(BOOL)ok;
 - (void)testServerSendsFormatList;
+/// Test hooks: Windows copied text (a list holding CF_UNICODETEXT, which is asked for), and the reply to the oldest
+/// request still unanswered.
+- (void)testServerSendsTextFormatList;
+- (void)testServerRepliesWithText:(NSString *)text;
 /// Test hook: as if the server's text had just been written to the Mac pasteboard.
 - (void)testServerWroteText:(NSString *)text;
 /// Test hook: the format lists that went out on the stand-in channel.

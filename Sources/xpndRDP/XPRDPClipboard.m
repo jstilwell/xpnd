@@ -34,6 +34,7 @@ static UINT XPServerFormatDataResponse(CliprdrClientContext *, const CLIPRDR_FOR
     NSUInteger _offerNumber;         // bumped by each offer, so an old timeout finds a newer one alone
     BOOL _enabled;
     UINT32 _requestedFormatId;       // the server text format asked for, or 0
+    NSUInteger _dataRequestsInFlight;  // text requests with no reply yet: only the last one's reply is current
     NSString *_text;                 // the Mac clipboard's offer
     NSData *_uriList;
     NSInteger _writtenChangeCount;  // main thread: the pasteboard change our own write of server text made
@@ -74,6 +75,7 @@ static UINT XPServerFormatDataResponse(CliprdrClientContext *, const CLIPRDR_FOR
         _enabled = YES;
         _offerTimeout = 2;
         _writtenChangeCount = -1;
+        _pasteboard = NSPasteboard.generalPasteboard;
         _clip = ClipboardCreate();
         _fileClip = ClipboardCreate();
         // Both log local file names and paths (a name Windows refuses, a file that can't be opened).
@@ -116,6 +118,7 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
         _sync = NO;
         _listsInFlight = 0;
         _requestedFormatId = 0;
+        _dataRequestsInFlight = 0;
     }
     [_lock unlock];
     return ok;
@@ -258,6 +261,8 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
         request.common.msgType = CB_FORMAT_DATA_REQUEST;
         request.requestedFormatId = text;
         rc = cliprdr->ClientFormatDataRequest(cliprdr, &request);
+        if (rc == CHANNEL_RC_OK)
+            _dataRequestsInFlight++;
     }
     [_lock unlock];
     return rc;
@@ -342,8 +347,13 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
 
 - (UINT)serverFormatDataResponse:(const CLIPRDR_FORMAT_DATA_RESPONSE *)response {
     [_lock lock];
-    const UINT32 formatId = _requestedFormatId;
-    _requestedFormatId = 0;
+    // Replies come in request order. Windows copying again before a reply lands sends another list and request, and
+    // the older reply holds what it copied before: only the reply to the last request is put on the Mac.
+    if (_dataRequestsInFlight)
+        _dataRequestsInFlight--;
+    const UINT32 formatId = _dataRequestsInFlight ? 0 : _requestedFormatId;
+    if (!_dataRequestsInFlight)
+        _requestedFormatId = 0;
     NSString *text = nil;
     if (formatId && (response->common.msgFlags & CB_RESPONSE_OK) && response->requestedFormatData &&
         ClipboardSetData(_clip, formatId, response->requestedFormatData, response->common.dataLen)) {
@@ -359,7 +369,7 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!self.enabled)
                 return;  // switched off while this was queued
-            NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
+            NSPasteboard *pasteboard = self.pasteboard;
             [pasteboard clearContents];
             [pasteboard setString:text forType:NSPasteboardTypeString];
             // Announced back, this text would replace the richer copy Windows still holds (Excel cells...).
@@ -450,7 +460,7 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
         });
         return;
     }
-    _writtenChangeCount = NSPasteboard.generalPasteboard.changeCount;
+    _writtenChangeCount = self.pasteboard.changeCount;
     // Strong: however the view goes, the completion still runs.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(_offerTimeout * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self->_lock lock];
@@ -478,6 +488,7 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
     }
     _text = [text copy];
     _uriList = [uriList copy];
+    _requestedFormatId = 0;  // copied on the Mac since: a server reply still on its way mustn't overwrite it
     // A paste Windows is reading keeps its files (it doesn't lock them: no CB_CAN_LOCK_CLIPDATA); the next
     // FileGroupDescriptorW request replaces them. With nothing on offer (a concealed copy), none can be read.
     if (_file && !_text && !_uriList)
@@ -505,11 +516,16 @@ static UINT XPTestFormatListResponse(CliprdrClientContext *cliprdr, const CLIPRD
     return CHANNEL_RC_OK;
 }
 
+static UINT XPTestFormatDataRequest(CliprdrClientContext *cliprdr, const CLIPRDR_FORMAT_DATA_REQUEST *request) {
+    return CHANNEL_RC_OK;
+}
+
 - (void)attachTestChannel {
     CliprdrClientContext *cliprdr = calloc(1, sizeof(CliprdrClientContext));
     cliprdr->ClientCapabilities = XPTestCapabilities;
     cliprdr->ClientFormatList = XPTestFormatList;
     cliprdr->ClientFormatListResponse = XPTestFormatListResponse;
+    cliprdr->ClientFormatDataRequest = XPTestFormatDataRequest;
     (void)[self attachChannel:cliprdr];
 }
 
@@ -532,6 +548,22 @@ static UINT XPTestFormatListResponse(CliprdrClientContext *cliprdr, const CLIPRD
 - (void)testServerSendsFormatList {
     CLIPRDR_FORMAT_LIST list = {0};
     (void)XPServerFormatList(_cliprdr, &list);
+}
+
+- (void)testServerSendsTextFormatList {
+    CLIPRDR_FORMAT format = {.formatId = CF_UNICODETEXT};
+    CLIPRDR_FORMAT_LIST list = {.numFormats = 1, .formats = &format};
+    (void)XPServerFormatList(_cliprdr, &list);
+}
+
+- (void)testServerRepliesWithText:(NSString *)text {
+    NSMutableData *data = [[text dataUsingEncoding:NSUTF16LittleEndianStringEncoding] mutableCopy];
+    [data appendBytes:"\0\0" length:2];
+    CLIPRDR_FORMAT_DATA_RESPONSE response = {0};
+    response.common.msgFlags = CB_RESPONSE_OK;
+    response.common.dataLen = (UINT32)data.length;
+    response.requestedFormatData = data.bytes;
+    (void)XPServerFormatDataResponse(_cliprdr, &response);
 }
 
 - (void)testServerWroteText:(NSString *)text {

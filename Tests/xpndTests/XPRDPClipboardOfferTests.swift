@@ -34,6 +34,40 @@ import xpndRDP
         return answers
     }
 
+    /// Windows copied twice before its first reply landed: the Mac must end up with the second copy, not the first.
+    @Test func onlyTheNewestServerTextReachesTheMac() async {
+        await inSync { c in
+            let pb = NSPasteboard(name: .init("xpnd-test-\(UUID())"))
+            defer { pb.releaseGlobally() }
+            c.pasteboard = pb
+            c.testServerSendsTextFormatList()
+            c.testServerSendsTextFormatList()
+            c.testServerReplies(withText: "first")
+            c.testServerReplies(withText: "second")
+            await settled()
+            #expect(pb.string(forType: .string) == "second")
+        }
+    }
+
+    /// Copied on the Mac while Windows' text was on its way: the late reply mustn't replace it.
+    @Test func aMacCopyWinsOverALateServerReply() async {
+        await inSync { c in
+            let pb = NSPasteboard(name: .init("xpnd-test-\(UUID())"))
+            defer { pb.releaseGlobally() }
+            c.pasteboard = pb
+            c.testServerSendsTextFormatList()
+            c.offerText("copied on the Mac", fileURIList: nil)
+            c.testServerReplies(withText: "from Windows")
+            await settled()
+            #expect(pb.string(forType: .string) == nil)
+
+            c.testServerSendsTextFormatList()
+            c.testServerReplies(withText: "copied in Windows")
+            await settled()
+            #expect(pb.string(forType: .string) == "copied in Windows")
+        }
+    }
+
     /// An expansion's paste puts the old contents back under a new change count, so the poll offers them again.
     @Test func theSameOfferIsNotAnnouncedTwice() async {
         await inSync { c in
