@@ -53,6 +53,9 @@ final class PermissionWatcher {
     private(set) var accessibility: Bool
     private(set) var inputMonitoring: Bool
     var isGranted: Bool { accessibility && inputMonitoring }
+    /// Both are on, but macOS wouldn't start listening for keys: often the case until xpnd is reopened after
+    /// Input Monitoring was turned on. Set by `AppDelegate`.
+    var listenFailed = false
     /// Called when either is turned on or off.
     @ObservationIgnored var onChange: (() -> Void)?
 

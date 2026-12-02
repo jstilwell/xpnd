@@ -254,6 +254,29 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
     static func handle(_ id: UInt32) -> Data { packet([102] + u32(id) + u32(1) + [7]) }
     static func data(_ id: UInt32, _ bytes: [UInt8]) -> Data { packet([103] + u32(id) + u32(UInt32(bytes.count)) + bytes) }
     static func attrs(_ id: UInt32) -> Data { packet([105] + u32(id) + u32(0)) }
+    /// ATTRS carrying only permissions (flag 0x4): `mode` holds the file type bits.
+    static func attrs(_ id: UInt32, mode: UInt32) -> Data { packet([105] + u32(id) + u32(4) + u32(mode)) }
+}
+
+/// A server that answers the handshake, then never again: its read waits until `close`.
+private final class SilentServer: SFTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var out = Data()
+    private var closed = false
+
+    func write(_ data: Data) async throws(SFTPError) {
+        if data[data.startIndex + 4] == 1 { lock.withLock { out += ScriptedServer.packet([2] + ScriptedServer.u32(3)) } }
+    }
+
+    func read() async throws(SFTPError) -> Data {
+        while true {
+            let (data, ended) = lock.withLock { () -> (Data, Bool) in defer { out = Data() }; return (out, closed) }
+            if !data.isEmpty || ended { return data }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func close() { lock.withLock { closed = true } }
 }
 
 @Suite struct SFTPClientReplyTests {
@@ -315,6 +338,72 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
         }
         let client = try await SFTPClient(transport: server)
         await #expect(throws: SFTPError.protocolError("expected NAME")) { _ = try await client.list("/") }
+    }
+}
+
+@Suite struct SFTPClientSafetyTests {
+    /// A device such as /dev/zero would stream forever into the Mac's disk.
+    @Test func downloadRefusesADevice() async throws {
+        let server = ScriptedServer { type, id, _ in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 8: ScriptedServer.attrs(id, mode: 0o020666)
+            case 5: ScriptedServer.data(id, [0])
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let url = FileManager.default.temporaryDirectory.appending(path: "xpnd-scripted-\(UUID().uuidString)")
+        let client = try await SFTPClient(transport: server)
+        await #expect(throws: SFTPError.status(code: SFTPStatus.failure, message: "only regular files can be opened")) {
+            _ = try await client.download("/dev/zero", to: url)
+        }
+        #expect(!server.types.contains(5))
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func fileTypeComesFromPermissions() {
+        #expect(SFTPAttributes(permissions: 0o100644).isFile)
+        #expect(SFTPAttributes().isFile)
+        #expect(!SFTPAttributes(permissions: 0o020666).isFile)
+        #expect(!SFTPAttributes(permissions: 0o010644).isFile)
+        #expect(!SFTPAttributes(permissions: 0o040755).isFile)
+    }
+
+    @Test func aSilentServerTimesOut() async throws {
+        let server = SilentServer()
+        let client = try await SFTPClient(transport: server, replyTimeout: .milliseconds(200))
+        await #expect(throws: SFTPError.closed("The server stopped answering.")) { _ = try await client.realpath("/") }
+        #expect(await client.isBroken)
+    }
+
+    /// The OPEN truncated the server file, so a refused WRITE leaves it partial: that's never a plain status.
+    @Test func writeRefusedAfterOpenIsIncomplete() async throws {
+        let server = ScriptedServer { type, id, _ in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 6: ScriptedServer.status(id, SFTPStatus.failure)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let client = try await SFTPClient(transport: server)
+        await #expect(throws: SFTPError.incompleteWrite("")) { _ = try await client.overwrite("/f", data: Data([1])) }
+    }
+
+    @Test func anIdleSessionCloses() async throws {
+        let server = ScriptedServer { _, id, _ in ScriptedServer.status(id, SFTPStatus.ok) }
+        let client = try await SFTPClient(transport: server)
+        try await client.makeFolder("/d")
+        #expect(await !client.closeIfIdle(after: .seconds(60)))
+        #expect(await !client.isBroken)
+        #expect(await client.closeIfIdle(after: .zero))
+        #expect(await client.isBroken)
+    }
+
+    @Test func aReplyForAnotherRequestIsRefused() async throws {
+        let server = ScriptedServer { _, id, _ in ScriptedServer.status(id + 1, SFTPStatus.ok) }
+        let client = try await SFTPClient(transport: server)
+        await #expect(throws: SFTPError.protocolError("reply id 2, expected 1")) { try await client.makeFolder("/d") }
+        #expect(await client.isBroken)
     }
 }
 

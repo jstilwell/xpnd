@@ -94,4 +94,31 @@ import Testing
         #expect(c.host == "prod")
         #expect(result.notes == ["prod connects as “prod”, so ssh also reads its ProxyCommand, LocalForward and ForwardAgent from ~/.ssh/config."])
     }
+
+    /// `ssh 10.1.2.3` wouldn't match `prod-*`, so its User and ProxyJump would be lost.
+    @Test func aPatternThatCoversTheAliasKeepsTheAlias() throws {
+        let result = SSHConfigImport.parse("""
+        Host prod-* !prod-db
+          User deploy
+          ProxyJump bastion
+        Host *
+          AddKeysToAgent yes
+        Host prod-web
+          HostName 10.1.2.3
+        Host prod-db
+          HostName 10.1.2.4
+        """)
+        let hosts = result.library.allConnections.map(\.host)
+        #expect(hosts == ["prod-web", "10.1.2.4"]) // `Host *` covers the address too; `!prod-db` leaves it out
+        #expect(result.notes.contains("prod-web connects as “prod-web”, so ssh also applies the Host patterns that cover it."))
+    }
+
+    @Test func aHostNameWithTokensKeepsTheAlias() throws {
+        let result = SSHConfigImport.parse("""
+        Host web
+          HostName %h.example.com
+        """)
+        #expect(try #require(result.library.allConnections.first).host == "web")
+        #expect(result.notes == ["web connects as “web”, so ssh expands the % in its HostName."])
+    }
 }

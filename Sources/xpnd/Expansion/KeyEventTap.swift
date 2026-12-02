@@ -7,13 +7,14 @@ import Carbon.HIToolbox
 @MainActor final class KeyEventTap {
     /// The Bool is whether the key goes to xpnd itself.
     private let onKey: (KeyInput, Bool) -> Void
-    private let onMouseDown: () -> Void
+    /// The Bool is whether the click lands on one of xpnd's own windows (a snippet's form, the picker).
+    private let onMouseDown: (Bool) -> Void
     /// A key went unread because secure input is on (a password field, or a terminal's Secure Keyboard Entry).
     private let onSecureInput: () -> Void
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
 
-    init(onKey: @escaping (KeyInput, Bool) -> Void, onMouseDown: @escaping () -> Void, onSecureInput: @escaping () -> Void = {}) {
+    init(onKey: @escaping (KeyInput, Bool) -> Void, onMouseDown: @escaping (Bool) -> Void, onSecureInput: @escaping () -> Void = {}) {
         self.onKey = onKey
         self.onMouseDown = onMouseDown
         self.onSecureInput = onSecureInput
@@ -53,13 +54,14 @@ import Carbon.HIToolbox
         source = nil
     }
 
-    private func received(_ type: CGEventType, _ event: CGEvent) {
+    func received(_ type: CGEventType, _ event: CGEvent) {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let port { CGEvent.tapEnable(tap: port, enable: true) }
             onKey(.reset, false) // keys were missed while it was off
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-            onMouseDown()
+            let number = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+            onMouseDown(NSApp.window(withWindowNumber: number) != nil)
         case .keyDown:
             guard event.getIntegerValueField(.eventSourceUserData) != SyntheticEvent.marker else { return }
             // A password field: don't read the key, and don't let earlier keys combine with later ones.

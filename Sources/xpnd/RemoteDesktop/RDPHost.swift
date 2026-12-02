@@ -10,7 +10,7 @@ import xpndRDP
     var commandAsWindowsKey: Bool { get set }
     func start() -> Bool
     func stop()
-    func forgetPassword()
+    func forgetPassword(includingGateway: Bool)
     func reconnect(withSettings settings: [[String]])
     func sendKeySequence(_ steps: [XPRDPKeyStep])
     func sendLeftClick(atViewPoint point: NSPoint)
@@ -121,8 +121,17 @@ extension XPRDPSession: RDPSessionControlling {}
         hadConnected = false
         retries = 0
         // FreeRDP asks (the password sheet) only when it has no password.
-        if RDPErrorText.needsNewPassword(lastError) { session.forgetPassword() }
+        if RDPErrorText.needsNewPassword(lastError) {
+            session.forgetPassword(includingGateway: Self.gatewayMayHaveRefused(lastError, sameCredentials: config.gateway?.credential == nil))
+        }
         ensureDropFolder()
+    }
+
+    /// In FreeRDP 3.33 a gateway refuses only with ACCESS_DENIED (rdg.c, rpc_client.c, wst.c); a logon failure or
+    /// wrong password comes from the server's NLA, so a gateway password of its own was fine and stays. With the same
+    /// credentials, FreeRDP would copy the gateway's back to the login, so it goes too.
+    static func gatewayMayHaveRefused(_ error: String?, sameCredentials: Bool) -> Bool {
+        sameCredentials || error == "ERRCONNECT_ACCESS_DENIED"
     }
 
     /// Every connect after the first uses settings rebuilt from `config`, so live changes survive a retry. The
@@ -132,12 +141,13 @@ extension XPRDPSession: RDPSessionControlling {}
         session.reconnect(withSettings: freerdpSettings().map { [$0.name, $0.value] })
     }
 
-    /// The settings for `config`. The tab's size isn't known yet at first: start from the window's, and
-    /// Display Control corrects it once laid out.
+    /// The settings for `config`, sized to the tab once it's laid out. At first its size isn't known: start from the
+    /// window's, which Display Control corrects; a server without it keeps that size, letterboxed.
     private func freerdpSettings() -> [RDPSetting] {
         let window = presentIn()
         let scale = window?.backingScaleFactor ?? 2
-        let size = window?.contentLayoutRect.size ?? NSSize(width: 1000, height: 640)
+        let tab = session?.view.bounds.size ?? .zero
+        let size = tab.width > 0 && tab.height > 0 ? tab : window?.contentLayoutRect.size ?? NSSize(width: 1000, height: 640)
         return config.freerdpSettings(
             configPath: Self.configPath, viewPixelSize: (Int(size.width * scale), Int(size.height * scale)), scale: scale)
     }

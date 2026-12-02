@@ -31,8 +31,12 @@ enum EditFolder {
         try? target.setResourceValues(values)
     }
 
-    static func clear(connectionID: Connection.ID, root: URL) {
-        try? FileManager.default.removeItem(at: root.appending(path: connectionID.uuidString, directoryHint: .isDirectory))
+    /// Removes one copy's own folder, then its connection's folder if nothing else is left in it: copies from an
+    /// earlier run, which may hold an edit that never reached the server, stay for `cleanUp`.
+    static func clear(copy url: URL) {
+        let folder = url.deletingLastPathComponent()
+        try? FileManager.default.removeItem(at: folder)
+        rmdir(folder.deletingLastPathComponent().path) // fails, and keeps it, unless empty
     }
 
     /// Removes each connection's folder whose newest content is more than seven days old.

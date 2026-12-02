@@ -19,7 +19,10 @@ extension ConnectionYAMLError: CustomStringConvertible {
 }
 
 enum ConnectionYAML {
-    static let currentVersion = 1
+    /// Raised whenever a field is added. An older xpnd keeps only the fields it knows, so on a file shared between Macs
+    /// it would save over a newer one's fields; a version it doesn't know, it refuses to load or save. 2: notes and
+    /// favorites (added without a raise in 0.5.0), and every field since 1.
+    static let currentVersion = 2
 
     private struct File: Codable {
         var version: Int?
@@ -80,7 +83,7 @@ enum ConnectionYAML {
             throw .malformed(YAMLErrorText.describe(error))
         }
         let version = file.version ?? currentVersion
-        guard version == currentVersion else { throw .unsupportedVersion(version) }
+        guard (1...currentVersion).contains(version) else { throw .unsupportedVersion(version) }
         let library = ConnectionLibrary(credential: file.credential, sudoCredential: file.sudoCredential,
                                         folders: (file.folders ?? []).map(model),
                                         sudoUsesLogin: file.sudoUsesLogin ?? true)

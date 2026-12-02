@@ -9,6 +9,9 @@ import Foundation
     }
 
     private var clients: [Key: Task<Result<SFTPClient, SFTPError>, Never>] = [:]
+    private var sweeper: Task<Void, Never>?
+    /// How long a session may sit unused before it's closed (`SFTPClient.closeIfIdle`).
+    static let idleLimit: Duration = .seconds(10)
     /// Asked only by the root handshake, when sudo prompts.
     private let sudoPassword: @MainActor (Connection.ID) async -> String?
 
@@ -24,7 +27,9 @@ import Foundation
         }
         let task = clients[key] ?? start(key, connectionID: connectionID)
         switch await task.value {
-        case .success(let client): return client
+        case .success(let client):
+            await client.touch()
+            return client
         case .failure(let error):
             if clients[key] == task { clients[key] = nil } // the next call tries again
             throw error
@@ -79,6 +84,29 @@ import Foundation
             }
         }
         clients[key] = task
+        sweepWhileOpen()
         return task
+    }
+
+    /// Closes idle sessions every 2 s while any is open.
+    private func sweepWhileOpen() {
+        guard sweeper == nil else { return }
+        sweeper = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, await self.closeIdle() else { return }
+            }
+        }
+    }
+
+    /// Closes the sessions idle past `idleLimit`; false, with the sweep ended, once none is left.
+    private func closeIdle() async -> Bool {
+        for (key, task) in clients {
+            guard case .success(let client) = await task.value else { continue }
+            if await client.closeIfIdle(after: Self.idleLimit), clients[key] == task { clients[key] = nil }
+        }
+        guard clients.isEmpty else { return true }
+        sweeper = nil
+        return false
     }
 }

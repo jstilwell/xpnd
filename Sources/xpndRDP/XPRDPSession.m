@@ -303,7 +303,9 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     mfc->view = (__bridge void *)_view;
     mfc->view_ownership = NO;
     _followsView = freerdp_settings_get_bool(settings, FreeRDP_DynamicResolutionUpdate);
-    _view.letterbox = !_followsView;
+    // Letterboxed until Display Control connects (setDisp:): a server without it keeps the size it connected at,
+    // which filling the tab would stretch. Once it follows the tab, the two are the same size.
+    _view.letterbox = YES;
     _context = ctx;
     return YES;
 }
@@ -390,7 +392,7 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     return _context && !_started ? _context->settings : NULL;
 }
 
-- (void)forgetPassword {
+- (void)forgetPasswordIncludingGateway:(BOOL)gateway {
     [_lock lock];
     XPZeroSecret(_password);
     _password = XPSecret(@"");  // XPSetSecret leaves an empty one unset, so FreeRDP calls AuthenticateEx
@@ -400,14 +402,16 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
         XPZeroSetting(settings, FreeRDP_Password);
         (void)freerdp_settings_set_string(settings, FreeRDP_Password, NULL);
     }
-    // The gateway's too: a gateway refusal is also ACCESS_DENIED, and with the same credentials FreeRDP
-    // copies an accepted gateway password back to the login (utils_sync_credentials). Kept, either would be
-    // sent again without a prompt.
-    XPZeroSecret(_gatewayPassword);
-    _gatewayPassword = nil;
-    if (settings) {
-        XPZeroSetting(settings, FreeRDP_GatewayPassword);
-        (void)freerdp_settings_set_string(settings, FreeRDP_GatewayPassword, NULL);
+    // The caller asks for the gateway's too when it may be what refused (ACCESS_DENIED), and when it shares the
+    // login: FreeRDP copies an accepted gateway password back to the login (utils_sync_credentials). Kept, either
+    // would be sent again without a prompt.
+    if (gateway) {
+        XPZeroSecret(_gatewayPassword);
+        _gatewayPassword = nil;
+        if (settings) {
+            XPZeroSetting(settings, FreeRDP_GatewayPassword);
+            (void)freerdp_settings_set_string(settings, FreeRDP_GatewayPassword, NULL);
+        }
     }
     [_lock unlock];
 }
@@ -559,6 +563,19 @@ static XPRDPConnectionInfo *XPConnectionFrom(rdpSettings *settings) {
 }
 
 #pragma mark Test hooks
+
+- (void)testRememberUser:(NSString *)user domain:(NSString *)domain password:(NSString *)password gateway:(BOOL)gateway {
+    [self rememberLogin:@[ user, domain ] secret:XPSecret(password) gateway:gateway];
+}
+
+- (void)testAskInBackground:(void (^)(void))asked done:(void (^)(BOOL answeredNil))done {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        id result = [self waitForAnswer:^(id<XPRDPSessionDelegate> delegate, void (^answer)(id)) {
+            asked();  // on main, never answered
+        }];
+        done(result == nil);
+    });
+}
 
 - (NSUInteger)deviceCount {
     rdpSettings *settings = self.idleSettings;
@@ -927,6 +944,8 @@ static void XPPostDisconnect(freerdp *instance) {
     if (disp)
         dispatch_async(dispatch_get_main_queue(), ^{
             [self viewSizeSettled:self->_view.bounds.size];  // the tab may have changed size while connecting
+            if (self->_followsView)
+                self->_view.letterbox = NO;  // the desktop follows the tab from now on (see prepare)
         });
 }
 

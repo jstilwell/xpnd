@@ -62,14 +62,19 @@ struct EditFolderTests {
         }
     }
 
-    @Test func clearRemovesOnlyThatConnection() async throws {
+    @Test func clearRemovesOnlyThatCopy() async throws {
         try await inTemp { root in
-            let a = UUID(), b = UUID()
-            _ = try EditFolder.newCopyURL(connectionID: a, remoteName: "f", root: root)
-            _ = try EditFolder.newCopyURL(connectionID: b, remoteName: "f", root: root)
-            EditFolder.clear(connectionID: a, root: root)
+            let a = UUID()
+            let earlier = try EditFolder.newCopyURL(connectionID: a, remoteName: "f", root: root)
+            try Data("unsent".utf8).write(to: earlier)
+            let copy = try EditFolder.newCopyURL(connectionID: a, remoteName: "f", root: root)
+            try Data("sent".utf8).write(to: copy)
+            EditFolder.clear(copy: copy)
+            #expect(!FileManager.default.fileExists(atPath: copy.deletingLastPathComponent().path))
+            #expect(FileManager.default.fileExists(atPath: earlier.path))
+
+            EditFolder.clear(copy: earlier)
             #expect(!FileManager.default.fileExists(atPath: root.appending(path: a.uuidString).path))
-            #expect(FileManager.default.fileExists(atPath: root.appending(path: b.uuidString).path))
         }
     }
 

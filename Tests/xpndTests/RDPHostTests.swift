@@ -13,7 +13,7 @@ import xpndRDP
     var onConnect: (() -> Void)?
     func start() -> Bool { calls.append("start"); onConnect?(); return true }
     func stop() { calls.append("stop") }
-    func forgetPassword() { calls.append("forgetPassword") }
+    func forgetPassword(includingGateway: Bool) { calls.append(includingGateway ? "forgetPassword" : "forgetPassword login") }
     var settingsSeen: [[[String]]] = []
     func reconnect(withSettings settings: [[String]]) { settingsSeen.append(settings); calls.append("reconnect"); onConnect?() }
     var keys: [[XPRDPKeyStep]] = []
@@ -192,6 +192,14 @@ import xpndRDP
         // Cancelling the sheet that reconnect brings ends the tab.
         host.session(s, didDisconnectWithErrorName: "ERRCONNECT_CONNECT_CANCELLED")
         #expect(ended == ["cancelled"])
+    }
+
+    /// Windows refused the login: a gateway's own password was accepted and stays, so the sheet asks for the login's.
+    @Test func aServerRejectionKeepsAGatewaysOwnPassword() {
+        #expect(!RDPHost.gatewayMayHaveRefused("ERRCONNECT_LOGON_FAILURE", sameCredentials: false))
+        #expect(!RDPHost.gatewayMayHaveRefused("ERRCONNECT_WRONG_PASSWORD", sameCredentials: false))
+        #expect(RDPHost.gatewayMayHaveRefused("ERRCONNECT_ACCESS_DENIED", sameCredentials: false))
+        #expect(RDPHost.gatewayMayHaveRefused("ERRCONNECT_LOGON_FAILURE", sameCredentials: true))
     }
 
     @Test func aSecondRejectionWithNoPromptBetweenEndsTheTab() {
@@ -402,6 +410,18 @@ import xpndRDP
         #expect(names["FreeRDP_DesktopWidth"] == "1920")
         #expect(names["FreeRDP_DesktopHeight"] == "1080")
         #expect(names["FreeRDP_RedirectClipboard"] == "FALSE")
+    }
+
+    /// A server without Display Control keeps the size it connected at, so a retry asks for the tab's, not the window's.
+    @Test func aRetryIsSizedToTheTab() async {
+        let (host, s) = host(tries: 2)
+        fake.view.frame = NSRect(x: 0, y: 0, width: 800, height: 500)
+        host.sessionDidConnect(s)
+        host.session(s, didDisconnectWithErrorName: "ERRCONNECT_CONNECT_TRANSPORT_FAILED")
+        await host.retry?.value
+        let names = Dictionary(fake.settingsSeen.last!.map { ($0[0], $0[1]) }, uniquingKeysWith: { $1 })
+        #expect(names["FreeRDP_DesktopWidth"] == "1600") // Retina: two desktop pixels per point
+        #expect(names["FreeRDP_DesktopHeight"] == "1000")
     }
 
     @Test func aFixedDisplayRequestGoesToTheSession() {

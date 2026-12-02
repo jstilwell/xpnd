@@ -25,7 +25,8 @@ import Foundation
     private let showCopied: @MainActor (String, TerminalSession.ID) -> Void
     private let tabPasswords: @MainActor () -> TabPasswordMode
     /// Offers a password over a built-in tab; true once it went in.
-    private let offerInTab: @MainActor (_ label: String, _ password: String, TerminalSession.ID, _ automatic: Bool) async -> Bool
+    /// `onlyFor`: send by itself only at a prompt naming this host (`PasswordOffer.onlyFor`).
+    private let offerInTab: @MainActor (_ label: String, _ password: String, TerminalSession.ID, _ automatic: Bool, _ onlyFor: String?) async -> Bool
     private let copySecret: @MainActor (String) async -> Void
     private let prompt: any PasswordPrompting
     private let keysDirectory: URL
@@ -48,7 +49,7 @@ import Foundation
         remoteDesktop: @escaping @MainActor () -> RDPSettings, frontmost: @escaping @MainActor () -> (pid: pid_t, bundleID: String?)?,
         notify: @escaping @MainActor (String) -> Void, showCopied: @escaping @MainActor (String, TerminalSession.ID) -> Void = { _, _ in },
         tabPasswords: @escaping @MainActor () -> TabPasswordMode = { .clipboard },
-        offerInTab: @escaping @MainActor (String, String, TerminalSession.ID, Bool) async -> Bool = { _, _, _, _ in false },
+        offerInTab: @escaping @MainActor (String, String, TerminalSession.ID, Bool, String?) async -> Bool = { _, _, _, _, _ in false },
         copySecret: @escaping @MainActor (String) async -> Void, prompt: any PasswordPrompting, keysDirectory: URL,
         sshConnectDefaults: @escaping @MainActor () -> Bool = { false },
         waiting: @escaping @MainActor (String, Bool) -> Void = { _, _ in },
@@ -294,14 +295,15 @@ import Foundation
     private func offerPasswords(for connection: Connection, in library: ConnectionLibrary, tab: TerminalSession.ID, automatic: Bool) async {
         if let login = library.loginCredential(for: connection.id)?.ref, login.hasPassword {
             guard let password = await fetchPassword(login),
-                  await offerInTab("Password", password, tab, automatic) else { return }
+                  // Through a jump host, its own prompt comes first and must not get this server's password.
+                  await offerInTab("Password", password, tab, automatic, connection.jumpHost == nil ? nil : connection.host) else { return }
         }
         guard connection.autoSudo else { return }
         guard let sudo = library.sudoCredential(for: connection.id)?.ref, sudo.hasPassword else {
             return notify("No sudo password set for \(connection.name)")
         }
         guard let password = await fetchPassword(sudo) else { return }
-        _ = await offerInTab("Sudo password", password, tab, automatic)
+        _ = await offerInTab("Sudo password", password, tab, automatic, nil) // sudo's prompt comes once logged in
     }
 
     /// nil after telling the user why, or silently once cancelled.

@@ -13,9 +13,20 @@ struct OnePasswordProvider: CredentialProvider {
 
     /// 60 s so a Touch ID prompt has time.
     static let defaultRun: Run = { url, args in
-        do { return try await ProcessRunner.run(url, arguments: args, timeoutMs: 60_000) }
-        catch let e as ProcessRunError where e == .timedOut { return ProcessOutput(status: -1, stdout: "", stderr: "1Password took too long to respond.") }
-        catch { return nil }
+        do throws(ProcessRunError) { return try await ProcessRunner.run(url, arguments: args, timeoutMs: 60_000) } catch {
+            return failure(error)
+        }
+    }
+
+    /// A run that didn't finish, as op's own failure would read; nil (op isn't installed) only when op couldn't run.
+    static func failure(_ error: ProcessRunError) -> ProcessOutput? {
+        let message = switch error {
+        case .notExecutable, .couldNotStart: nil as String?
+        case .timedOut: "1Password took too long to respond."
+        case .tooMuchOutput: "1Password sent more than xpnd can read (over 8 MB)."
+        case .cancelled: "Cancelled."
+        }
+        return message.map { ProcessOutput(status: -1, stdout: "", stderr: $0) }
     }
 
     static func findOP(override: String?, isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> String? {

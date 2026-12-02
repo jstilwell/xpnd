@@ -81,9 +81,13 @@ enum EditNotice: Equatable {
         await saved(id)
     }
 
-    /// True while a copy of that connection holds bytes the server hasn't got; an unreadable copy counts.
+    /// True while a copy of that connection holds bytes the server hasn't got; an unreadable copy counts. A copy moved
+    /// or deleted in Finder doesn't: nothing is left here to send, and the question would come back until relaunch.
     func hasUnsent(_ connectionID: Connection.ID) -> Bool {
-        edited.values.contains { $0.connectionID == connectionID && Self.hash($0.localURL) != $0.uploadedHash }
+        edited.values.contains {
+            $0.connectionID == connectionID && FileManager.default.fileExists(atPath: $0.localURL.path)
+                && Self.hash($0.localURL) != $0.uploadedHash
+        }
     }
 
     func discard(_ connectionID: Connection.ID) {
@@ -91,8 +95,8 @@ enum EditNotice: Equatable {
             watchers.removeValue(forKey: file.id)?.cancel()
             damaged.remove(file.id)
             edited[file.id] = nil
+            EditFolder.clear(copy: file.localURL)
         }
-        EditFolder.clear(connectionID: connectionID, root: root)
     }
 
     private func upload(_ id: UUID) async {
@@ -103,12 +107,14 @@ enum EditNotice: Equatable {
         guard hash != file.uploadedHash else { return }
         let name = Self.name(file.remotePath), server = file.connectionName
         do throws(SFTPError) {
-            let remote = try await files(file.connectionID, file.asRoot)
+            var remote = try await files(file.connectionID, file.asRoot)
             let now = try await remote.stat(file.remotePath)
-            if !damaged.contains(id), now.size != file.baseline.size || now.mtime != file.baseline.mtime,
-               !(await confirmOverwrite(file)) {
-                again.remove(id) // saves made while the question was up would only ask again
-                return notify(file.connectionID, .failed("Not saved: \(name) changed on \(server)", file: id, offerRoot: false))
+            if !damaged.contains(id), now.size != file.baseline.size || now.mtime != file.baseline.mtime {
+                guard await confirmOverwrite(file) else {
+                    again.remove(id) // saves made while the question was up would only ask again
+                    return notify(file.connectionID, .failed("Not saved: \(name) changed on \(server)", file: id, offerRoot: false))
+                }
+                remote = try await files(file.connectionID, file.asRoot) // the question may outlast an idle session
             }
             let attrs = try await remote.overwrite(file.remotePath, data: data)
             edited[id]?.baseline = attrs

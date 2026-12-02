@@ -91,5 +91,9 @@ struct VariableTests {
         #expect(problem("#{shortcut:Hyper+J}") != nil)
         #expect(problem("#{combo:}") != nil)
         #expect(problem("#{delay:-5}") != nil)
+        #expect(problem("#{key:tab:1000}") == nil)
+        #expect(problem("#{key:tab:1001}") == "A key can be pressed at most 1000 times.")
+        #expect(problem("#{delay:60000}") == nil)
+        #expect(problem("#{delay:86400000}") == "A delay can be at most 60000 milliseconds (a minute).")
     }
 }

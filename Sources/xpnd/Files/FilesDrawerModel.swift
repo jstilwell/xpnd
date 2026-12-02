@@ -160,10 +160,12 @@ import Observation
 
     /// Sends Finder files into `folder`. A name already there is replaced only when `replace` (asked with the name, and
     /// whether more files follow) says so: OpenSSH answers an exclusive create of an existing file with a bare FAILURE,
-    /// so each target is looked up first.
+    /// so each target is looked up first. A file the server refuses doesn't stop the rest; the problem names it.
     func upload(_ urls: [URL], into folder: String, replace: (_ name: String, _ more: Bool) async -> ReplaceChoice) async {
-        await act { files in
+        await act { first in
+            var files = first
             var refusal: String?
+            var failed: [String] = [], reason = ""
             var replaceAll = false
             for (index, url) in urls.enumerated() {
                 let name = url.lastPathComponent
@@ -173,17 +175,25 @@ import Observation
                 } else if !Self.isSendable(name) {
                     refusal = Self.unusable
                 } else {
-                    if !replaceAll, try await Self.exists(target, files) {
-                        switch await replace(name, index < urls.count - 1) {
-                        case .skip: continue
-                        case .replaceAll: replaceAll = true
-                        case .replace: break
+                    do throws(SFTPError) {
+                        if !replaceAll, try await Self.exists(target, files) {
+                            switch await replace(name, index < urls.count - 1) {
+                            case .skip: continue
+                            case .replaceAll: replaceAll = true
+                            case .replace: break
+                            }
+                            files = try await client(asRoot) // the question may outlast an idle session
                         }
+                        try await files.create(target, from: url)
+                    } catch {
+                        failed.append("“\(name)”")
+                        reason = Self.text(error, missing: "Not found.")
+                        guard case .status = error else { break } // the connection is gone: the rest would fail too
                     }
-                    try await files.create(target, from: url)
                 }
             }
-            return refusal
+            guard !failed.isEmpty else { return refusal }
+            return "Couldn't upload \(ListFormatter.localizedString(byJoining: failed)): \(reason)"
         }
     }
 

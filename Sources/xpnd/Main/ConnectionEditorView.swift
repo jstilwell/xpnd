@@ -40,7 +40,10 @@ struct ConnectionEditorView: View {
                         Text("RDP").tag(ConnectionType.rdp)
                     }
                     field(problem: connection.host.trimmingCharacters(in: .whitespaces).isEmpty ? "A host is required." : nil) {
-                        CommittingTextField("Host", text: connection.host) { host in editing.edit(connection: connection.id) { $0.host = host } }
+                        CommittingTextField("Host", text: connection.host) { host in
+                            // A pasted address often brings an invisible space, which ssh reads as part of the name.
+                            editing.edit(connection: connection.id) { $0.host = host.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        }
                     }
                     field(problem: EditorRules.parsePort(portText, type: connection.type).problem) {
                         TextField("Port", text: Binding(get: { portText }, set: editPort), prompt: Text(String(connection.type.defaultPort)))
@@ -158,7 +161,8 @@ struct ConnectionEditorView: View {
     private var gatewaySection: some View {
         let gateway = connection.rdp?.gateway
         return Section("Gateway") {
-            CommittingTextField("Gateway host", text: gateway?.host ?? "", prompt: Text("None")) { host in
+            CommittingTextField("Gateway host", text: gateway?.host ?? "", prompt: Text("None")) { typed in
+                let host = typed.trimmingCharacters(in: .whitespacesAndNewlines)
                 editing.edit(connection: connection.id) {
                     var options = $0.rdp ?? RDPOptions()
                     if options.gateway == nil { options.gateway = .init(host: host) } else { options.gateway?.host = host }
@@ -196,7 +200,8 @@ struct ConnectionEditorView: View {
             }
             if jumpChoice == .other {
                 CommittingTextField("Jump host address", text: { if case .text(let text)? = connection.jumpHost { text } else { "" } }(),
-                                    prompt: Text("user@host:port")) { text in
+                                    prompt: Text("user@host:port")) { typed in
+                    let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
                     otherChosen = true
                     editing.edit(connection: connection.id) { $0.jumpHost = text.isEmpty ? nil : .text(text) }
                 }

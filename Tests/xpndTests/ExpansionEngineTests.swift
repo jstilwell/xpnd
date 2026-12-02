@@ -182,6 +182,28 @@ private func snip(_ keyword: String, _ text: String) -> Snippet {
         #expect(h.notes == [ExpansionError.typedDuringExpansion.message])
     }
 
+    /// A click in the document may have moved the caret: the backspaces would delete there.
+    @Test func clickDuringExpansionCancelsIt() async throws {
+        let h = try Harness([snip(";sig", "Hi #{input:N}")])
+        h.type(";", "s", "i", "g", " ")
+        #expect(await eventually { h.gate.continuation != nil })
+        h.engine.mouseDown(onXpnd: false)
+        h.gate.continuation?.resume(returning: ["N": "Ann"])
+        await h.settle()
+        #expect(h.sender.log.isEmpty)
+        #expect(h.notes == [ExpansionError.typedDuringExpansion.message])
+    }
+
+    @Test func clickInTheFormKeepsTheExpansion() async throws {
+        let h = try Harness([snip(";sig", "Hi #{input:N}")])
+        h.type(";", "s", "i", "g", " ")
+        #expect(await eventually { h.gate.continuation != nil })
+        h.engine.mouseDown(onXpnd: true)
+        h.gate.continuation?.resume(returning: ["N": "Ann"])
+        await h.settle()
+        #expect(h.sender.log == ["bs 5", "paste Hi Ann "])
+    }
+
     @Test func tooManyKeptKeysCancelsIt() async throws {
         let h = try Harness([snip(";sig", "Hi #{input:N}")])
         h.type(";", "s", "i", "g", " ")

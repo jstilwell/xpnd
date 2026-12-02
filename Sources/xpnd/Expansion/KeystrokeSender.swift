@@ -23,8 +23,9 @@ enum SyntheticEvent {
     static let pasteCap: Duration = .seconds(1)
     static let pasteReadMargin: Duration = .milliseconds(50)
 
-    /// The clipboard before this expansion's first paste, and the change count of xpnd's last write over it.
-    private var held: (snapshot: PasteboardSnapshot, written: Int)?
+    /// The clipboard before this expansion's first paste, the change count of xpnd's last write over it, and whether
+    /// the app read every paste since.
+    private var held: (snapshot: PasteboardSnapshot, written: Int, read: Bool)?
 
     /// The HID system state, not a private one: Screen Sharing reads modifiers from the system's live
     /// state table, which only events from this source update, so a posted Shift or ⌘ shows there.
@@ -62,11 +63,12 @@ enum SyntheticEvent {
         }
         let pasteboard = NSPasteboard.general
         // Someone copied since the last paste: theirs is what to put back.
-        let snapshot = if let held, pasteboard.changeCount == held.written { held.snapshot } else { Self.setAside(pasteboard) }
-        let written = await Self.write(text, to: pasteboard, floor: Self.pasteFloor, cap: Self.pasteCap, margin: Self.pasteReadMargin) {
+        let continuing = held.flatMap { pasteboard.changeCount == $0.written ? $0 : nil }
+        let snapshot = continuing?.snapshot ?? Self.setAside(pasteboard)
+        let result = await Self.write(text, to: pasteboard, floor: Self.pasteFloor, cap: Self.pasteCap, margin: Self.pasteReadMargin) {
             post(CGKeyCode(kVK_ANSI_V), flags: .maskCommand, times: 1)
         }
-        held = (snapshot, written)
+        held = (snapshot, result.written, (continuing?.read ?? true) && result.read)
     }
 
     /// The front app's selected text, copied with ⌘C; nil where a paste can't land either (the copy would be the
@@ -82,7 +84,7 @@ enum SyntheticEvent {
     func restoreClipboard() async {
         guard let held else { return }
         self.held = nil
-        Self.restore(held.snapshot, ifStill: held.written, on: .general)
+        Self.restore(held.snapshot, ifStill: held.written, on: .general, read: held.read)
     }
 
     // shortcut: the list is the remote-desktop and VM apps known today; add a bundle id (prefix) when a
@@ -120,10 +122,11 @@ enum SyntheticEvent {
     }
 
     /// Puts `text` on `pasteboard` as a promise, runs `postCommandV`, and returns once the app has read it and `margin`
-    /// has passed, no sooner than `floor` and no later than `cap`. Returns the change count after the write.
+    /// has passed, no sooner than `floor` and no later than `cap`. Returns the change count after the write, and
+    /// whether the app read it.
     static func write(
         _ text: String, to pasteboard: NSPasteboard, floor: Duration, cap: Duration, margin: Duration, postCommandV: () -> Void
-    ) async -> Int {
+    ) async -> (written: Int, read: Bool) {
         // This Mac only: Universal Clipboard would otherwise send every expansion to the user's other devices.
         pasteboard.prepareForNewContents(with: .currentHostOnly)
         let promise = PromisedString(text)
@@ -143,7 +146,7 @@ enum SyntheticEvent {
             try? await Task.sleep(for: .milliseconds(5))
         }
         withExtendedLifetime(promise) {}
-        return written
+        return (written, promise.readAt != nil)
     }
 
     /// Pasteboards whose contents a paste has set aside, so clearing a copied secret waits for them to come back.
@@ -160,10 +163,12 @@ enum SyntheticEvent {
         settingAside.remove(pasteboard.name)
     }
 
-    /// Puts `snapshot` back, unless someone copied after xpnd's write (`written`): their newer content wins.
-    static func restore(_ snapshot: PasteboardSnapshot, ifStill written: Int, on pasteboard: NSPasteboard) {
+    /// Puts `snapshot` back, unless someone copied after xpnd's write (`written`): their newer content wins. A secret
+    /// (a password manager's item) stays off when the app never read the paste (`read`): a slow app could read the
+    /// clipboard after the restore and paste the password.
+    static func restore(_ snapshot: PasteboardSnapshot, ifStill written: Int, on pasteboard: NSPasteboard, read: Bool = true) {
         settingAside.remove(pasteboard.name)
-        guard pasteboard.changeCount == written else { return }
+        guard pasteboard.changeCount == written, read || !snapshot.isConcealed else { return }
         snapshot.restore(to: pasteboard)
     }
 

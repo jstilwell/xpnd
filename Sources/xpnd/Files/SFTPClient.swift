@@ -224,20 +224,39 @@ actor SFTPClient: RemoteFiles {
     private var framer = SFTPFramer()
     private var queue: [SFTPReply] = []
     private var nextID: UInt32 = 0
+    private let replyTimeout: Duration
 
-    init(transport: any SFTPTransport, pending: Data = Data()) async throws(SFTPError) {
+    /// `replyTimeout`: how long one reply may take before the connection counts as dead (a sleeping Mac's ssh can
+    /// sit on a link that's gone, and a FIFO blocks the server in its open).
+    init(transport: any SFTPTransport, pending: Data = Data(), replyTimeout: Duration = .seconds(30)) async throws(SFTPError) {
         self.transport = transport
+        self.replyTimeout = replyTimeout
         try await transport.write(SFTPRequest.initialize.encoded(id: 0))
         if !pending.isEmpty { queue = try framer.append(pending) }
         guard case .version(3) = try await nextReply() else { throw .protocolError("expected SFTP version 3") }
     }
 
     private func nextReply() async throws(SFTPError) -> SFTPReply {
-        while queue.isEmpty {
-            let data = try await transport.read()
-            guard !data.isEmpty else { throw .closed((transport as? SFTPProcess)?.stderrLastLine ?? "") }
-            queue = try framer.append(data)
+        guard queue.isEmpty else { return queue.removeFirst() }
+        let transport = transport, limit = replyTimeout
+        // Closing the transport ends a read that would otherwise wait forever.
+        let watchdog = Task { () -> Bool in
+            do { try await Task.sleep(for: limit) } catch { return false }
+            transport.close()
+            return true
         }
+        do throws(SFTPError) {
+            while queue.isEmpty {
+                let data = try await transport.read()
+                guard !data.isEmpty else { throw .closed((transport as? SFTPProcess)?.stderrLastLine ?? "") }
+                queue = try framer.append(data)
+            }
+        } catch {
+            watchdog.cancel()
+            if await watchdog.value { throw .closed("The server stopped answering.") }
+            throw error
+        }
+        watchdog.cancel()
         return queue.removeFirst()
     }
 
@@ -256,6 +275,20 @@ actor SFTPClient: RemoteFiles {
     /// Set once the process ended or its replies stopped making sense: every later request would fail too.
     private(set) var isBroken = false
 
+    private var lastUsed = ContinuousClock.now
+
+    /// Marks the session as just used, so `closeIfIdle` leaves it to whoever was handed it.
+    func touch() { lastUsed = .now }
+
+    /// Ends the session once nothing has used it for `limit`. The tab's ssh master waits for every channel it shares
+    /// before it exits, so a session left open kept the tab running after `exit`. The next use starts a new one.
+    func closeIfIdle(after limit: Duration) -> Bool {
+        guard !busy, ContinuousClock.now - lastUsed >= limit else { return false }
+        isBroken = true
+        transport.close()
+        return true
+    }
+
     /// `sent` runs once the request is fully written: a failed write never reached the server.
     private func request(_ request: SFTPRequest, sent: () -> Void = {}) async throws(SFTPError) -> SFTPReply {
         do throws(SFTPError) {
@@ -268,7 +301,7 @@ actor SFTPClient: RemoteFiles {
 
     private func exchange(_ request: SFTPRequest, sent: () -> Void) async throws(SFTPError) -> SFTPReply {
         await acquire()
-        defer { release() }
+        defer { lastUsed = .now; release() }
         nextID += 1
         try await transport.write(request.encoded(id: nextID))
         sent()
@@ -350,6 +383,7 @@ actor SFTPClient: RemoteFiles {
             return try await withHandle(.open(path, flags: SFTPOpenFlag.read)) { (h) throws(SFTPError) in
                 // Before reading: a change made mid-download then counts as a change, and the next save asks.
                 let baseline = try await self.attributes(.fstat(h))
+                guard baseline.isFile else { throw .status(code: SFTPStatus.failure, message: "only regular files can be opened") }
                 var offset: UInt64 = 0
                 while true {
                     switch try await self.request(.read(h, offset: offset, length: UInt32(Self.chunk))) {

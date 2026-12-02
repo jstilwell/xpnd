@@ -40,8 +40,9 @@ enum TabRequest: Equatable {
     func noteCommandUsed()
     /// The session is up, not just trying: a terminal's shell runs at once, a desktop has to connect.
     var isEstablished: Bool { get }
-    /// Writes `password` and Return into the session, only at a password prompt that hasn't had one; false otherwise.
-    func sendPassword(_ password: String) -> Bool
+    /// Writes `password` and Return into the session, only at a password prompt that hasn't had one, and with
+    /// `onlyFor` set, only at one that names that host (`user@host's password:`); false otherwise.
+    func sendPassword(_ password: String, onlyFor host: String?) -> Bool
     /// Whether ending it should be confirmed: false for a local shell at its prompt.
     var needsCloseConfirmation: Bool { get }
     /// Types `line` and Return into a local shell at its prompt; false (and nothing typed) otherwise.
@@ -69,7 +70,7 @@ extension TerminalHost {
     func reconnect() {}
     func noteCommandUsed() {}
     var isEstablished: Bool { true }
-    func sendPassword(_ password: String) -> Bool { false }
+    func sendPassword(_ password: String, onlyFor host: String?) -> Bool { false }
     var needsCloseConfirmation: Bool { true }
     func run(_ line: String) -> Bool { false }
     func sharing(_ command: SSHCommand) -> SSHCommand { command }
@@ -88,6 +89,9 @@ extension TerminalHost {
     /// is normally up by then, and a later one may be another login's (`ssh other` in a NOPASSWD root shell).
     static let automaticWindow: Duration = .seconds(15)
     let label: String
+    /// Set for a login through a jump host: sending by itself, it goes only to a prompt naming this host, never the
+    /// jump host's own. A click sends anywhere: the user sees which prompt it is.
+    let onlyFor: String?
     /// True while it sends by itself at the next prompt.
     fileprivate(set) var automatic: Bool
     let until = Date.now + TimeInterval(lifetime.components.seconds)
@@ -97,18 +101,19 @@ extension TerminalHost {
     @ObservationIgnored private var password: String?
     @ObservationIgnored private var waiter: CheckedContinuation<Bool, Never>?
 
-    init(label: String, password: String, automatic: Bool) {
+    init(label: String, password: String, automatic: Bool, onlyFor: String? = nil) {
         self.label = label
+        self.onlyFor = onlyFor
         self.password = password
         self.automatic = automatic
     }
 
     var isFinished: Bool { outcome != nil }
 
-    /// True if the host took it.
+    /// True if the host took it. `byItself`: the automatic send, which keeps to `onlyFor`.
     @discardableResult
-    func send(through host: any TerminalHost) -> Bool {
-        guard let password, host.sendPassword(password) else { return false }
+    func send(through host: any TerminalHost, byItself: Bool = false) -> Bool {
+        guard let password, host.sendPassword(password, onlyFor: byItself ? onlyFor : nil) else { return false }
         finish(sent: true)
         return true
     }
@@ -307,18 +312,18 @@ extension TerminalHost {
     /// Offers `password` over the tab `id` and returns whether it went in: the tab the connect opened, since a
     /// connection can have several. Automatic offers send as soon as a password prompt shows, for `automaticWindow`,
     /// then wait for a click; either kind ends after `PasswordOffer.lifetime`, or with its tab.
-    func offer(_ label: String, password: String, in id: TerminalSession.ID, automatic: Bool,
+    func offer(_ label: String, password: String, in id: TerminalSession.ID, automatic: Bool, onlyFor: String? = nil,
                automaticWindow: Duration = PasswordOffer.automaticWindow) async -> Bool {
         guard let session = sessions.first(where: { $0.id == id }), session.isLive else { return false }
         session.passwordOffer?.finish(sent: false)
-        let offer = PasswordOffer(label: label, password: password, automatic: automatic)
+        let offer = PasswordOffer(label: label, password: password, automatic: automatic, onlyFor: onlyFor)
         session.passwordOffer = offer
         // shortcut: polls the screen 4×/s while an offer is open; upgrade to a libghostty output callback if one appears and this shows in profiles
         let start = ContinuousClock.now // the window runs from the offer, however late the watch first runs
         let watch = Task { @MainActor [weak session] in
             while ContinuousClock.now < start + PasswordOffer.lifetime, !offer.isFinished, let session, session.isLive {
                 if offer.automatic {
-                    if ContinuousClock.now < start + automaticWindow { offer.send(through: session.host) } else { offer.automatic = false }
+                    if ContinuousClock.now < start + automaticWindow { offer.send(through: session.host, byItself: true) } else { offer.automatic = false }
                 }
                 try? await Task.sleep(for: .milliseconds(250))
             }

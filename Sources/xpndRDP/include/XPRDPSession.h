@@ -98,10 +98,10 @@ NS_SWIFT_UI_ACTOR
 - (void)reconnect;
 /// `reconnect` with `settings` (as at init) in place of the old ones; the passwords and drive stay.
 - (void)reconnectWithSettings:(NSArray<NSArray<NSString *> *> *)settings;
-/// Zeroes and drops the login and gateway passwords, so the next `start` / `reconnect` asks the delegate
-/// for them. Call it while disconnected. With a client thread, FreeRDP's copy goes at the following
+/// Zeroes and drops the login password, and with `gateway` the gateway's, so the next `start` / `reconnect` asks
+/// the delegate for them. Call it while disconnected. With a client thread, FreeRDP's copy goes at the following
 /// `reconnect` or `stop`.
-- (void)forgetPassword;
+- (void)forgetPasswordIncludingGateway:(BOOL)gateway;
 
 /// Scancodes, text and pauses, in order, behind any sequence still pausing. Nothing unless connected; what is
 /// left when the session stops is dropped, its held keys released.
@@ -134,6 +134,11 @@ NS_SWIFT_UI_ACTOR
 
 @property (readonly) XPRDPConnectionInfo *connectionInfo;
 
+/// Test hook: as if the password sheet had been answered with this login, as the authenticate callback records it.
+- (void)testRememberUser:(NSString *)user domain:(NSString *)domain password:(NSString *)password gateway:(BOOL)gateway;
+/// Test hook: a question that is never answered, asked from a background thread as FreeRDP's callbacks ask:
+/// `asked` runs on main once it's shown, `done` on that thread once the wait ends.
+- (void)testAskInBackground:(void (^)(void))asked done:(void (^)(BOOL answeredNil))done;
 /// Test hook: the redirected devices in the context; 0 without one.
 - (NSUInteger)deviceCount;
 /// Test hook: the folder behind a redirected drive.

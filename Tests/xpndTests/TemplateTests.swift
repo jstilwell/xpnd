@@ -29,6 +29,21 @@ struct TemplateTests {
         #expect(Template.parse(#"#{input:a\}"#) == [.text(#"#{input:a\}"#)])
     }
 
+    /// Each unclosed `#{x:` used to rescan to the end: 50,000 of them took minutes on the main thread.
+    @Test func manyUnclosedArgumentsParseInLinearTime() {
+        let src = String(repeating: "#{a:", count: 50_000)
+        let start = ContinuousClock.now
+        #expect(Template.parse(src) == [.text(src)])
+        #expect(ContinuousClock.now - start < .seconds(30)) // far from the ~0.1 s it takes; quadratic is minutes
+    }
+
+    @Test func variablesBeforeAnUnclosedArgumentStillParse() {
+        #expect(Template.parse(#"#{date} #{input:a\} #{a:"#) == [
+            .variable(name: "date", argument: nil, raw: "#{date}"), .text(#" #{input:a\} #{a:"#),
+        ])
+        #expect(Template.parse("#{a:x #{date}") == [.variable(name: "a", argument: "x #{date", raw: "#{a:x #{date}")])
+    }
+
     @Test func spaceInBracesIsText() {
         #expect(Template.parse("#{ date }") == [.text("#{ date }")])
     }

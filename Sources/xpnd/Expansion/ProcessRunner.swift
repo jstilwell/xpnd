@@ -1,6 +1,7 @@
 import Foundation
 
-enum ProcessRunError: Error, Equatable { case notExecutable, timedOut, cancelled, tooMuchOutput }
+/// `couldNotStart`: executable, but the system wouldn't run it (a script with no `#!` line, a binary for another Mac).
+enum ProcessRunError: Error, Equatable { case notExecutable, couldNotStart, timedOut, cancelled, tooMuchOutput }
 
 /// Thread-safe byte buffer filled by the pipe reader thread.
 private final class LockedBuffer: @unchecked Sendable {
@@ -98,7 +99,7 @@ enum ProcessRunner {
             exited.signal()
         }
         guard !child.isCancelled else { return .failure(.cancelled) }
-        do { try process.run() } catch { return .failure(.notExecutable) }
+        do { try process.run() } catch { return .failure(.couldNotStart) }
         child.started(process.processIdentifier)
         try? pipe.fileHandleForWriting.close() // parent's copy, so reader sees EOF when the child exits
         try? errPipe.fileHandleForWriting.close()
@@ -156,6 +157,7 @@ enum ScriptRunner {
             // Only the engine cancels an evaluation, when the user leaves the app they typed in.
             case .cancelled: throw .targetAppChanged
             case .notExecutable: throw isFile(path) ? .scriptNotExecutable(path: path) : .scriptNotFound(path: path)
+            case .couldNotStart: throw .scriptCouldNotStart(path: path)
             case .tooMuchOutput: throw .scriptOutputTooLarge(path: path)
             }
         } catch let e as ExpansionError {

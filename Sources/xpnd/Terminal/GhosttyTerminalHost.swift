@@ -185,13 +185,14 @@ import GhosttyKit
     /// The screen above and including the prompt a password last went to, so one prompt never gets two.
     private var lastPasswordScreen: String?
 
-    func sendPassword(_ password: String) -> Bool {
+    func sendPassword(_ password: String, onlyFor host: String?) -> Bool {
         guard Self.mayReceivePassword(isLocal: isLocal, foreground: foregroundName),
               let surfaceView, let surface = surfaceView.surface,
               let screen = Self.screenToCursor(surface, padding: Double(GhosttyRuntime.shared.settings.padding)),
               screen != lastPasswordScreen,
               let line = screen.split(separator: "\n", omittingEmptySubsequences: false).last,
-              Self.isPasswordPrompt(String(line)) else { return false }
+              Self.isPasswordPrompt(String(line)),
+              host.map({ Self.promptHost(String(line))?.lowercased() == $0.lowercased() }) ?? true else { return false }
         lastPasswordScreen = screen
         surfaceView.sendCommitted(text: password)
         surfaceView.sendReturn()
@@ -229,6 +230,12 @@ import GhosttyKit
     static func isPasswordPrompt(_ line: String) -> Bool {
         let line = line.trimmingCharacters(in: .whitespaces).lowercased()
         return (line.hasSuffix(":") || line.hasSuffix("：")) && passwordWords.contains { line.contains($0) }
+    }
+
+    /// The host OpenSSH names in its prompt: `user@host's password:` or `(user@host) Password:`; nil for none.
+    static func promptHost(_ line: String) -> String? {
+        guard let match = line.firstMatch(of: /@([^\s'()@]+)(?:'s |\) )/) else { return nil }
+        return String(match.1)
     }
 
     private static let passwordWords = [

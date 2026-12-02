@@ -54,14 +54,14 @@ struct XPRDPSessionTests {
     @MainActor @Test func forgetPasswordLeavesFreeRDPToAskAgain() {
         let s = XPRDPSession(settings: [], password: "p", gatewayPassword: "g", delegate: FakeDelegate())
         #expect(s.prepare())
-        s.forgetPassword()
+        s.forgetPassword(includingGateway: true)
         #expect(s.stringSettingNamed("FreeRDP_Password") == nil)
         // A gateway with its own credential too: its refusal is also ACCESS_DENIED.
         #expect(s.stringSettingNamed("FreeRDP_GatewayPassword") == nil)
         s.stop()
         // A fresh context, as reconnect makes, gets no password either.
         let fresh = XPRDPSession(settings: [], password: "p", gatewayPassword: "g", delegate: FakeDelegate())
-        fresh.forgetPassword()
+        fresh.forgetPassword(includingGateway: true)
         #expect(fresh.prepare())
         #expect(fresh.stringSettingNamed("FreeRDP_Password") == nil)
         #expect(fresh.stringSettingNamed("FreeRDP_GatewayPassword") == nil)
@@ -73,10 +73,60 @@ struct XPRDPSessionTests {
         let same = XPRDPSession(settings: [["FreeRDP_GatewayEnabled", "TRUE"], ["FreeRDP_GatewayUseSameCredentials", "TRUE"]],
                                 password: "p", gatewayPassword: "p", delegate: FakeDelegate())
         #expect(same.prepare())
-        same.forgetPassword()
+        same.forgetPassword(includingGateway: true)
         #expect(same.stringSettingNamed("FreeRDP_Password") == nil)
         #expect(same.stringSettingNamed("FreeRDP_GatewayPassword") == nil)
         same.stop()
+    }
+
+    @MainActor @Test func forgettingTheLoginAloneKeepsTheGatewaysPassword() {
+        let s = XPRDPSession(settings: [], password: "p", gatewayPassword: "g", delegate: FakeDelegate())
+        #expect(s.prepare())
+        s.forgetPassword(includingGateway: false)
+        #expect(s.stringSettingNamed("FreeRDP_Password") == nil)
+        #expect(s.stringSettingNamed("FreeRDP_GatewayPassword") == "g")
+        s.stop()
+    }
+
+    /// A reconnect must send what was typed in the sheet, not ask again or drop the typed user.
+    @MainActor @Test func aTypedLoginCarriesToTheNextConnect() {
+        let s = XPRDPSession(settings: [], password: "stored", gatewayPassword: "gw", delegate: FakeDelegate())
+        s.testRememberUser("typed", domain: "CORP", password: "new", gateway: false)
+        #expect(s.prepare())
+        #expect(s.stringSettingNamed("FreeRDP_Username") == "typed")
+        #expect(s.stringSettingNamed("FreeRDP_Domain") == "CORP")
+        #expect(s.stringSettingNamed("FreeRDP_Password") == "new")
+        #expect(s.stringSettingNamed("FreeRDP_GatewayPassword") == "gw")
+        s.stop()
+    }
+
+    final class Waited: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: Bool?
+        var answeredNil: Bool? { lock.withLock { value } }
+        func set(_ v: Bool) { lock.withLock { value = v } }
+        /// True only for the first caller.
+        func claim() -> Bool { lock.withLock { defer { value = true }; return value == nil } }
+    }
+
+    /// Otherwise quitting with a certificate or password sheet up would hang: stop joins a thread still waiting.
+    @MainActor @Test func stopReleasesAQuestionStillWaiting() async {
+        let delegate = FakeDelegate() // held weakly by the session: unkept, the question would go nowhere
+        let s = XPRDPSession(settings: [], password: "p", gatewayPassword: nil, delegate: delegate)
+        let waited = Waited()
+        let once = Waited()
+        await withCheckedContinuation { (shown: CheckedContinuation<Void, Never>) in
+            // Whichever comes first: shown on main (waiting), or the wait already over (a regression: no hang here).
+            // @Sendable: written here they'd be main-actor closures, and `done` runs on another thread.
+            let resume: @Sendable () -> Void = { if once.claim() { shown.resume() } }
+            s.testAsk(inBackground: { @Sendable in resume() }, done: { @Sendable in waited.set($0); resume() })
+        }
+        #expect(waited.answeredNil == nil)
+        s.stop()
+        // A far bound: the parallel suite can hold threads for seconds.
+        for _ in 0..<3000 where waited.answeredNil == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(waited.answeredNil == true)
+        withExtendedLifetime(delegate) {}
     }
 
     @MainActor @Test func unknownSettingNameFailsPrepare() {

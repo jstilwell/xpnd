@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.10.1 - 12-01-2026
+
+### Fixed
+- Closing a connection's last tab deletes only the copies opened since xpnd started. A copy from an earlier run, which may hold an edit that never reached the server, is kept for the usual week.
+- The Files drawer offers Open and Download only for regular files. Opening a device such as `/dev/zero` streamed into the Mac until its disk filled, and a named pipe stalled the drawer until the tab closed.
+- When a server stops answering (often after the Mac sleeps or changes Wi-Fi), the Files drawer and saves say "The server stopped answering." after 30 seconds instead of waiting until the tab closes; the next action reconnects.
+- Uploading several files no longer stops at the first one the server refuses: the rest are sent, the folder shows what arrived, and the message names the files that didn't.
+- A copy you moved or deleted in Finder no longer counts as an unsent edit, which made every tab close and quit ask about it until xpnd restarted.
+- Typing `exit` in an SSH tab with the Files drawer open no longer leaves the tab running: ssh waited for the drawer's file session, which stayed open. A file session now closes after 10 seconds unused and reopens on the next action (as root, that fetches the sudo password again).
+- Clicking in a document while a snippet's form is open, or while its script runs, now cancels the expansion and leaves the keyword. Before, the snippet's backspaces landed where you clicked and deleted the text there.
+- After a snippet pastes into an app that takes more than a second to read it, xpnd no longer puts back a password you had copied, which that app could then paste instead of the snippet. Any other clipboard is still put back.
+- `#{key:<name>:<count>}` takes at most 1000 presses and `#{delay:<ms>}` at most a minute; a larger number is underlined and typed as written. A typo like `#{key:tab:100000000}` froze xpnd, and a day-long delay blocked every keyword for a day.
+- A snippet with thousands of unclosed `#{name:` no longer freezes xpnd while you import, edit, or expand it.
+- A `#{shell:}` script with no `#!` first line now says that line is missing, instead of telling you to run chmod +x on a script that is already executable.
+- When macOS grants access but won't let xpnd listen for keywords until it's reopened, the welcome window now says so and offers Reopen xpnd. Before, it said "xpnd is ready", and Done quit the app.
+- With Passwords set to send automatically, a connection through a jump host no longer types its password into the jump host's prompt. It waits for the prompt that names the connection's own host; a click on Send Password still sends at any prompt.
+- Importing `~/.ssh/config` keeps a host's alias when a pattern entry such as `Host prod-*` also covers it, or when its HostName uses `%h`. Before, it connected to the bare address and lost the pattern's User and ProxyJump, or tried to resolve `%h` literally.
+- 1Password errors no longer all read "1Password CLI (op) isn't installed": an item list too large to read or a cancelled request now says so.
+- A connection's Host, gateway host, and jump host address drop spaces and line breaks pasted around them, which made ssh say "Could not resolve hostname".
+- `connections.yaml` is now written as version 2, so an xpnd older than this one, sharing the file through a synced folder, refuses it instead of saving over the notes and favorites it doesn't know. Version 1 files still load.
+- In a remote desktop, copying twice in Windows in quick succession now leaves the second copy on the Mac clipboard, not the first, and something you copy on the Mac is no longer replaced by Windows text that arrives late.
+- When Windows rejects the password of a remote desktop behind a gateway with its own login, xpnd asks again for the Windows password only. Before, it also dropped the gateway's correct password and asked for that first, under Windows' rejection.
+- With Resize to fit, a remote desktop on a server without display resizing (Windows 7, Server 2008 R2, some xrdp) is letterboxed instead of squeezed to the tab, and a reconnect asks for the tab's size rather than the whole window's.
+
 ## 0.10.0 - 12-01-2026
 
 ### Added
