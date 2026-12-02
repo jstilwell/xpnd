@@ -134,6 +134,11 @@ NS_SWIFT_UI_ACTOR
 
 @property (readonly) XPRDPConnectionInfo *connectionInfo;
 
+/// Test hook: as if the password sheet had been answered with this login, as the authenticate callback records it.
+- (void)testRememberUser:(NSString *)user domain:(NSString *)domain password:(NSString *)password gateway:(BOOL)gateway;
+/// Test hook: a question that is never answered, asked from a background thread as FreeRDP's callbacks ask:
+/// `asked` runs on main once it's shown, `done` on that thread once the wait ends.
+- (void)testAskInBackground:(void (^)(void))asked done:(void (^)(BOOL answeredNil))done;
 /// Test hook: the redirected devices in the context; 0 without one.
 - (NSUInteger)deviceCount;
 /// Test hook: the folder behind a redirected drive.

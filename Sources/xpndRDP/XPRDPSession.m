@@ -564,6 +564,19 @@ static XPRDPConnectionInfo *XPConnectionFrom(rdpSettings *settings) {
 
 #pragma mark Test hooks
 
+- (void)testRememberUser:(NSString *)user domain:(NSString *)domain password:(NSString *)password gateway:(BOOL)gateway {
+    [self rememberLogin:@[ user, domain ] secret:XPSecret(password) gateway:gateway];
+}
+
+- (void)testAskInBackground:(void (^)(void))asked done:(void (^)(BOOL answeredNil))done {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        id result = [self waitForAnswer:^(id<XPRDPSessionDelegate> delegate, void (^answer)(id)) {
+            asked();  // on main, never answered
+        }];
+        done(result == nil);
+    });
+}
+
 - (NSUInteger)deviceCount {
     rdpSettings *settings = self.idleSettings;
     return settings ? freerdp_settings_get_uint32(settings, FreeRDP_DeviceCount) : 0;
