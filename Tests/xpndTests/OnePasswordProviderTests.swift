@@ -154,4 +154,13 @@ private final class Calls: @unchecked Sendable {
         #expect(OnePasswordProvider.findOP(override: "/x/op", isExecutable: { $0 == "/usr/local/bin/op" }) == "/usr/local/bin/op")
         #expect(OnePasswordProvider.findOP(override: nil, isExecutable: { _ in false }) == nil)
     }
+
+    /// Only a missing op is "not installed": a large vault or a cancel says what happened.
+    @Test func runFailuresSayWhatHappened() {
+        #expect(OnePasswordProvider.failure(.notExecutable) == nil)
+        #expect(OnePasswordProvider.failure(.couldNotStart) == nil)
+        #expect(OnePasswordProvider.failure(.tooMuchOutput)?.stderr == "1Password sent more than xpnd can read (over 8 MB).")
+        #expect(OnePasswordProvider.failure(.timedOut)?.stderr == "1Password took too long to respond.")
+        #expect(OnePasswordProvider.failure(.cancelled)?.status == -1)
+    }
 }
