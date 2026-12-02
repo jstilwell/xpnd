@@ -4,6 +4,7 @@ enum ExpansionError: Error, Equatable, Sendable {
     case comboTooDeep
     case scriptNotFound(path: String)
     case scriptNotExecutable(path: String)
+    case scriptCouldNotStart(path: String)
     case scriptFailed(path: String, status: Int32)
     case scriptTimedOut(path: String)
     case scriptOutputTooLarge(path: String)
@@ -25,6 +26,7 @@ enum ExpansionError: Error, Equatable, Sendable {
         case .comboTooDeep: "Snippets include each other too deeply to expand (over 16 levels or 10,000 pieces)."
         case .scriptNotFound(let path): "No script was found at “\(path)”."
         case .scriptNotExecutable(let path): "The script “\(path)” isn't executable. Run chmod +x on it."
+        case .scriptCouldNotStart(let path): "The script “\(path)” couldn't start. Its first line must name what runs it, such as #!/bin/sh."
         case .scriptFailed(let path, let status): "The script “\(path)” failed with exit status \(status)."
         case .scriptTimedOut(let path): "The script “\(path)” took too long and was stopped."
         case .scriptOutputTooLarge(let path): "The script “\(path)” printed more than 8 MB and was stopped."

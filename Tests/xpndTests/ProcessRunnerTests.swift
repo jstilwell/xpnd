@@ -103,6 +103,16 @@ import Testing
         }
     }
 
+    /// Already executable, so "run chmod +x" would send the user the wrong way.
+    @Test func scriptWithoutAnInterpreterLineSaysSo() async throws {
+        let (path, dir) = try script("echo hi")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try "echo hi\n".write(toFile: path, atomically: false, encoding: .utf8)
+        await #expect(throws: ExpansionError.scriptCouldNotStart(path: path)) {
+            try await ScriptRunner.run(path: path, timeoutMs: 0)
+        }
+    }
+
     @Test func nonExecutableSaysSoAndMissingIsNotFound() async throws {
         let (path, dir) = try script("echo hi", mode: 0o644)
         defer { try? FileManager.default.removeItem(at: dir) }
