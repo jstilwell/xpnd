@@ -104,6 +104,8 @@ enum Variable: Equatable, Sendable {
             }
             guard parts.count == 2 else { return .success(.key(key, count: 1)) }
             guard let count = Int(parts[1]), count >= 1 else { return fail("“\(parts[1])” isn't a count of 1 or more.") }
+            // Playback can't be stopped, so a typo like 100000000 would flood the app and freeze xpnd.
+            guard count <= 1000 else { return fail("A key can be pressed at most 1000 times.") }
             return .success(.key(key, count: count))
         case "shortcut":
             guard KeyCombo.parse(arg) != nil else {
@@ -112,6 +114,8 @@ enum Variable: Equatable, Sendable {
             return .success(.shortcut(arg))
         case "delay":
             guard let ms = Int(arg), ms >= 0 else { return fail("“\(arg)” isn't a number of milliseconds.") }
+            // Every keyword waits while one plays: a day-long delay would turn expansion off for a day.
+            guard ms <= 60_000 else { return fail("A delay can be at most 60000 milliseconds (a minute).") }
             return .success(.delay(ms))
         case "openApp": return .success(.openApp(arg))
         default: return .success(.runShortcut(arg)) // "runShortcut", the last known name
