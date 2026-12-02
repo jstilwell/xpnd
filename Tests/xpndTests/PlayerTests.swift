@@ -148,7 +148,7 @@ private struct FakeActions: ActionRunning {
         pb.setString("original", forType: .string)
         let snapshot = CGEventKeystrokeSender.setAside(pb)
         var pasted: String?
-        let written = await CGEventKeystrokeSender.write("expanded", to: pb, floor: .zero, cap: .seconds(1), margin: .zero) {
+        let (written, _) = await CGEventKeystrokeSender.write("expanded", to: pb, floor: .zero, cap: .seconds(1), margin: .zero) {
             pasted = pb.string(forType: .string)
         }
         CGEventKeystrokeSender.restore(snapshot, ifStill: written, on: pb)
@@ -162,12 +162,40 @@ private struct FakeActions: ActionRunning {
         pb.clearContents()
         pb.setString("original", forType: .string)
         let snapshot = CGEventKeystrokeSender.setAside(pb)
-        let written = await CGEventKeystrokeSender.write("expanded", to: pb, floor: .zero, cap: .milliseconds(50), margin: .zero) {
+        let (written, _) = await CGEventKeystrokeSender.write("expanded", to: pb, floor: .zero, cap: .milliseconds(50), margin: .zero) {
             pb.clearContents()
             pb.setString("user copy", forType: .string)
         }
         CGEventKeystrokeSender.restore(snapshot, ifStill: written, on: pb)
         #expect(pb.string(forType: .string) == "user copy")
+    }
+
+    /// A slow app may read after the restore: it must not find the password the user copied before.
+    @Test func unreadPasteDoesNotRestoreASecret() async {
+        let pb = NSPasteboard(name: .init("xpnd-test-\(UUID())"))
+        defer { pb.releaseGlobally() }
+        let item = NSPasteboardItem()
+        item.setString("hunter2", forType: .string)
+        item.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
+        pb.clearContents()
+        pb.writeObjects([item])
+        let snapshot = CGEventKeystrokeSender.setAside(pb)
+        let (written, read) = await CGEventKeystrokeSender.write("expanded", to: pb, floor: .zero, cap: .milliseconds(50), margin: .zero) {}
+        #expect(!read)
+        CGEventKeystrokeSender.restore(snapshot, ifStill: written, on: pb, read: read)
+        #expect(pb.string(forType: .string) != "hunter2")
+        #expect(!CGEventKeystrokeSender.settingAside.contains(pb.name))
+    }
+
+    @Test func unreadPasteRestoresAPlainClipboard() async {
+        let pb = NSPasteboard(name: .init("xpnd-test-\(UUID())"))
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setString("original", forType: .string)
+        let snapshot = CGEventKeystrokeSender.setAside(pb)
+        let (written, read) = await CGEventKeystrokeSender.write("expanded", to: pb, floor: .zero, cap: .milliseconds(50), margin: .zero) {}
+        CGEventKeystrokeSender.restore(snapshot, ifStill: written, on: pb, read: read)
+        #expect(pb.string(forType: .string) == "original")
     }
 
     @Test func writeWaitsForTheCapWhenNothingReads() async {

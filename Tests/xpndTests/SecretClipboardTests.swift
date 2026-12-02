@@ -44,7 +44,7 @@ import Testing
         await withBoard { board in
             let task = SecretClipboard.copy("hunter2", to: board, clearAfter: .milliseconds(100))
             let snapshot = CGEventKeystrokeSender.setAside(board)
-            let written = await CGEventKeystrokeSender.write(
+            let (written, _) = await CGEventKeystrokeSender.write(
                 "text", to: board, floor: .milliseconds(10), cap: .milliseconds(10), margin: .zero) {}
             CGEventKeystrokeSender.restore(snapshot, ifStill: written, on: board)
             #expect(board.string(forType: .string) == "hunter2")
@@ -58,7 +58,7 @@ import Testing
         await withBoard { board in
             let task = SecretClipboard.copy("hunter2", to: board, clearAfter: .milliseconds(10))
             let snapshot = CGEventKeystrokeSender.setAside(board)
-            let written = await CGEventKeystrokeSender.write(
+            let (written, _) = await CGEventKeystrokeSender.write(
                 "text", to: board, floor: .milliseconds(60), cap: .milliseconds(60), margin: .zero) {}
             CGEventKeystrokeSender.restore(snapshot, ifStill: written, on: board)
             await task.value
@@ -71,7 +71,7 @@ import Testing
         await withBoard { board in
             let task = SecretClipboard.copy("hunter2", to: board, clearAfter: .milliseconds(10))
             let snapshot = CGEventKeystrokeSender.setAside(board)
-            let written = await CGEventKeystrokeSender.write(
+            let (written, _) = await CGEventKeystrokeSender.write(
                 "text", to: board, floor: .milliseconds(500), cap: .milliseconds(500), margin: .zero) {}
             CGEventKeystrokeSender.restore(snapshot, ifStill: written, on: board)
             #expect(board.string(forType: .string) == "hunter2")

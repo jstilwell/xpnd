@@ -10,6 +10,8 @@ struct PasteboardSnapshot {
         })
     }
 
+    var isConcealed: Bool { items.contains { EditorRules.isConcealed($0.map(\.0.rawValue)) } }
+
     func restore(to pasteboard: NSPasteboard) {
         // A restore isn't new content, so Universal Clipboard needn't send it out again.
         pasteboard.prepareForNewContents(with: .currentHostOnly)
