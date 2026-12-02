@@ -389,6 +389,16 @@ private final class SilentServer: SFTPTransport, @unchecked Sendable {
         await #expect(throws: SFTPError.incompleteWrite("")) { _ = try await client.overwrite("/f", data: Data([1])) }
     }
 
+    @Test func anIdleSessionCloses() async throws {
+        let server = ScriptedServer { _, id, _ in ScriptedServer.status(id, SFTPStatus.ok) }
+        let client = try await SFTPClient(transport: server)
+        try await client.makeFolder("/d")
+        #expect(await !client.closeIfIdle(after: .seconds(60)))
+        #expect(await !client.isBroken)
+        #expect(await client.closeIfIdle(after: .zero))
+        #expect(await client.isBroken)
+    }
+
     @Test func aReplyForAnotherRequestIsRefused() async throws {
         let server = ScriptedServer { _, id, _ in ScriptedServer.status(id + 1, SFTPStatus.ok) }
         let client = try await SFTPClient(transport: server)

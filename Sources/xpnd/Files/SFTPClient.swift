@@ -275,6 +275,20 @@ actor SFTPClient: RemoteFiles {
     /// Set once the process ended or its replies stopped making sense: every later request would fail too.
     private(set) var isBroken = false
 
+    private var lastUsed = ContinuousClock.now
+
+    /// Marks the session as just used, so `closeIfIdle` leaves it to whoever was handed it.
+    func touch() { lastUsed = .now }
+
+    /// Ends the session once nothing has used it for `limit`. The tab's ssh master waits for every channel it shares
+    /// before it exits, so a session left open kept the tab running after `exit`. The next use starts a new one.
+    func closeIfIdle(after limit: Duration) -> Bool {
+        guard !busy, ContinuousClock.now - lastUsed >= limit else { return false }
+        isBroken = true
+        transport.close()
+        return true
+    }
+
     /// `sent` runs once the request is fully written: a failed write never reached the server.
     private func request(_ request: SFTPRequest, sent: () -> Void = {}) async throws(SFTPError) -> SFTPReply {
         do throws(SFTPError) {
@@ -287,7 +301,7 @@ actor SFTPClient: RemoteFiles {
 
     private func exchange(_ request: SFTPRequest, sent: () -> Void) async throws(SFTPError) -> SFTPReply {
         await acquire()
-        defer { release() }
+        defer { lastUsed = .now; release() }
         nextID += 1
         try await transport.write(request.encoded(id: nextID))
         sent()

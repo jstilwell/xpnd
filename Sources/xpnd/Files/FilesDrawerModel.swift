@@ -162,7 +162,8 @@ import Observation
     /// whether more files follow) says so: OpenSSH answers an exclusive create of an existing file with a bare FAILURE,
     /// so each target is looked up first. A file the server refuses doesn't stop the rest; the problem names it.
     func upload(_ urls: [URL], into folder: String, replace: (_ name: String, _ more: Bool) async -> ReplaceChoice) async {
-        await act { files in
+        await act { first in
+            var files = first
             var refusal: String?
             var failed: [String] = [], reason = ""
             var replaceAll = false
@@ -181,6 +182,7 @@ import Observation
                             case .replaceAll: replaceAll = true
                             case .replace: break
                             }
+                            files = try await client(asRoot) // the question may outlast an idle session
                         }
                         try await files.create(target, from: url)
                     } catch {

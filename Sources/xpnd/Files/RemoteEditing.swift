@@ -107,12 +107,14 @@ enum EditNotice: Equatable {
         guard hash != file.uploadedHash else { return }
         let name = Self.name(file.remotePath), server = file.connectionName
         do throws(SFTPError) {
-            let remote = try await files(file.connectionID, file.asRoot)
+            var remote = try await files(file.connectionID, file.asRoot)
             let now = try await remote.stat(file.remotePath)
-            if !damaged.contains(id), now.size != file.baseline.size || now.mtime != file.baseline.mtime,
-               !(await confirmOverwrite(file)) {
-                again.remove(id) // saves made while the question was up would only ask again
-                return notify(file.connectionID, .failed("Not saved: \(name) changed on \(server)", file: id, offerRoot: false))
+            if !damaged.contains(id), now.size != file.baseline.size || now.mtime != file.baseline.mtime {
+                guard await confirmOverwrite(file) else {
+                    again.remove(id) // saves made while the question was up would only ask again
+                    return notify(file.connectionID, .failed("Not saved: \(name) changed on \(server)", file: id, offerRoot: false))
+                }
+                remote = try await files(file.connectionID, file.asRoot) // the question may outlast an idle session
             }
             let attrs = try await remote.overwrite(file.remotePath, data: data)
             edited[id]?.baseline = attrs
