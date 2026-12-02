@@ -375,6 +375,26 @@ private final class SilentServer: SFTPTransport, @unchecked Sendable {
         await #expect(throws: SFTPError.closed("The server stopped answering.")) { _ = try await client.realpath("/") }
         #expect(await client.isBroken)
     }
+
+    /// The OPEN truncated the server file, so a refused WRITE leaves it partial: that's never a plain status.
+    @Test func writeRefusedAfterOpenIsIncomplete() async throws {
+        let server = ScriptedServer { type, id, _ in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 6: ScriptedServer.status(id, SFTPStatus.failure)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let client = try await SFTPClient(transport: server)
+        await #expect(throws: SFTPError.incompleteWrite("")) { _ = try await client.overwrite("/f", data: Data([1])) }
+    }
+
+    @Test func aReplyForAnotherRequestIsRefused() async throws {
+        let server = ScriptedServer { _, id, _ in ScriptedServer.status(id + 1, SFTPStatus.ok) }
+        let client = try await SFTPClient(transport: server)
+        await #expect(throws: SFTPError.protocolError("reply id 2, expected 1")) { try await client.makeFolder("/d") }
+        #expect(await client.isBroken)
+    }
 }
 
 private extension SFTPError {
