@@ -81,9 +81,13 @@ enum EditNotice: Equatable {
         await saved(id)
     }
 
-    /// True while a copy of that connection holds bytes the server hasn't got; an unreadable copy counts.
+    /// True while a copy of that connection holds bytes the server hasn't got; an unreadable copy counts. A copy moved
+    /// or deleted in Finder doesn't: nothing is left here to send, and the question would come back until relaunch.
     func hasUnsent(_ connectionID: Connection.ID) -> Bool {
-        edited.values.contains { $0.connectionID == connectionID && Self.hash($0.localURL) != $0.uploadedHash }
+        edited.values.contains {
+            $0.connectionID == connectionID && FileManager.default.fileExists(atPath: $0.localURL.path)
+                && Self.hash($0.localURL) != $0.uploadedHash
+        }
     }
 
     func discard(_ connectionID: Connection.ID) {

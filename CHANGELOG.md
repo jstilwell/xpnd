@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - The Files drawer offers Open and Download only for regular files. Opening a device such as `/dev/zero` streamed into the Mac until its disk filled, and a named pipe stalled the drawer until the tab closed.
 - When a server stops answering (often after the Mac sleeps or changes Wi-Fi), the Files drawer and saves say "The server stopped answering." after 30 seconds instead of waiting until the tab closes; the next action reconnects.
 - Uploading several files no longer stops at the first one the server refuses: the rest are sent, the folder shows what arrived, and the message names the files that didn't.
+- A copy you moved or deleted in Finder no longer counts as an unsent edit, which made every tab close and quit ask about it until xpnd restarted.
 
 ## 0.10.0 - 12-01-2026
 

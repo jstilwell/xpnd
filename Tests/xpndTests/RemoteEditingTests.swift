@@ -374,6 +374,18 @@ private let path = "/etc/nginx/nginx.conf"
         #expect(!h.editing.hasUnsent(h.connection))
     }
 
+    @Test func aCopyMovedAwayIsNotUnsent() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.live = false
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.editing.hasUnsent(h.connection))
+
+        try FileManager.default.removeItem(at: file.localURL)
+        #expect(!h.editing.hasUnsent(h.connection))
+    }
+
     @Test func discardRemovesCopies() async throws {
         let h = Harness()
         h.user.put("/etc/hosts", "hosts\n")
