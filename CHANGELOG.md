@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.10.1 - Unreleased
+## 0.10.1 - 12-01-2026
 
 ### Fixed
 - Closing a connection's last tab deletes only the copies opened since xpnd started. A copy from an earlier run, which may hold an edit that never reached the server, is kept for the usual week.
