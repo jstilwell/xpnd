@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - Closing a connection's last tab deletes only the copies opened since xpnd started. A copy from an earlier run, which may hold an edit that never reached the server, is kept for the usual week.
 - The Files drawer offers Open and Download only for regular files. Opening a device such as `/dev/zero` streamed into the Mac until its disk filled, and a named pipe stalled the drawer until the tab closed.
+- When a server stops answering (often after the Mac sleeps or changes Wi-Fi), the Files drawer and saves say "The server stopped answering." after 30 seconds instead of waiting until the tab closes; the next action reconnects.
 
 ## 0.10.0 - 12-01-2026
 

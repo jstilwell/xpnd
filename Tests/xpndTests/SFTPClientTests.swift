@@ -258,6 +258,27 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
     static func attrs(_ id: UInt32, mode: UInt32) -> Data { packet([105] + u32(id) + u32(4) + u32(mode)) }
 }
 
+/// A server that answers the handshake, then never again: its read waits until `close`.
+private final class SilentServer: SFTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var out = Data()
+    private var closed = false
+
+    func write(_ data: Data) async throws(SFTPError) {
+        if data[data.startIndex + 4] == 1 { lock.withLock { out += ScriptedServer.packet([2] + ScriptedServer.u32(3)) } }
+    }
+
+    func read() async throws(SFTPError) -> Data {
+        while true {
+            let (data, ended) = lock.withLock { () -> (Data, Bool) in defer { out = Data() }; return (out, closed) }
+            if !data.isEmpty || ended { return data }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func close() { lock.withLock { closed = true } }
+}
+
 @Suite struct SFTPClientReplyTests {
     private func download(_ server: ScriptedServer) async throws -> (SFTPAttributes, URL) {
         let url = FileManager.default.temporaryDirectory.appending(path: "xpnd-scripted-\(UUID().uuidString)")
@@ -346,6 +367,13 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
         #expect(!SFTPAttributes(permissions: 0o020666).isFile)
         #expect(!SFTPAttributes(permissions: 0o010644).isFile)
         #expect(!SFTPAttributes(permissions: 0o040755).isFile)
+    }
+
+    @Test func aSilentServerTimesOut() async throws {
+        let server = SilentServer()
+        let client = try await SFTPClient(transport: server, replyTimeout: .milliseconds(200))
+        await #expect(throws: SFTPError.closed("The server stopped answering.")) { _ = try await client.realpath("/") }
+        #expect(await client.isBroken)
     }
 }
 

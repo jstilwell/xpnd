@@ -224,20 +224,39 @@ actor SFTPClient: RemoteFiles {
     private var framer = SFTPFramer()
     private var queue: [SFTPReply] = []
     private var nextID: UInt32 = 0
+    private let replyTimeout: Duration
 
-    init(transport: any SFTPTransport, pending: Data = Data()) async throws(SFTPError) {
+    /// `replyTimeout`: how long one reply may take before the connection counts as dead (a sleeping Mac's ssh can
+    /// sit on a link that's gone, and a FIFO blocks the server in its open).
+    init(transport: any SFTPTransport, pending: Data = Data(), replyTimeout: Duration = .seconds(30)) async throws(SFTPError) {
         self.transport = transport
+        self.replyTimeout = replyTimeout
         try await transport.write(SFTPRequest.initialize.encoded(id: 0))
         if !pending.isEmpty { queue = try framer.append(pending) }
         guard case .version(3) = try await nextReply() else { throw .protocolError("expected SFTP version 3") }
     }
 
     private func nextReply() async throws(SFTPError) -> SFTPReply {
-        while queue.isEmpty {
-            let data = try await transport.read()
-            guard !data.isEmpty else { throw .closed((transport as? SFTPProcess)?.stderrLastLine ?? "") }
-            queue = try framer.append(data)
+        guard queue.isEmpty else { return queue.removeFirst() }
+        let transport = transport, limit = replyTimeout
+        // Closing the transport ends a read that would otherwise wait forever.
+        let watchdog = Task { () -> Bool in
+            do { try await Task.sleep(for: limit) } catch { return false }
+            transport.close()
+            return true
         }
+        do throws(SFTPError) {
+            while queue.isEmpty {
+                let data = try await transport.read()
+                guard !data.isEmpty else { throw .closed((transport as? SFTPProcess)?.stderrLastLine ?? "") }
+                queue = try framer.append(data)
+            }
+        } catch {
+            watchdog.cancel()
+            if await watchdog.value { throw .closed("The server stopped answering.") }
+            throw error
+        }
+        watchdog.cancel()
         return queue.removeFirst()
     }
 
