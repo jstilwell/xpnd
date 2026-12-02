@@ -412,6 +412,18 @@ import xpndRDP
         #expect(names["FreeRDP_RedirectClipboard"] == "FALSE")
     }
 
+    /// A server without Display Control keeps the size it connected at, so a retry asks for the tab's, not the window's.
+    @Test func aRetryIsSizedToTheTab() async {
+        let (host, s) = host(tries: 2)
+        fake.view.frame = NSRect(x: 0, y: 0, width: 800, height: 500)
+        host.sessionDidConnect(s)
+        host.session(s, didDisconnectWithErrorName: "ERRCONNECT_CONNECT_TRANSPORT_FAILED")
+        await host.retry?.value
+        let names = Dictionary(fake.settingsSeen.last!.map { ($0[0], $0[1]) }, uniquingKeysWith: { $1 })
+        #expect(names["FreeRDP_DesktopWidth"] == "1600") // Retina: two desktop pixels per point
+        #expect(names["FreeRDP_DesktopHeight"] == "1000")
+    }
+
     @Test func aFixedDisplayRequestGoesToTheSession() {
         let (host, s) = host()
         host.sessionDidConnect(s)

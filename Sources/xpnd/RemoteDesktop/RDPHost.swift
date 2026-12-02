@@ -141,12 +141,13 @@ extension XPRDPSession: RDPSessionControlling {}
         session.reconnect(withSettings: freerdpSettings().map { [$0.name, $0.value] })
     }
 
-    /// The settings for `config`. The tab's size isn't known yet at first: start from the window's, and
-    /// Display Control corrects it once laid out.
+    /// The settings for `config`, sized to the tab once it's laid out. At first its size isn't known: start from the
+    /// window's, which Display Control corrects; a server without it keeps that size, letterboxed.
     private func freerdpSettings() -> [RDPSetting] {
         let window = presentIn()
         let scale = window?.backingScaleFactor ?? 2
-        let size = window?.contentLayoutRect.size ?? NSSize(width: 1000, height: 640)
+        let tab = session?.view.bounds.size ?? .zero
+        let size = tab.width > 0 && tab.height > 0 ? tab : window?.contentLayoutRect.size ?? NSSize(width: 1000, height: 640)
         return config.freerdpSettings(
             configPath: Self.configPath, viewPixelSize: (Int(size.width * scale), Int(size.height * scale)), scale: scale)
     }

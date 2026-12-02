@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
 - `connections.yaml` is now written as version 2, so an xpnd older than this one, sharing the file through a synced folder, refuses it instead of saving over the notes and favorites it doesn't know. Version 1 files still load.
 - In a remote desktop, copying twice in Windows in quick succession now leaves the second copy on the Mac clipboard, not the first, and something you copy on the Mac is no longer replaced by Windows text that arrives late.
 - When Windows rejects the password of a remote desktop behind a gateway with its own login, xpnd asks again for the Windows password only. Before, it also dropped the gateway's correct password and asked for that first, under Windows' rejection.
+- With Resize to fit, a remote desktop on a server without display resizing (Windows 7, Server 2008 R2, some xrdp) is letterboxed instead of squeezed to the tab, and a reconnect asks for the tab's size rather than the whole window's.
 
 ## 0.10.0 - 12-01-2026
 

@@ -303,7 +303,9 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     mfc->view = (__bridge void *)_view;
     mfc->view_ownership = NO;
     _followsView = freerdp_settings_get_bool(settings, FreeRDP_DynamicResolutionUpdate);
-    _view.letterbox = !_followsView;
+    // Letterboxed until Display Control connects (setDisp:): a server without it keeps the size it connected at,
+    // which filling the tab would stretch. Once it follows the tab, the two are the same size.
+    _view.letterbox = YES;
     _context = ctx;
     return YES;
 }
@@ -929,6 +931,8 @@ static void XPPostDisconnect(freerdp *instance) {
     if (disp)
         dispatch_async(dispatch_get_main_queue(), ^{
             [self viewSizeSettled:self->_view.bounds.size];  // the tab may have changed size while connecting
+            if (self->_followsView)
+                self->_view.letterbox = NO;  // the desktop follows the tab from now on (see prepare)
         });
 }
 
