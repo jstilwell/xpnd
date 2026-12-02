@@ -74,7 +74,7 @@ struct WelcomeView: View {
 
     var body: some View {
         Group {
-            if access.isGranted { ready } else { setup }
+            if !access.isGranted { setup } else if access.listenFailed { reopen } else { ready }
         }
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
@@ -143,6 +143,43 @@ struct WelcomeView: View {
     }
 
     // MARK: - After access
+
+    /// Access is on, but the key listener didn't start: macOS usually allows it only after a relaunch.
+    private var reopen: some View {
+        VStack(spacing: 16) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 88, height: 88)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "arrow.clockwise.circle.fill")
+                        .font(.system(size: 28))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .orange)
+                }
+            Text("Reopen xpnd to finish").font(.title2.weight(.semibold))
+            Text("Access is on, but macOS lets xpnd start listening for keywords only once it's reopened.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Reopen xpnd") { Self.relaunch() }
+                .keyboardShortcut(.defaultAction)
+                .padding(.top, 6)
+        }
+        .padding(32)
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Opens a new copy of xpnd, then quits this one once it's on its way.
+    private static func relaunch() {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            Task { @MainActor in
+                if error == nil { NSApp.terminate(nil) }
+            }
+        }
+    }
 
     /// Both global shortcuts, as Settings has them; nil with both turned off.
     @MainActor private static var shortcutsLine: String? {

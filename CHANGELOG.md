@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - `#{key:<name>:<count>}` takes at most 1000 presses and `#{delay:<ms>}` at most a minute; a larger number is underlined and typed as written. A typo like `#{key:tab:100000000}` froze xpnd, and a day-long delay blocked every keyword for a day.
 - A snippet with thousands of unclosed `#{name:` no longer freezes xpnd while you import, edit, or expand it.
 - A `#{shell:}` script with no `#!` first line now says that line is missing, instead of telling you to run chmod +x on a script that is already executable.
+- When macOS grants access but won't let xpnd listen for keywords until it's reopened, the welcome window now says so and offers Reopen xpnd. Before, it said "xpnd is ready", and Done quit the app.
 
 ## 0.10.0 - 12-01-2026
 

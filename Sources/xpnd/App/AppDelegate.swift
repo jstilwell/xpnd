@@ -178,10 +178,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         if tap.start() {
             hasStarted = true
+            permissions.listenFailed = false
             log.info("listening for keywords")
         } else {
             log.error("event tap could not be created")
-            hud.flash("xpnd couldn't start listening for keywords. Quit and reopen xpnd.")
+            permissions.listenFailed = true
+            showWelcome() // it says to reopen xpnd, rather than that it's ready
         }
     }
 
