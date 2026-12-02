@@ -54,7 +54,7 @@ import Carbon.HIToolbox
         source = nil
     }
 
-    private func received(_ type: CGEventType, _ event: CGEvent) {
+    func received(_ type: CGEventType, _ event: CGEvent) {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let port { CGEvent.tapEnable(tap: port, enable: true) }
