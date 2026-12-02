@@ -131,8 +131,8 @@ private struct FilesList: View {
 
     @ViewBuilder private func menu(_ row: FilesDrawerModel.Row?) -> some View {
         if let row {
-            Button("Open") { activate(row) }.disabled(!row.isUsable)
-            if !row.entry.attributes.isDirectory {
+            Button("Open") { activate(row) }.disabled(!row.isUsable || !(row.entry.attributes.isDirectory || row.entry.attributes.isFile))
+            if !row.entry.attributes.isDirectory, row.entry.attributes.isFile {
                 let apps = Self.apps(for: row.entry.name)
                 let key = FilesSettings.ruleKey(for: row.entry.name)
                 Menu("Open With") {
@@ -170,7 +170,7 @@ private struct FilesList: View {
         guard row.isUsable else { return }
         if row.entry.attributes.isDirectory {
             Task { await model.go(to: row.id) }
-        } else {
+        } else if row.entry.attributes.isFile {
             open(row, editor: AppSettings.shared.files.editor(for: row.entry.name))
         }
     }

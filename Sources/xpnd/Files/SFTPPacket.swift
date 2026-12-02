@@ -12,6 +12,8 @@ struct SFTPAttributes: Equatable, Sendable {
 
     var isDirectory: Bool { permissions.map { $0 & 0o170000 == 0o040000 } ?? false }
     var isSymlink: Bool { viaSymlink || permissions.map { $0 & 0o170000 == 0o120000 } ?? false }
+    /// A regular file, or one whose type the server didn't say: a device or FIFO would never end or never open.
+    var isFile: Bool { permissions.map { $0 & 0o170000 == 0o100000 } ?? true }
 }
 
 struct SFTPEntry: Equatable, Sendable {

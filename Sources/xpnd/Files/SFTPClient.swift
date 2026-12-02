@@ -350,6 +350,7 @@ actor SFTPClient: RemoteFiles {
             return try await withHandle(.open(path, flags: SFTPOpenFlag.read)) { (h) throws(SFTPError) in
                 // Before reading: a change made mid-download then counts as a change, and the next save asks.
                 let baseline = try await self.attributes(.fstat(h))
+                guard baseline.isFile else { throw .status(code: SFTPStatus.failure, message: "only regular files can be opened") }
                 var offset: UInt64 = 0
                 while true {
                     switch try await self.request(.read(h, offset: offset, length: UInt32(Self.chunk))) {
