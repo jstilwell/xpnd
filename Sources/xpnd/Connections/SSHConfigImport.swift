@@ -18,6 +18,7 @@ enum SSHConfigImport {
         var blocks: [Block] = []
         var current: Int? // the block that lines go to; nil before the first Host and inside Match
         var patterns = 0, sawInclude = false, sawMatch = false
+        var patternEntries: [[String]] = [] // each pattern-only Host line's patterns
         var notes: [String] = []
         let wanted: Set<String> = ["hostname", "user", "port", "identityfile", "proxyjump"]
         for raw in text.components(separatedBy: .newlines) {
@@ -32,6 +33,7 @@ enum SSHConfigImport {
                     current = blocks.count - 1
                 } else {
                     patterns += 1
+                    patternEntries.append(names)
                     current = nil
                 }
             case "match":
@@ -73,13 +75,22 @@ enum SSHConfigImport {
             }
             let jump = value("proxyjump").flatMap { $0.lowercased() == "none" ? nil : JumpHost.text($0) }
             // ssh applies a Host block to the name typed, so with options xpnd can't carry it connects by the alias,
-            // and ssh reads the whole block (HostName included) itself.
+            // and ssh reads the whole block (HostName included) itself. So too when a pattern entry covers the alias
+            // but not the address (`Host prod-*`), or the HostName has tokens (`%h`) only ssh expands.
+            let hostName = value("hostname")
+            let patterned = patternEntries.contains { matches($0, block.name) && !matches($0, hostName ?? block.name) }
+            let tokens = hostName?.contains("%") == true
             if !block.others.isEmpty {
                 let list = block.others.count == 1 ? block.others[0]
                     : block.others.dropLast().joined(separator: ", ") + " and " + block.others.last!
                 notes.append("\(block.name) connects as “\(block.name)”, so ssh also reads its \(list) from ~/.ssh/config.")
+            } else if patterned {
+                notes.append("\(block.name) connects as “\(block.name)”, so ssh also applies the Host patterns that cover it.")
+            } else if tokens {
+                notes.append("\(block.name) connects as “\(block.name)”, so ssh expands the % in its HostName.")
             }
-            return Connection(name: block.name, host: block.others.isEmpty ? value("hostname") ?? block.name : block.name, port: port, username: value("user"),
+            let byAlias = !block.others.isEmpty || patterned || tokens
+            return Connection(name: block.name, host: byAlias ? block.name : hostName ?? block.name, port: port, username: value("user"),
                               jumpHost: jump, sshOptions: value("identityfile").map { "-i " + ShellQuote.quote($0) } ?? "")
         }
         let connections = parsed.filter { !have.contains([$0.name, $0.host]) }
@@ -88,6 +99,18 @@ enum SSHConfigImport {
             notes.append("Skipped \(n == 1 ? "1 host" : "\(n) hosts") already in your connections.")
         }
         return (ConnectionLibrary(folders: [ConnectionFolder(name: folderName, connections: connections)]), notes)
+    }
+
+    /// ssh's `Host` matching: some pattern matches `name` and no `!pattern` does, ignoring case.
+    private static func matches(_ patterns: [String], _ name: String) -> Bool {
+        var hit = false
+        for written in patterns {
+            let negated = written.hasPrefix("!")
+            guard fnmatch((negated ? String(written.dropFirst()) : written).lowercased(), name.lowercased(), 0) == 0 else { continue }
+            if negated { return false }
+            hit = true
+        }
+        return hit
     }
 
     /// `Keyword value`, `Keyword=value` or `Keyword = value`; the keyword lowercased, one pair of quotes taken off.

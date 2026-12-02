@@ -18,6 +18,7 @@ All notable changes to this project will be documented in this file.
 - A `#{shell:}` script with no `#!` first line now says that line is missing, instead of telling you to run chmod +x on a script that is already executable.
 - When macOS grants access but won't let xpnd listen for keywords until it's reopened, the welcome window now says so and offers Reopen xpnd. Before, it said "xpnd is ready", and Done quit the app.
 - With Passwords set to send automatically, a connection through a jump host no longer types its password into the jump host's prompt. It waits for the prompt that names the connection's own host; a click on Send Password still sends at any prompt.
+- Importing `~/.ssh/config` keeps a host's alias when a pattern entry such as `Host prod-*` also covers it, or when its HostName uses `%h`. Before, it connected to the bare address and lost the pattern's User and ProxyJump, or tried to resolve `%h` literally.
 
 ## 0.10.0 - 12-01-2026
 
