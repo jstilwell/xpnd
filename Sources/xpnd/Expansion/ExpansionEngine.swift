@@ -15,6 +15,8 @@ import Foundation
     var isEnabled = true { didSet { if !isEnabled { cancelEvaluation() } } }
     /// How a snippet without its own matching mode matches (Settings → Text Expansion).
     var defaultMatching = MatchingMode.loose
+    /// Called once a snippet's text is in the app, typed or picked (the sound in Settings → Text Expansion).
+    var onExpanded: @MainActor () -> Void = {}
     private(set) var isExpanding = false
     private(set) var buffer = TypingBuffer()
     /// The expansion a typed keyword started, so tests can await it.
@@ -224,6 +226,7 @@ import Foundation
                     return ((steps.endsInText ? boundary ?? "" : "") + typed, typed.count)
                 }
             }
+            onExpanded()
         } catch {
             notify(error.message)
         }

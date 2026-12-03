@@ -27,6 +27,7 @@ final class AppSettings {
         static let sidebarMode = "sidebarMode"
         static let defaultMatching = "defaultMatching"
         static let excludedApps = "excludedApps"
+        static let expansionSound = "expansionSound"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -40,6 +41,11 @@ final class AppSettings {
 
     /// Bundle IDs of apps where typed keywords and connection strings do nothing.
     var excludedApps: [String] { didSet { defaults.set(excludedApps, forKey: Key.excludedApps) } }
+
+    /// Played after a snippet expands.
+    var expansionSound: ExpansionSound {
+        didSet { defaults.set(try? JSONEncoder().encode(expansionSound), forKey: Key.expansionSound) }
+    }
 
     /// Control+Option+Command+Space unless changed; nil turns the picker hotkey off.
     static let defaultPickerShortcut = Shortcut(keyCode: 49, modifiers: [.control, .option, .command], key: "Space")
@@ -125,5 +131,6 @@ final class AppSettings {
         sidebarMode = defaults.string(forKey: Key.sidebarMode).flatMap(SidebarMode.init) ?? .always
         defaultMatching = defaults.string(forKey: Key.defaultMatching).flatMap(MatchingMode.init) ?? .loose
         excludedApps = defaults.stringArray(forKey: Key.excludedApps) ?? []
+        expansionSound = defaults.data(forKey: Key.expansionSound).flatMap { try? JSONDecoder().decode(ExpansionSound.self, from: $0) } ?? .none
     }
 }
