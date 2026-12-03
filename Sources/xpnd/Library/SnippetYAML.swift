@@ -19,7 +19,9 @@ extension SnippetYAMLError: CustomStringConvertible {
 }
 
 enum SnippetYAML {
-    static let currentVersion = 1
+    /// 2: a snippet without `matching` follows the global default. Version 1 always wrote it, and its `strict` was
+    /// only ever the old default, so a version 1 `strict` reads as the default.
+    static let currentVersion = 2
 
     private struct File: Codable {
         var version: Int?
@@ -50,11 +52,11 @@ enum SnippetYAML {
             throw .malformed(YAMLErrorText.describe(error))
         }
         let version = file.version ?? currentVersion
-        guard version == currentVersion else { throw .unsupportedVersion(version) }
+        guard (1...currentVersion).contains(version) else { throw .unsupportedVersion(version) }
         let library = SnippetLibrary(groups: (file.groups ?? []).map { g in
             SnippetGroup(name: g.name, description: g.description ?? "", enabled: g.enabled ?? true,
                          snippets: (g.snippets ?? []).map {
-                Snippet(name: $0.name, keyword: $0.keyword, matching: $0.matching ?? .strict,
+                Snippet(name: $0.name, keyword: $0.keyword, matching: version == 1 && $0.matching != .loose ? nil : $0.matching,
                         enabled: $0.enabled ?? true, text: $0.text)
             })
         })

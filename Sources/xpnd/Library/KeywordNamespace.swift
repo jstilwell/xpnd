@@ -16,9 +16,12 @@ struct KeywordNamespace {
     private let allSnippets: [Snippet]
     private let allConnections: [Connection]
     private let allFolders: [ConnectionFolder]
+    /// What a snippet without its own matching does, for `hidingNote`.
+    private let defaultMatching: MatchingMode
 
-    init(snippets: SnippetLibrary, connections: ConnectionLibrary) {
+    init(snippets: SnippetLibrary, connections: ConnectionLibrary, defaultMatching: MatchingMode = .loose) {
         self.snippets = snippets
+        self.defaultMatching = defaultMatching
         self.connections = connections
         allSnippets = snippets.groups.flatMap(\.snippets)
         allConnections = connections.allConnections
@@ -48,10 +51,10 @@ struct KeywordNamespace {
     func hidingNote(_ string: String, for owner: Owner?) -> String? {
         guard !string.isEmpty else { return nil }
         let others: [(string: String, label: String, owner: Owner, instant: Bool)] =
-            allSnippets.map { ($0.keyword, "the snippet “\($0.name)”", .snippet($0.id), $0.matching == .loose) }
+            allSnippets.map { ($0.keyword, "the snippet “\($0.name)”", .snippet($0.id), $0.matching(default: defaultMatching) == .loose) }
             + allConnections.compactMap { c in c.activation.flatMap { $0.isEmpty ? nil : ($0, "connection “\(c.name)”", .connection(c.id), true) } }
             + allFolders.compactMap { f in effectiveActivation(ofFolder: f.id).string.map { ($0, "folder “\(f.name)”", .folder(f.id), true) } }
-        let instant = if case .snippet(let id)? = owner { allSnippets.first { $0.id == id }?.matching != .strict } else { true }
+        let instant = if case .snippet(let id)? = owner { allSnippets.first { $0.id == id }?.matching(default: defaultMatching) != .strict } else { true }
         for other in others where other.owner != owner && other.string != string {
             if instant, other.string.hasPrefix(string) {
                 return "Typing “\(other.string)” (\(other.label)) will fire “\(string)” first, so it won't work."

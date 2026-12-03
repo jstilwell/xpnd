@@ -143,15 +143,19 @@ private func snippets(_ list: Snippet...) -> SnippetLibrary {
 
 /// A strict keyword waits for a space or punctuation, so a longer string typed past it still works.
 @Test func aStrictKeywordHidesNothing() {
-    let short = Snippet(name: "Date", keyword: ";d", text: "x")
+    let short = Snippet(name: "Date", keyword: ";d", matching: .strict, text: "x")
     let long = Snippet(name: "Debug", keyword: ";db", text: "y")
     let connection = Connection(name: "DB", host: "h", activation: ";dbx")
     let namespace = KeywordNamespace(
         snippets: SnippetLibrary(groups: [SnippetGroup(name: "g", snippets: [short, long])]),
-        connections: ConnectionLibrary(folders: [ConnectionFolder(name: "f", activation: "", connections: [connection])]))
+        connections: ConnectionLibrary(folders: [ConnectionFolder(name: "f", activation: "", connections: [connection])]),
+        defaultMatching: .strict)
     #expect(namespace.hidingNote(";d", for: .snippet(short.id)) == nil)
     #expect(namespace.hidingNote(";db", for: .snippet(long.id)) == nil)
     #expect(namespace.hidingNote(";dbx", for: .connection(connection.id)) == nil)
+    // With a loose default, `;db` (no mode of its own) fires before `;dbx` is typed.
+    let loose = KeywordNamespace(snippets: namespace.snippets, connections: namespace.connections)
+    #expect(loose.hidingNote(";dbx", for: .connection(connection.id)) == "“;db” (the snippet “Debug”) fires first, so typing “;dbx” won't work.")
 }
 
 /// A connection's string fires at once, so a strict snippet it starts is never reached.

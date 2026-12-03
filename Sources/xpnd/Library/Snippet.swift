@@ -1,14 +1,21 @@
 import Foundation
 
-enum MatchingMode: String, Codable, Sendable { case strict, loose }
+enum MatchingMode: String, Codable, Sendable {
+    case strict, loose
+
+    var title: String { self == .strict ? "Strict" : "Loose" }
+}
 
 struct Snippet: Identifiable, Hashable, Sendable {
     var id = UUID()
     var name: String
     var keyword: String
-    var matching: MatchingMode = .strict
+    /// nil follows Settings → Text Expansion → Matching.
+    var matching: MatchingMode?
     var enabled = true
     var text: String
+
+    func matching(default fallback: MatchingMode) -> MatchingMode { matching ?? fallback }
 }
 
 struct SnippetGroup: Identifiable, Hashable, Sendable {

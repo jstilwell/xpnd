@@ -7,14 +7,6 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Expansion") {
-                Toggle("Expand keywords", isOn: $settings.expansionEnabled)
-                VStack(alignment: .leading) {
-                    Toggle("Type snippets as keystrokes", isOn: $settings.typesKeystrokes)
-                    Text("Slower than pasting. Remote-desktop and VM apps are always typed.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-            }
             Section {
                 Picker("Sidebar", selection: $settings.sidebarMode) {
                     Text("Always shown").tag(SidebarMode.always)
@@ -29,9 +21,6 @@ struct GeneralSettingsView: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Shortcuts") {
-                LabeledContent("Snippet picker") {
-                    ShortcutRecorder(shortcut: $settings.pickerShortcut)
-                }
                 LabeledContent("Connection launcher") {
                     ShortcutRecorder(shortcut: $settings.connectionLauncherShortcut)
                 }

@@ -68,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             onActivate: { [weak self] in await self?.activate($0, typedInto: $1, typed: $2) }
         )
         engine.isEnabled = settings.expansionEnabled
+        engine.defaultMatching = settings.defaultMatching
         picker = PickerPanel(store: store, engine: engine, openApp: { [weak self] in self?.showMainWindow(selecting: nil) })
         pickerHotKey.action = { [weak self] in self?.picker.toggle() }
         registerPickerShortcut()
@@ -86,8 +87,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         followSettings()
         tap = KeyEventTap(
             onKey: { [weak self] key, keyTargetsProcess in
-                let focused = self?.mainWindow?.terminalHasFocus ?? false
-                self?.engine.handle(key, targetsXpnd: ExpansionTargeting.targetsXpnd(keyTargetsProcess: keyTargetsProcess, terminalFocused: focused))
+                guard let self else { return }
+                let focused = mainWindow?.terminalHasFocus ?? false
+                // An excluded app is treated like xpnd's own windows: its keys only reset the buffer.
+                let excluded = settings.excludedApps.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
+                engine.handle(key, targetsXpnd: excluded
+                              || ExpansionTargeting.targetsXpnd(keyTargetsProcess: keyTargetsProcess, terminalFocused: focused))
             },
             onMouseDown: { [weak self] onXpnd in self?.engine.mouseDown(onXpnd: onXpnd) },
             onSecureInput: { [weak self] in self?.warnSecureInput() }
@@ -298,10 +303,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Applies changes made in Settings (or the menu) at once.
     private func followSettings() {
-        withObservationTracking { _ = (settings.expansionEnabled, settings.pickerShortcut, settings.connectionLauncherShortcut) } onChange: { [weak self] in
+        withObservationTracking {
+            _ = (settings.expansionEnabled, settings.defaultMatching, settings.pickerShortcut, settings.connectionLauncherShortcut)
+        } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
                 self.engine.isEnabled = self.settings.expansionEnabled
+                self.engine.defaultMatching = self.settings.defaultMatching
                 self.engine.resetBuffer()
                 if self.settings.pickerShortcut != self.registeredPickerShortcut { self.registerPickerShortcut() }
                 if self.settings.connectionLauncherShortcut != self.registeredLauncherShortcut { self.registerLauncherShortcut() }
