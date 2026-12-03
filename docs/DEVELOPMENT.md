@@ -5,7 +5,7 @@
 Requires Xcode (the Makefile uses `xcrun swift`) with its Metal toolchain (`xcodebuild -downloadComponent
 MetalToolchain`, for Ghostty's shaders), CMake (Homebrew's is fine), and Apple silicon.
 
-`make freerdp` runs `bin/build-freerdp.sh`: it downloads FreeRDP 3.33.0 and OpenSSL 3.5.9, checks their
+`make freerdp` runs `bin/build-freerdp.sh`: it downloads FreeRDP 3.34.1 and OpenSSL 3.5.10, checks their
 SHA-256s, and builds both static for arm64 and x86_64 into `vendor/FreeRDP.xcframework` (about 5 minutes
 on an M3 Ultra; `vendor/` is untracked). `make build`, `make test` and `make app` run it when the
 xcframework is missing or the script changed. The script is the only place with the pins; to bump one,

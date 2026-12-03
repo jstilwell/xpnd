@@ -14,12 +14,12 @@
 # OpenSSL 15 s per architecture, FreeRDP about 140 s per architecture).
 set -euo pipefail
 
-FREERDP_VERSION=3.33.0
-FREERDP_URL=https://pub.freerdp.com/releases/freerdp-3.33.0.tar.xz
-FREERDP_SHA256=9cea38e972e3775e1ce83b30e9ae0cbf8d00af1c708c640e6244fc81bdb1e08b
-OPENSSL_VERSION=3.5.9
-OPENSSL_URL=https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz
-OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+FREERDP_VERSION=3.34.1
+FREERDP_URL=https://pub.freerdp.com/releases/freerdp-3.34.1.tar.xz
+FREERDP_SHA256=147b51777d32ba3ca6ced850b859b15db5582af97cd25b54d638d03216dc5216
+OPENSSL_VERSION=3.5.10
+OPENSSL_URL=https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz
+OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 
 if [ "${1:-}" = --print ]; then
     echo "FreeRDP $FREERDP_VERSION $FREERDP_URL $FREERDP_SHA256"

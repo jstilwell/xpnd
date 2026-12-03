@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.11.0 - Unreleased
+
+### Changed
+- FreeRDP 3.34.1 (security fixes) and OpenSSL 3.5.10.
+
 ## 0.10.1 - 12-01-2026
 
 ### Fixed
