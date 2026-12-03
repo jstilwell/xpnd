@@ -52,8 +52,9 @@ struct SnippetEditorView: View {
                 }
             }
             Picker("Matching", selection: binding(\.matching)) {
-                Text("Strict: typed on its own").tag(MatchingMode.strict)
-                Text("Loose: even right after other text").tag(MatchingMode.loose)
+                Text("Default (\(AppSettings.shared.defaultMatching.title))").tag(MatchingMode?.none)
+                Text("Strict: typed on its own").tag(MatchingMode?.some(.strict))
+                Text("Loose: even right after other text").tag(MatchingMode?.some(.loose))
             }
             Toggle("Enabled", isOn: binding(\.enabled))
             Section {

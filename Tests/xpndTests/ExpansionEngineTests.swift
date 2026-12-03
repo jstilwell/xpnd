@@ -116,7 +116,7 @@ private struct Activation: Equatable {
 }
 
 private func snip(_ keyword: String, _ text: String) -> Snippet {
-    Snippet(name: keyword, keyword: keyword, text: text)
+    Snippet(name: keyword, keyword: keyword, matching: .strict, text: text)
 }
 
 @MainActor @Suite struct ExpansionEngineTests {
@@ -156,6 +156,20 @@ private func snip(_ keyword: String, _ text: String) -> Snippet {
         h.type("=", "=", ">")
         await h.settle()
         #expect(h.sender.log == ["bs 3", "paste →"])
+    }
+
+    @Test func aSnippetWithoutItsOwnModeFollowsTheDefault() async throws {
+        let h = try Harness([Snippet(name: "a", keyword: ";a", text: "A")])
+        h.type(";", "a")
+        await h.settle()
+        #expect(h.sender.log == ["bs 2", "paste A"]) // loose by default: no space needed
+        h.engine.defaultMatching = .strict
+        h.type(";", "a")
+        await h.settle()
+        #expect(h.sender.log == ["bs 2", "paste A"])
+        h.type(" ")
+        await h.settle()
+        #expect(h.sender.log == ["bs 2", "paste A", "bs 3", "paste A "])
     }
 
     @Test func keysTypedDuringExpansionAreKept() async throws {

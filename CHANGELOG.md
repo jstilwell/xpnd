@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.11.0 - 12-03-2026
+
+### Added
+- Settings → Text Expansion: expansion's settings in a pane of their own, with the snippet picker's shortcut.
+- A global Matching setting, Loose (the default) or Strict. A snippet's Matching is now Default, Strict or Loose, and Default follows the global setting. Snippets saved before this follow it too, so they now expand loosely; set one to Strict to keep it waiting for a space or punctuation.
+- Excluded apps: keywords and connection strings do nothing in the apps you list. The snippet picker still works there.
+
+### Changed
+- The snippets file is now version 2, which leaves out `matching` for a snippet that follows the default. Older xpnd versions can't read it.
+- FreeRDP 3.34.1 (security fixes) and OpenSSL 3.5.10.
+
 ## 0.10.1 - 12-01-2026
 
 ### Fixed

@@ -444,7 +444,8 @@ final class ConnectionEditing {
     var library: ConnectionLibrary { store.library }
     var readOnly: Bool { store.loadError != nil }
     /// Uniqueness across both files, from the other file's last good contents.
-    var namespace: KeywordNamespace { KeywordNamespace(snippets: snippets.library, connections: store.library) }
+    var namespace: KeywordNamespace { KeywordNamespace(snippets: snippets.library, connections: store.library,
+                                                     defaultMatching: AppSettings.shared.defaultMatching) }
 
     /// `change` returns false if its item is gone.
     @discardableResult

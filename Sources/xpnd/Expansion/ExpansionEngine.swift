@@ -13,6 +13,8 @@ import Foundation
     static let keptLimit = 64
 
     var isEnabled = true { didSet { if !isEnabled { cancelEvaluation() } } }
+    /// How a snippet without its own matching mode matches (Settings → Text Expansion).
+    var defaultMatching = MatchingMode.loose
     private(set) var isExpanding = false
     private(set) var buffer = TypingBuffer()
     /// The expansion a typed keyword started, so tests can await it.
@@ -39,6 +41,7 @@ import Foundation
     /// compares share its storage and return at once instead of comparing every snippet's text on each key.
     private var seenSnippets = SnippetLibrary.empty
     private var seenConnections = ConnectionLibrary.empty
+    private var seenMatching = MatchingMode.loose
     private var activations: [String: ActivationTarget] = [:]
     /// The snippets a typed keyword can match: enabled, and not also a connection's string.
     private var candidates: [Snippet] = []
@@ -118,14 +121,20 @@ import Foundation
 
     private func refreshNamespace() {
         let snippets = store.library, connections = connections.library
-        let changed = seenSnippets != snippets || seenConnections != connections
+        let changed = seenSnippets != snippets || seenConnections != connections || seenMatching != defaultMatching
         seenSnippets = snippets
         seenConnections = connections
+        seenMatching = defaultMatching
         guard changed else { return }
         namespace = KeywordNamespace(snippets: snippets, connections: connections)
         activations = namespace.activations
         let duplicates = namespace.crossFileDuplicates
-        candidates = snippets.activeSnippets.filter { !duplicates.contains($0.keyword) }
+        // Resolved here, so `Matcher` sees every snippet's mode.
+        candidates = snippets.activeSnippets.filter { !duplicates.contains($0.keyword) }.map {
+            var snippet = $0
+            snippet.matching = snippet.matching(default: defaultMatching)
+            return snippet
+        }
     }
 
     /// `work` gets the app the string was typed in.

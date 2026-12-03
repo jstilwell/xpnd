@@ -83,7 +83,7 @@ struct FilesSettingsView: View {
 }
 
 /// An app's icon and name from its bundle id; "missing" when it isn't installed.
-private struct AppLabel: View {
+struct AppLabel: View {
     let bundleID: String?
     let fallback: String
 

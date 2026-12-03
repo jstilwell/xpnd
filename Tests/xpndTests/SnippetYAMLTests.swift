@@ -36,7 +36,7 @@ groups:
     #expect(lib.groups[0].name == "Work")
     let s = try #require(lib.groups[0].snippets.first)
     #expect(s.keyword == ";tix")
-    #expect(s.matching == .strict)
+    #expect(s.matching == nil) // version 1 always wrote the old default, strict
     #expect(s.enabled)
     #expect(s.text.split(separator: "\n").count == 3)
 }
@@ -51,8 +51,33 @@ groups:
     """)
     #expect(lib.groups[0].description == "")
     #expect(lib.groups[0].enabled)
-    #expect(lib.groups[0].snippets[0].matching == .strict)
+    #expect(lib.groups[0].snippets[0].matching == nil)
     #expect(lib.groups[0].snippets[0].enabled)
+}
+
+@Test func versionOneKeepsOnlyLoose() throws {
+    let lib = try SnippetYAML.decode("""
+    version: 1
+    groups:
+      - name: G
+        snippets:
+          - {name: a, keyword: a, matching: loose, text: t}
+          - {name: b, keyword: b, matching: strict, text: t}
+    """)
+    #expect(lib.groups[0].snippets.map(\.matching) == [.loose, nil])
+}
+
+@Test func versionTwoKeepsAChosenStrict() throws {
+    let lib = try SnippetYAML.decode("""
+    version: 2
+    groups:
+      - name: G
+        snippets:
+          - {name: a, keyword: a, matching: strict, text: t}
+          - {name: b, keyword: b, text: t}
+    """)
+    #expect(lib.groups[0].snippets.map(\.matching) == [.strict, nil])
+    #expect(!SnippetYAML.encode(SnippetLibrary(groups: [SnippetGroup(name: "G", snippets: [lib.groups[0].snippets[1]])])).contains("matching"))
 }
 
 @Test func roundTripsThroughEncode() throws {
@@ -60,6 +85,7 @@ groups:
         SnippetGroup(name: "A", description: "d", enabled: false, snippets: [
             Snippet(name: "x", keyword: "👍🏽", matching: .loose, enabled: false, text: "a\nb\n"),
             Snippet(name: "y", keyword: ";y", text: "plain"),
+            Snippet(name: "z", keyword: ";z", matching: .strict, text: "plain"),
         ]),
         SnippetGroup(name: "B", snippets: []),
     ])
@@ -89,7 +115,7 @@ groups:
 }
 
 @Test func futureVersionThrows() {
-    #expect(throws: SnippetYAMLError.unsupportedVersion(2)) { try SnippetYAML.decode("version: 2\ngroups: []") }
+    #expect(throws: SnippetYAMLError.unsupportedVersion(3)) { try SnippetYAML.decode("version: 3\ngroups: []") }
 }
 
 @Test func duplicateKeywordsThrow() {

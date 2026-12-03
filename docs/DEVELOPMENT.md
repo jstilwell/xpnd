@@ -5,7 +5,7 @@
 Requires Xcode (the Makefile uses `xcrun swift`) with its Metal toolchain (`xcodebuild -downloadComponent
 MetalToolchain`, for Ghostty's shaders), CMake (Homebrew's is fine), and Apple silicon.
 
-`make freerdp` runs `bin/build-freerdp.sh`: it downloads FreeRDP 3.33.0 and OpenSSL 3.5.9, checks their
+`make freerdp` runs `bin/build-freerdp.sh`: it downloads FreeRDP 3.34.1 and OpenSSL 3.5.10, checks their
 SHA-256s, and builds both static for arm64 and x86_64 into `vendor/FreeRDP.xcframework` (about 5 minutes
 on an M3 Ultra; `vendor/` is untracked). `make build`, `make test` and `make app` run it when the
 xcframework is missing or the script changed. The script is the only place with the pins; to bump one,
@@ -82,7 +82,7 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
 - `PickerPanel` is the search panel opened by the `GlobalShortcut` hotkey (Carbon); `PickerFilter`
   filters it. `AppSettings` keeps preferences in UserDefaults.
 - Settings (`SettingsWindowController`, a `SettingsRootView` sidebar over `SettingsSection`s): `GeneralSettingsView`,
-  `TerminalSettingsView`, `TerminalAppearanceSettingsView` (preview and theme browser), `RemoteDesktopSettingsView`
+  `TextExpansionSettingsView` (the default matching mode and excluded apps), `TerminalSettingsView`, `TerminalAppearanceSettingsView` (preview and theme browser), `RemoteDesktopSettingsView`
   (with `RDPFields`), `PasswordManagerSettingsView`, `FilesSettingsView`, and `ImportExportView`. `ShortcutRecorder` records the picker and
   launcher hotkeys.
 - The main window (`MainWindowController`): `Sidebar` (with a search that filters snippets through

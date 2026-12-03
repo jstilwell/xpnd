@@ -237,7 +237,8 @@ struct SnippetDetails: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SnippetEditorView(snippet: snippet, namespace: KeywordNamespace(snippets: editing.store.library, connections: connections),
+            SnippetEditorView(snippet: snippet, namespace: KeywordNamespace(snippets: editing.store.library, connections: connections,
+                                                                            defaultMatching: AppSettings.shared.defaultMatching),
                               readOnly: editing.readOnly) { change in
                 editing.save(at: snippet) { change(&$0.groups[$1].snippets[$2]) }
             }

@@ -3,13 +3,14 @@ import SwiftUI
 
 /// The Settings window's sections, in sidebar order.
 enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
-    case general, terminal, files, appearance, remoteDesktop, passwordManager, importExport
+    case general, textExpansion, terminal, files, appearance, remoteDesktop, passwordManager, importExport
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .general: "General"
+        case .textExpansion: "Text Expansion"
         case .terminal: "Terminal"
         case .files: "Files"
         case .appearance: "Appearance"
@@ -22,7 +23,8 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// The line under the pane's title.
     var summary: String {
         switch self {
-        case .general: "Expansion, shortcuts and how xpnd starts."
+        case .general: "The window, shortcuts and how xpnd starts."
+        case .textExpansion: "How typed keywords match and expand, and where they don't."
         case .terminal: "Where connections open, and how the built-in terminal behaves."
         case .files: "The Files drawer on SSH tabs, and which apps open which files."
         case .appearance: "How the built-in terminal looks: theme, font and cursor."
@@ -35,6 +37,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     var symbol: String {
         switch self {
         case .general: "gearshape.fill"
+        case .textExpansion: "text.cursor"
         case .terminal: "terminal.fill"
         case .files: "folder.fill"
         case .appearance: "paintpalette.fill"
@@ -47,6 +50,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     var tint: Color {
         switch self {
         case .general: .gray
+        case .textExpansion: .indigo
         case .terminal: Color(red: 0.16, green: 0.17, blue: 0.2)
         case .files: .teal
         case .appearance: .purple
@@ -91,6 +95,7 @@ struct SettingsRootView: View {
     @ViewBuilder private var pane: some View {
         switch navigation.section {
         case .general: GeneralSettingsView(settings: settings)
+        case .textExpansion: TextExpansionSettingsView(settings: settings)
         case .terminal: TerminalSettingsView(settings: settings)
         case .files: FilesSettingsView(settings: settings)
         case .appearance: TerminalAppearanceSettingsView(settings: settings)
