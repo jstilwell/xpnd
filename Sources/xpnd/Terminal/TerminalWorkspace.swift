@@ -254,6 +254,12 @@ struct TerminalWorkspace: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
                     ForEach(sessions.sessions) { tab($0) }
+                    Button { duplicate(nil) } label: {
+                        Image(systemName: "plus").frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("New Terminal Tab (⌘T)")
+                    .accessibilityLabel("New Terminal Tab")
                 }
                 .padding(.horizontal, 6)
             }
