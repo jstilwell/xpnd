@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         )
         engine.isEnabled = settings.expansionEnabled
         engine.defaultMatching = settings.defaultMatching
+        engine.onExpanded = { [weak self] in self?.playExpansionSound() }
         picker = PickerPanel(store: store, engine: engine, openApp: { [weak self] in self?.showMainWindow(selecting: nil) })
         pickerHotKey.action = { [weak self] in self?.picker.toggle() }
         registerPickerShortcut()
@@ -299,6 +300,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if !launcherHotKey.register(settings.connectionLauncherShortcut) {
             hud.flash("Connection launcher shortcut is in use by another app")
         }
+    }
+
+    /// Loaded once per setting, and held so it plays to the end; a new expansion restarts it.
+    private var expansionSound: (setting: ExpansionSound, sound: NSSound?)?
+
+    private func playExpansionSound() {
+        let setting = settings.expansionSound
+        if expansionSound?.setting != setting { expansionSound = (setting, setting.sound) }
+        expansionSound?.sound?.stop()
+        expansionSound?.sound?.play()
     }
 
     /// Applies changes made in Settings (or the menu) at once.

@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - A + button after the last tab opens a new terminal tab, like ⌘T.
+- Settings → Text Expansion → Sound: play one of the Mac's alert sounds, or an audio file you choose, when a snippet expands.
 
 ## 0.11.0 - 12-03-2026
 

@@ -297,10 +297,23 @@ private func snip(_ keyword: String, _ text: String) -> Snippet {
 
     @Test func failedEvaluationLeavesKeyword() async throws {
         let h = try Harness([snip(";bad", "#{combo:;zz}")])
+        var expanded = 0
+        h.engine.onExpanded = { expanded += 1 }
         h.type(";", "b", "a", "d", " ")
         await h.settle()
         #expect(h.sender.log.isEmpty)
         #expect(h.notes == [ExpansionError.missingCombo(";zz").message])
+        #expect(expanded == 0) // no sound for an expansion that didn't happen
+    }
+
+    @Test func aDoneExpansionIsReportedOnce() async throws {
+        let h = try Harness([snip(";sig", "Best")])
+        var expanded = 0
+        h.engine.onExpanded = { expanded += 1 }
+        h.type(";", "s", "i", "g", " ")
+        await h.settle()
+        #expect(h.sender.log == ["bs 5", "paste Best "])
+        #expect(expanded == 1)
     }
 
     @Test func typingDuringExpansionIsIgnored() async throws {
