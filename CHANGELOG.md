@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.12.0 - Unreleased
+## 0.12.0 - 12-03-2026
 
 ### Added
 - A + button after the last tab opens a new terminal tab, like ⌘T.
