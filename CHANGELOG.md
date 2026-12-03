@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.11.0 - Unreleased
+## 0.11.0 - 12-03-2026
 
 ### Added
 - Settings → Text Expansion: expansion's settings in a pane of their own, with the snippet picker's shortcut.
