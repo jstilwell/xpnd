@@ -217,6 +217,7 @@ struct SnippetGroupDetails: View {
             }
         }
         .formStyle(.grouped)
+        .textFieldStyle(.roundedBorder) // a border and focus ring show where typing goes
         .disabled(editing.readOnly)
         .onChange(of: focus, initial: true) {
             guard focus == .name else { return }

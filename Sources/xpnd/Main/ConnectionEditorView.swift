@@ -100,6 +100,7 @@ struct ConnectionEditorView: View {
                 }
             }
             .formStyle(.grouped)
+            .textFieldStyle(.roundedBorder) // a border and focus ring show where typing goes
             .disabled(editing.readOnly)
             HStack {
                 // Here as well as in the sidebar's menu, which a first look doesn't find.

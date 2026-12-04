@@ -79,6 +79,7 @@ struct SnippetEditorView: View {
             SnippetPreview(snippet: snippet, library: namespace.snippets)
         }
         .formStyle(.grouped)
+        .textFieldStyle(.roundedBorder) // a border and focus ring show where typing goes
         .disabled(readOnly)
         .onAppear {
             keyword = snippet.keyword

@@ -76,6 +76,7 @@ struct FolderEditorView: View {
                 }
             }
             .formStyle(.grouped)
+            .textFieldStyle(.roundedBorder) // a border and focus ring show where typing goes
             .disabled(editing.readOnly)
             // The same row as a connection's Details.
             HStack {
