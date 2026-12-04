@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Fixed
+- A snippet group's Details showed Description twice and no Group name, so Rename did nothing.
+
 ## 0.12.0 - 12-03-2026
 
 ### Added

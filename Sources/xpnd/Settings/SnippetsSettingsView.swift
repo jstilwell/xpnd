@@ -204,10 +204,9 @@ struct SnippetGroupDetails: View {
 
     var body: some View {
         Form {
-            CommittingTextField("Group", text: group.name) { editing.groupBinding(group, \.name).wrappedValue = $0 }.id(group.id)
+            CommittingTextField("Group", text: group.name) { editing.groupBinding(group, \.name).wrappedValue = $0 }
                 .focused($nameFocused)
             CommittingTextField("Description", text: group.description) { editing.groupBinding(group, \.description).wrappedValue = $0 }
-                .id(group.id)
             Toggle("Enabled", isOn: editing.groupBinding(group, \.enabled))
             HStack {
                 Button("Add Snippet", systemImage: "plus") {
