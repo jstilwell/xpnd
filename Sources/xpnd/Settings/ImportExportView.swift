@@ -39,7 +39,8 @@ private struct SnippetImportExport: View {
     /// Keywords left out because a connection or folder uses them.
     @State private var taken: [String] = []
     @State private var conflicts: [String] = []
-    @State private var previewing = false
+    /// What the preview sheet shows; the sheet is up while it's set, so it never shows a stale (empty) import.
+    @State private var preview: SnippetLibrary?
     @Environment(\.undoManager) private var undoManager
     @State private var resolvingConflicts = false
 
@@ -65,10 +66,12 @@ private struct SnippetImportExport: View {
             }
         }
         .formStyle(.grouped)
-        .sheet(isPresented: $previewing) {
-            SnippetImportSheet(snippets: incoming?.groups.flatMap(\.snippets) ?? [], risky: risky, taken: taken, cancel: cancelImport) {
-                previewing = false
-                checkConflicts()
+        .sheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } })) {
+            if let preview {
+                SnippetImportSheet(snippets: preview.groups.flatMap(\.snippets), risky: risky, taken: taken, cancel: cancelImport) {
+                    self.preview = nil
+                    checkConflicts()
+                }
             }
         }
         .alert(conflicts.count == 1 ? "1 keyword already exists" : "\(conflicts.count) keywords already exist",
@@ -125,7 +128,7 @@ private struct SnippetImportExport: View {
         incoming = kept
         risky = LibraryImport.riskyActions(in: library)
         // Nothing is merged until the preview is confirmed: a snippet needs no script to do harm once typed.
-        previewing = true
+        preview = kept
     }
 
     private func checkConflicts() {
@@ -158,7 +161,7 @@ private struct SnippetImportExport: View {
 
     private func cancelImport() {
         incoming = nil
-        previewing = false
+        preview = nil
         message = "Nothing was imported."
     }
 }

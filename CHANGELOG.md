@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.13.0 - 12-04-2026
+
+### Changed
+- Text fields in Details have a border, and a focus ring while you type in one.
+
+### Fixed
+- A snippet group's Details showed Description twice and no Group name, so Rename did nothing.
+- Importing snippets could ask to import 0 snippets: the preview showed before it had the file's snippets.
+
 ## 0.12.0 - 12-03-2026
 
 ### Added
