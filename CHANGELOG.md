@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.13.0 - 12-04-2026
 
 ### Changed
 - Text fields in Details have a border, and a focus ring while you type in one.
