@@ -157,3 +157,32 @@ groups:
     #expect(text.jumpHost == .text("jump.example.com") && text.sshOptions == "-o ServerAliveInterval=30" && text.autoSudo)
     #expect(lib.allConnections.allSatisfy { $0.credential == nil && $0.sudoCredential == nil })
 }
+
+/// The shape a hand-written export takes: unindented sequences, `;;` unquoted, a `\u` escape, and `|-`.
+@Test func decodesAnExportShapedByHand() throws {
+    let yaml = """
+    version: 2
+    groups:
+    - name: General
+      description: ''
+      enabled: true
+      snippets:
+      - name: sudo
+        keyword: ;;
+        matching: loose
+        enabled: true
+        text: sudo -i
+      - name: Em Dash
+        keyword: ;-
+        text: "\\u2014"
+      - name: Signature
+        keyword: ;sig
+        text: |-
+          A Name
+          A Title
+    """
+    let snippets = try SnippetYAML.decode(yaml).groups.flatMap(\.snippets)
+    #expect(snippets.map(\.keyword) == [";;", ";-", ";sig"])
+    #expect(snippets[1].text == "\u{2014}")
+    #expect(snippets[2].text == "A Name\nA Title")
+}

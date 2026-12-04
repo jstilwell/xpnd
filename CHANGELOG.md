@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - A snippet group's Details showed Description twice and no Group name, so Rename did nothing.
+- Importing snippets could ask to import 0 snippets: the preview showed before it had the file's snippets.
 
 ## 0.12.0 - 12-03-2026
 
