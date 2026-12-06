@@ -332,15 +332,18 @@ private struct MainView: View {
             sidebar.navigationSplitViewColumnWidth(min: 220, ideal: 260)
         } detail: {
             Group {
-                if sessions.sessions.isEmpty {
+                // With no tabs, a selection shows its Details; with none, the tab bar's + over the start page.
+                if !hasTabs, model.selection != nil {
                     details
                 } else {
                     TerminalWorkspace(sessions: sessions, duplicate: duplicate, settings: AppSettings.shared.builtInTerminal,
                                       saveDisplay: connections.saveDisplay,
                                       sidebarShown: model.sidebarShowing(hasTabs: true, mode: mode),
                                       toggleSidebar: { model.toggleSidebar(hasTabs: true, mode: mode) },
-                                      edgeOverlay: edgeOverlay(mode), fileSessions: fileSessions, editing: remoteEditing,
-                                      connectionName: { connections.library.connection($0)?.name ?? "the server" })
+                                      edgeOverlay: hasTabs ? edgeOverlay(mode) : nil, fileSessions: fileSessions, editing: remoteEditing,
+                                      connectionName: { connections.library.connection($0)?.name ?? "the server" },
+                                      placeholder: AnyView(StartPage(library: connections.library, recents: AppSettings.shared.recentConnections,
+                                                                     newTerminal: { duplicate(nil) }, connect: { connections.connect($0, false) })))
                         .overlay { if model.editorShown { editorCard } }
                 }
             }
