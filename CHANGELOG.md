@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - With no tabs open and nothing selected, the window keeps the tab bar's + and shows a start page: New Terminal, and your favorite and recent connections, one click each, in place of "Nothing Selected".
+- The sidebar remembers which connection folders and snippet groups are open, across launches, and a renamed group stays open.
 
 ## 0.13.0 - 12-04-2026
 

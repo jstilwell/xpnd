@@ -15,11 +15,30 @@ final class MainWindowModel {
     var sidebarShown: Bool { didSet { defaults.set(sidebarShown, forKey: "sidebarShown") } }
     /// The sidebar floating over the terminal in mouse-over mode, by hover or the toggle; never remembered.
     var overlayShown = false
+    /// Folders open in the sidebar, by the id connections.yaml keeps; remembered across launches.
+    var expandedFolders: Set<ConnectionFolder.ID> {
+        didSet { defaults.set(expandedFolders.map(\.uuidString), forKey: "expandedFolders") }
+    }
+    /// Snippet groups open in the sidebar, by name: a group gets a new id on every load. Remembered across launches.
+    var expandedGroups: Set<String> { didSet { defaults.set(Array(expandedGroups), forKey: "expandedGroups") } }
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         sidebarShown = defaults.object(forKey: "sidebarShown") as? Bool ?? true
+        expandedFolders = Set((defaults.stringArray(forKey: "expandedFolders") ?? []).compactMap(UUID.init(uuidString:)))
+        expandedGroups = Set(defaults.stringArray(forKey: "expandedGroups") ?? [])
+    }
+
+    /// Keeps a renamed group open. Ids hold within a launch, so a group in both lists with a new name was renamed.
+    /// shortcut: groups sharing a name share their open state, until group names must be unique.
+    func followGroupRenames(from old: [SnippetGroup], to new: [SnippetGroup]) {
+        let names = Dictionary(new.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        for group in old where expandedGroups.contains(group.name) {
+            guard let name = names[group.id], name != group.name else { continue }
+            expandedGroups.remove(group.name)
+            expandedGroups.insert(name)
+        }
     }
 
     /// With no tabs the sidebar always shows as a column: the Details beside it would otherwise be a dead end.
@@ -313,13 +332,15 @@ private struct MainView: View {
 
     private var sidebar: some View {
         Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
-                searchPresented: $model.searching, openSettings: openSettings, delete: askDelete)
+                searchPresented: $model.searching, expandedFolders: $model.expandedFolders, expandedGroups: $model.expandedGroups,
+                openSettings: openSettings, delete: askDelete)
     }
 
     /// The same sidebar over the terminal, with its own search field (a `.sidebar` search needs a split view column).
     private var floatingSidebar: some View {
         Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
-                searchPresented: $model.searching, openSettings: openSettings, delete: askDelete, floating: true)
+                searchPresented: $model.searching, expandedFolders: $model.expandedFolders, expandedGroups: $model.expandedGroups,
+                openSettings: openSettings, delete: askDelete, floating: true)
     }
 
     var body: some View {
@@ -361,7 +382,10 @@ private struct MainView: View {
         .onChange(of: sessions.sessions.isEmpty) { model.editorShown = false }
         // A code-driven selection (the quick menu) opens the card while the terminal still has the keyboard.
         .onChange(of: model.editorShown) { if model.editorShown { sessions.resignFocus() } }
-        .onChange(of: editing.store.library) { reselect() }
+        .onChange(of: editing.store.library) { old, new in
+            model.followGroupRenames(from: old.groups, to: new.groups)
+            reselect()
+        }
         .onChange(of: connections.library) { reselectConnection() }
         .onChange(of: model.selection, initial: true) { remember() }
     }
