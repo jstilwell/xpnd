@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.14.0 - 12-06-2026
 
 ### Added
 - With no tabs open and nothing selected, the window keeps the tab bar's + and shows a start page: New Terminal, and your favorite and recent connections, one click each, in place of "Nothing Selected".
