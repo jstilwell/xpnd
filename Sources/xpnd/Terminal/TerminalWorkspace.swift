@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The detail column while sessions are open: a row of tabs over the selected session's terminal.
+/// The detail column while sessions are open: a row of tabs over the selected session's terminal. With none open, the
+/// tab bar's + stays over `placeholder`.
 struct TerminalWorkspace: View {
     let sessions: TerminalSessions
     /// nil: another local shell.
@@ -18,6 +19,8 @@ struct TerminalWorkspace: View {
     let fileSessions: FileSessions
     let editing: RemoteEditing
     let connectionName: (Connection.ID) -> String
+    /// Under the tab bar while no tab is open.
+    var placeholder: AnyView?
     /// A `.system` scheme is read when `apply` runs, so an appearance change re-applies too.
     @Environment(\.colorScheme) private var colorScheme
     @State private var hoveredTab: TerminalSession.ID?
@@ -72,9 +75,12 @@ struct TerminalWorkspace: View {
                 case .disconnected(let reason):
                     endedBar("Disconnected: \(reason)", session) { sessions.reconnect(session.id) }
                 }
+            } else {
+                placeholder.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background { shortcuts }
+        // With no tabs, ⌘W closes the window again.
+        .background { if !sessions.sessions.isEmpty { shortcuts } }
         .onChange(of: settings) { applySettings() }
         .onChange(of: colorScheme) { applySettings() }
         .task {
@@ -244,13 +250,16 @@ struct TerminalWorkspace: View {
 
     private var tabBar: some View {
         HStack(spacing: 0) {
-            Button(action: toggleSidebar) {
-                Image(systemName: "sidebar.left").frame(width: 28, height: 24)
+            // With no tabs the sidebar column always shows, so there is nothing to toggle.
+            if !sessions.sessions.isEmpty {
+                Button(action: toggleSidebar) {
+                    Image(systemName: "sidebar.left").frame(width: 28, height: 24)
+                }
+                .buttonStyle(.borderless)
+                .help(sidebarShown ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar: snippets and connections (⌃⌘S)")
+                .accessibilityLabel(sidebarShown ? "Hide Sidebar" : "Show Sidebar")
+                .padding(.leading, 6)
             }
-            .buttonStyle(.borderless)
-            .help(sidebarShown ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar: snippets and connections (⌃⌘S)")
-            .accessibilityLabel(sidebarShown ? "Hide Sidebar" : "Show Sidebar")
-            .padding(.leading, 6)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
                     ForEach(sessions.sessions) { tab($0) }

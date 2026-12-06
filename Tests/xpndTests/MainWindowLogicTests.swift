@@ -103,6 +103,31 @@ private struct TwoAccountProvider: CredentialProvider {
         #expect(!MainWindowModel(defaults: defaults).sidebarShown)
     }
 
+    @MainActor @Test func openFoldersAndGroupsAreRemembered() {
+        let defaults = UserDefaults(suiteName: "sidebar-\(UUID())")!
+        let model = MainWindowModel(defaults: defaults)
+        let folder = UUID()
+        model.expandedFolders.insert(folder)
+        model.expandedGroups.insert("General")
+        let reopened = MainWindowModel(defaults: defaults)
+        #expect(reopened.expandedFolders == [folder])
+        #expect(reopened.expandedGroups == ["General"])
+    }
+
+    @MainActor @Test func aRenamedGroupStaysOpen() {
+        let model = MainWindowModel(defaults: UserDefaults(suiteName: "sidebar-\(UUID())")!)
+        let open = SnippetGroup(name: "General", snippets: []), closed = SnippetGroup(name: "UVA", snippets: [])
+        model.expandedGroups = ["General"]
+        var renamedOpen = open, renamedClosed = closed
+        renamedOpen.name = "Work"
+        renamedClosed.name = "School"
+        model.followGroupRenames(from: [open, closed], to: [renamedOpen, renamedClosed])
+        #expect(model.expandedGroups == ["Work"])
+        // A reload gives new ids: no rename, the names stand.
+        model.followGroupRenames(from: [renamedOpen], to: [SnippetGroup(name: "Other", snippets: [])])
+        #expect(model.expandedGroups == ["Work"])
+    }
+
     @MainActor @Test func aSavedDisplayLandsInTheConnectionsRDPOptions() throws {
         let (editing, _) = editing(TwoAccountProvider())
         let folder = try #require(editing.addFolder(in: nil))

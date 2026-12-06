@@ -146,7 +146,8 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   and the Terminal setting is on; that tab then gets the password offers. A password goes in only on the cursor's
   row (from libghostty's IME point, so the padding isn't balanced), once per screen. `GhosttyTheme` reads a
   theme file for Settings' previews. `MainWindowController` owns `TerminalSessions` and shows `TerminalWorkspace`
-  (tab bar, ended bar, shortcuts, `confirmTerminate`) when any exist, with the editor as an overlay card.
+  (tab bar, ended bar, shortcuts, `confirmTerminate`) when any exist, with the editor as an overlay card. With none and
+  nothing selected it still shows, its + over `StartPage` (New Terminal, `ConnectionFilter.shortlist`).
   Uploads (`TerminalUpload.swift`): every Ghostty host has a socket in the temporary folder (`SSHUpload.socketPath`),
   and its ssh, or the one a shell tab runs for a pick (`TerminalHost.sharing`), is that socket's master (`-M -S`).
   A Finder drop on `GhosttyScrollView` (only while the socket is up) or Upload File… (tab and sidebar menus) asks

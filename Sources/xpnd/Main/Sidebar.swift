@@ -42,15 +42,16 @@ struct Sidebar: View {
     @Binding var focus: EditorFocus?
     /// True puts the keyboard in the search field (Edit → Find).
     @Binding var searchPresented: Bool
+    /// Open folders, and groups opened by hand (by name); every group shows open while searching. Kept by the window's
+    /// model, so both sidebars share them and they're remembered across launches.
+    @Binding var expandedFolders: Set<ConnectionFolder.ID>
+    @Binding var expandedGroups: Set<String>
     let openSettings: () -> Void
     /// Deletes an item, asking first when there is something to lose.
     let delete: (SidebarItem) -> Void
     /// Over the terminal (mouse-over mode): its search field is its own, not the split view's.
     var floating = false
     @State private var search = ""
-    /// Groups opened by hand; every group shows open while searching.
-    @State private var expandedGroups: Set<SnippetGroup.ID> = []
-    @State private var expandedFolders: Set<ConnectionFolder.ID> = []
     /// The group a drag is over (its "into" target), so it highlights.
     @State private var targetedGroup: SnippetGroup.ID?
     @Environment(\.undoManager) private var undoManager
@@ -78,7 +79,7 @@ struct Sidebar: View {
         } primaryAction: { items in
             switch items.count == 1 ? items.first : nil {
             case .connection(let id)?: connections.connect(id, NSEvent.modifierFlags.contains(.command))
-            case .snippetGroup(let id)?: expandedGroups.formSymmetricDifference([id])
+            case .snippetGroup(let id)?: if let group = editing.group(id) { expandedGroups.formSymmetricDifference([group.name]) }
             case .folder(let id)?: expandedFolders.formSymmetricDifference([id])
             default: break
             }
@@ -95,7 +96,7 @@ struct Sidebar: View {
         // Whatever is selected is shown: a new connection lands in a closed (or until now empty) folder.
         .onChange(of: selection) { _, item in
             expandedFolders.formUnion(EditorRules.foldersToOpen(for: item, in: connections.library))
-            if case .snippet(let id)? = item, let group = editing.group(containing: id) { expandedGroups.insert(group.id) }
+            if case .snippet(let id)? = item, let group = editing.group(containing: id) { expandedGroups.insert(group.name) }
         }
         .safeAreaInset(edge: .bottom) {
             HStack {
@@ -146,8 +147,8 @@ struct Sidebar: View {
                     let shown = searching ? PickerFilter.filter(group.snippets, query: search) : group.snippets
                     if !searching || !shown.isEmpty {
                         snippetGroup(group, shown, expanded: Binding(
-                            get: { searching || expandedGroups.contains(group.id) },
-                            set: { if $0 { expandedGroups.insert(group.id) } else { expandedGroups.remove(group.id) } }))
+                            get: { searching || expandedGroups.contains(group.name) },
+                            set: { if $0 { expandedGroups.insert(group.name) } else { expandedGroups.remove(group.name) } }))
                     }
                 }
                 .dropDestination(for: String.self) { texts, index in
@@ -398,7 +399,7 @@ struct Sidebar: View {
     /// Opens the group so the new snippet shows, then selects it; on failure the group's Details shows why.
     private func addSnippet(to group: SnippetGroup) {
         guard let id = editing.addSnippet(to: group, connections: connections.library) else { selection = .snippetGroup(group.id); return }
-        expandedGroups.insert(group.id)
+        expandedGroups.insert(group.name)
         selection = .snippet(id)
     }
 
