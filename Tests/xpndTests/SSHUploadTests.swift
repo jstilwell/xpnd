@@ -3,6 +3,12 @@ import Testing
 @testable import xpnd
 
 struct SSHUploadTests {
+    @Test func aShellOverATabsSocketLogsInNowhereItself() {
+        // No config, no master, no prompt, a placeholder host after `--`, and no command.
+        #expect(SSHUpload.shellArguments(socket: "/tmp/s")
+            == ["-F", "/dev/null", "-o", "ControlMaster=no", "-o", "ControlPath=/tmp/s", "-o", "BatchMode=yes", "--", "xpnd"])
+    }
+
     @Test func masterOptionsComeFirst() {
         let command = SSHCommand(arguments: ["ssh", "-p", "2222", "-o", "ControlMaster=no", "me@host"])
         #expect(SSHUpload.multiplexed(command, socket: "/tmp/s").arguments

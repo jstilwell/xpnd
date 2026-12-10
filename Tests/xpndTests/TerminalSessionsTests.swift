@@ -22,6 +22,14 @@ import Testing
     func disconnect(_ reason: String?) { onDisconnect?(reason) }
     var needsCloseConfirmation = true
     var uploadSocket: String?
+    var runningProgram: String?
+    var workingDirectory: String?
+    var terminalTitle: String?
+    var screen: ScreenSnapshot?
+    func screenSnapshot() -> ScreenSnapshot? { screen }
+    var lastInput: ContinuousClock.Instant?
+    /// A screen that differs from the last one, as an agent at work shows.
+    func redraw() { screen = ScreenSnapshot(columns: 80, rows: 24, digest: (screen?.digest ?? 0) + 1) }
     /// A local shell at its prompt takes a typed line.
     var takesLines = false
     var lines: [String] = []
@@ -43,7 +51,10 @@ import Testing
     }
 }
 
-@MainActor private final class HostLog { var all: [FakeHost] = [] }
+@MainActor private final class HostLog {
+    var all: [FakeHost] = []
+    var requests: [TabRequest] = []
+}
 
 @MainActor @Suite struct TerminalSessionsTests {
     private let hosts = HostLog()
@@ -51,8 +62,9 @@ import Testing
 
     init() {
         let log = hosts
-        sessions = TerminalSessions { _ in
+        sessions = TerminalSessions { request in
             let host = FakeHost()
+            log.requests.append(request)
             log.all.append(host)
             return host
         }
@@ -133,6 +145,214 @@ import Testing
         #expect(session.filesConnectionID == nil)
         hosts.all[0].uploadSocket = "/tmp/w.sock"
         #expect(session.filesConnectionID == session.connectionID)
+    }
+
+    @Test func aShellTabIsTitledForItsProgramElseItsFolder() throws {
+        sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first), host = try #require(hosts.all.first)
+        #expect(tab.title == "tmp")
+        host.runningProgram = "vim"
+        sessions.follow(seen: nil)
+        #expect(tab.title == "vim")
+        // Back at the prompt after a cd: the folder it's in now.
+        host.runningProgram = nil
+        host.workingDirectory = "/usr/local/share"
+        sessions.follow(seen: nil)
+        #expect(tab.title == "share")
+        // An ended tab keeps its last folder, whatever its host still says.
+        host.runningProgram = "vim"
+        host.exit(1)
+        sessions.follow(seen: nil)
+        #expect(tab.title == "share")
+    }
+
+    /// Follows once a second from `second`, redrawing the host's screen before each check when `working`.
+    private func follow(_ host: FakeHost, seconds: Range<Int>, working: Bool, seen: TerminalSession.ID? = nil,
+                        from start: ContinuousClock.Instant) -> [TerminalSession.ID] {
+        seconds.flatMap { second in
+            if working { host.redraw() }
+            return sessions.follow(seen: seen, now: start + .seconds(second))
+        }
+    }
+
+    @Test func anAgentsTabIsFollowedUntilTheAgentExits() throws {
+        let start = ContinuousClock.now
+        sessions.openLocal(URL(filePath: "/tmp"))
+        let other = sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first), host = try #require(hosts.all.first)
+        #expect(tab.agentState == nil)
+        host.runningProgram = "claude"
+        host.workingDirectory = "/Users/someone/code/xpnd"
+        host.terminalTitle = "◐ Fix the login"
+        #expect(follow(host, seconds: 0..<4, working: true, from: start).isEmpty)
+        #expect(tab.agentState == .working)
+        #expect(tab.agentName == "claude")
+        #expect(tab.agentTopic == "Fix the login")
+        // Told apart by its folder; the glyph says it's an agent.
+        #expect(tab.title == "xpnd")
+        #expect(sessions.agentTabs.map(\.id) == [tab.id])
+        // It stops: once the screen has been still for four seconds, the tab says so, once.
+        #expect(follow(host, seconds: 4..<12, working: false, seen: other, from: start) == [tab.id])
+        #expect(tab.agentState == .needsYou)
+        // Selecting it (and looking) answers it.
+        #expect(follow(host, seconds: 12..<13, working: false, seen: tab.id, from: start).isEmpty)
+        #expect(tab.agentState == .idle)
+        // The agent exits: an ordinary shell tab again.
+        host.runningProgram = nil
+        #expect(follow(host, seconds: 13..<14, working: false, from: start).isEmpty)
+        #expect(tab.agentState == nil)
+        #expect(tab.agentName == nil)
+        #expect(tab.agentTopic == nil)
+        #expect(sessions.agentTabs.isEmpty)
+    }
+
+    @Test func anAgentOnAServerIsKnownByItsTitle() throws {
+        let start = ContinuousClock.now
+        let id = open("web")
+        let tab = try #require(sessions.sessions.first { $0.id == id }), host = try #require(hosts.all.first)
+        sessions.follow(seen: nil, now: start)
+        #expect(tab.agentState == nil)
+        host.terminalTitle = "✳ Claude Code"
+        sessions.follow(seen: nil, now: start + .seconds(1))
+        #expect(tab.agentName == "claude")
+        #expect(tab.agentState == .idle)
+        #expect(tab.title == "web")
+        // Claude exits and clears its title.
+        host.terminalTitle = nil
+        sessions.follow(seen: nil, now: start + .seconds(2))
+        #expect(tab.agentState == nil)
+    }
+
+    @Test func aShellAtItsPromptIgnoresAStaleAgentTitle() throws {
+        sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first), host = try #require(hosts.all.first)
+        // ssh dropped mid-session: the title Claude set on the server is still there.
+        host.terminalTitle = "✳ Claude Code"
+        sessions.follow(seen: nil)
+        #expect(tab.agentState == nil)
+        host.runningProgram = "ssh"
+        sessions.follow(seen: nil)
+        #expect(tab.agentName == "claude")
+        #expect(tab.title == "ssh")
+    }
+
+    @Test func aWatchedTabIsFollowedWhateverRunsInIt() throws {
+        let start = ContinuousClock.now
+        sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first), host = try #require(hosts.all.first)
+        host.runningProgram = "make"
+        tab.watched = true
+        #expect(follow(host, seconds: 0..<4, working: true, from: start).isEmpty)
+        #expect(tab.agentState == .working)
+        #expect(tab.agentName == nil)
+        #expect(tab.title == "make")
+        #expect(follow(host, seconds: 4..<12, working: false, from: start) == [tab.id])
+        tab.watched = false
+        sessions.follow(seen: nil, now: start + .seconds(12))
+        #expect(tab.agentState == nil)
+    }
+
+    @Test func theLongestWaitingAgentIsSwitchedToOnceTypingStops() throws {
+        let start = ContinuousClock.now
+        let first = sessions.openLocal(URL(filePath: "/tmp")), second = sessions.openLocal(URL(filePath: "/tmp"))
+        let third = sessions.openLocal(URL(filePath: "/tmp"))
+        for host in hosts.all.prefix(2) { host.runningProgram = "claude" }
+        // Both work for six seconds; the second then stops, two seconds before the first.
+        for second in 0..<6 {
+            hosts.all[1].redraw()
+            _ = follow(hosts.all[0], seconds: second..<second + 1, working: true, from: start)
+        }
+        _ = follow(hosts.all[0], seconds: 6..<8, working: true, from: start)
+        _ = follow(hosts.all[0], seconds: 8..<13, working: false, from: start)
+        #expect(sessions.sessions.map(\.agentState) == [.needsYou, .needsYou, nil])
+        #expect(sessions.selected == third)
+        let now = start + .seconds(13)
+        #expect(sessions.tabToSwitchTo(lastTyped: nil, now: now) == second)
+        // Mid-command: not yet. Five seconds after the last key, it goes.
+        #expect(sessions.tabToSwitchTo(lastTyped: now - .seconds(4), now: now) == nil)
+        #expect(sessions.tabToSwitchTo(lastTyped: now - .seconds(5), now: now) == second)
+        // Sitting on a tab that itself waits (xpnd isn't in front, so it wasn't seen): no hopping between them.
+        sessions.selected = second
+        #expect(sessions.tabToSwitchTo(lastTyped: nil, now: now) == nil)
+        // Nothing waits: nothing to do.
+        sessions.selected = third
+        _ = sessions.follow(seen: first, now: now)
+        _ = sessions.follow(seen: second, now: now + .seconds(1))
+        #expect(sessions.tabToSwitchTo(lastTyped: nil, now: now + .seconds(1)) == nil)
+    }
+
+    @Test func theNotificationNamesTheAgentAndWhereItIs() {
+        let known = AgentNotifier.text(agent: "claude", tab: "xpnd", topic: "Fix the login")
+        #expect(known.title == "claude in xpnd needs you")
+        #expect(known.body == "Fix the login")
+        let watched = AgentNotifier.text(agent: nil, tab: "make", topic: nil)
+        #expect(watched.title == "make needs you")
+        #expect(watched.body == "")
+    }
+
+    @Test func theShellBelowOpensWhereTheTabIsAndTheKeyTogglesIt() throws {
+        let folder = FileManager.default.temporaryDirectory
+        let id = sessions.openLocal(URL(filePath: "/"))
+        let tab = try #require(sessions.sessions.first)
+        hosts.all[0].workingDirectory = folder.path // where the agent in it runs
+        #expect(sessions.offersShellBelow(tab))
+        // The key shows it, in that folder, and sends the keyboard there.
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: false) == true)
+        #expect(tab.belowShown && tab.keyboardBelow)
+        guard case .local(let directory)? = hosts.requests.last else { Issue.record("not a local shell"); return }
+        #expect(directory.standardizedFileURL == folder.standardizedFileURL)
+        // Pressed with the keyboard back in the agent: it goes below again, and nothing new starts.
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: false) == true)
+        #expect(hosts.all.count == 2)
+        // Pressed in the shell below: hidden, the keyboard back above, the shell still running.
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: true) == false)
+        #expect(!tab.belowShown && !tab.keyboardBelow)
+        #expect(tab.below != nil && !hosts.all[1].terminated)
+        // And the same shell comes back.
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: false) == true)
+        #expect(hosts.all.count == 2)
+    }
+
+    @Test func onAServerTheShellBelowRidesTheTabsLogin() throws {
+        let id = open("web")
+        let tab = try #require(sessions.sessions.first)
+        // Not logged in yet: there is nothing to share.
+        #expect(!sessions.offersShellBelow(tab))
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: false) == nil)
+        #expect(hosts.all.count == 1)
+        hosts.all[0].uploadSocket = "/tmp/xpnd-socket"
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: false) == true)
+        #expect(hosts.requests.last == .serverShell(socket: "/tmp/xpnd-socket"))
+        // A desktop has none.
+        let desktop = openDesktop("pc")
+        #expect(sessions.toggleShellBelow(desktop, keyboardIsBelow: false) == nil)
+    }
+
+    @Test func theShellBelowEndsWithItsOwnExitOrItsTab() throws {
+        let id = sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first)
+        sessions.toggleShellBelow(id, keyboardIsBelow: false)
+        // `exit` typed in it: the pane goes, and the key starts another.
+        hosts.all[1].exit(0)
+        #expect(tab.below == nil && !tab.belowShown && !tab.keyboardBelow)
+        #expect(sessions.sessions.count == 1)
+        sessions.toggleShellBelow(id, keyboardIsBelow: false)
+        #expect(hosts.all.count == 3)
+        // A busy shell below is asked about like a tab.
+        hosts.all[0].needsCloseConfirmation = false
+        hosts.all[2].needsCloseConfirmation = false
+        #expect(sessions.confirmCount == 0)
+        hosts.all[2].needsCloseConfirmation = true
+        #expect(sessions.confirmCount == 1)
+        // The tab's own shell ends: its companion goes with it.
+        hosts.all[0].exit(1)
+        #expect(hosts.all[2].terminated)
+        #expect(tab.below == nil)
+        // And closing a tab ends its shell below.
+        let other = sessions.openLocal(URL(filePath: "/tmp"))
+        sessions.toggleShellBelow(other, keyboardIsBelow: false)
+        sessions.close(other)
+        #expect(hosts.all.last?.terminated == true)
     }
 
     @Test func aConnectionNeverRunsInAnSSHTabOrWithNoSelection() {

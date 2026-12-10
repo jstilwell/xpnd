@@ -75,6 +75,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let cancelPasswordPhase: () -> Void
     private let connectionEditing: ConnectionEditing
     private let snippetEditing: SnippetEditing
+    private let agentNotifier = AgentNotifier()
+    /// When a key was last pressed anywhere in xpnd: the time only, never the key.
+    private var lastTyped: ContinuousClock.Instant?
 
     init(store: SnippetStore, connections: ConnectionStore, provider: @escaping @MainActor () -> any CredentialProvider,
          preferredAccount: @escaping @MainActor () -> String?, keysDirectory: URL,
@@ -90,6 +93,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 GhosttyTerminalHost(command: command)
             case .local(let directory):
                 GhosttyTerminalHost(directory: directory)
+            case .serverShell(let socket):
+                GhosttyTerminalHost(command: SSHCommand(arguments: ["ssh"] + SSHUpload.shellArguments(socket: socket)), sharesLogin: false)
             case .remoteDesktop(let config, let password, let gatewayPassword):
                 RDPHost(config: config, password: password, gatewayPassword: gatewayPassword, presentIn: { presenter })
             }
@@ -157,6 +162,52 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.delegate = self
         followTabs()
+        agentNotifier.showTab = { [weak self] in self?.showTab($0) }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.lastTyped = .now }
+            return event
+        }
+        Task { @MainActor [weak self] in
+            while self != nil, !Task.isCancelled {
+                self?.followAgents()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), and what Settings → Terminal →
+    /// Agents does when one begins to need the user.
+    private func followAgents() {
+        // Looking at a tab means xpnd in front, this window key, and no editor card over the terminal.
+        let looking = NSApp.isActive && window?.isKeyWindow == true && !model.editorShown
+        let needing = sessions.follow(seen: looking ? sessions.selected : nil)
+        let settings = AppSettings.shared
+        // Never under a card or a sheet: the tab's terminal would take the keyboard from it.
+        if settings.agentSwitchesTab, !model.editorShown, window?.attachedSheet == nil,
+           let id = sessions.tabToSwitchTo(lastTyped: lastTyped) {
+            sessions.selected = id
+        }
+        if settings.agentNotifications {
+            // One the switch just put in front of the user needs no banner.
+            for tab in sessions.sessions where needing.contains(tab.id) && !(looking && tab.id == sessions.selected) {
+                agentNotifier.post(for: tab.id, agent: tab.agentName, title: tab.title, topic: tab.agentTopic)
+            }
+        }
+        // Where the keyboard is in the tab being looked at, so coming back to the tab puts it there again.
+        if looking, let tab = sessions.selectedSession, let below = tab.below, let responder = window?.firstResponder as? NSView {
+            let isBelow = tab.belowShown && responder.isDescendant(of: below.view)
+            if tab.keyboardBelow != isBelow { tab.keyboardBelow = isBelow }
+        }
+        agentNotifier.withdraw(keeping: Set(sessions.sessions.filter { $0.agentState == .needsYou }.map(\.id)))
+    }
+
+    /// Goes to a tab, over any editor card, and gives it the keyboard.
+    func showTab(_ id: TerminalSession.ID) {
+        guard sessions.sessions.contains(where: { $0.id == id }) else { return }
+        sessions.selected = id
+        model.hideEditor()
+        show(selecting: nil)
+        sessions.focusSelected()
     }
 
     /// A downloaded copy in `bundleID`'s app (`FilesSettings.openingApp`); never the file type's default, which could run it.
@@ -197,6 +248,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             .sorted()
     }
 
+    /// The selected tab, while View → Show/Hide Shell Below applies to it.
+    var shellBelowTab: TerminalSession? {
+        guard window?.isVisible == true, let tab = sessions.selectedSession, tab.below != nil || sessions.offersShellBelow(tab) else { return nil }
+        return tab
+    }
+
     /// The selected tab, while View → Show/Hide Files applies to it.
     var filesTab: TerminalSession? {
         guard window?.isVisible == true, let tab = sessions.selectedSession, tab.offersFiles else { return nil }
@@ -230,12 +287,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func toggleSidebar() { model.toggleSidebar(hasTabs: !sessions.sessions.isEmpty, mode: AppSettings.shared.sidebarMode) }
     var sidebarShown: Bool { model.sidebarShowing(hasTabs: !sessions.sessions.isEmpty, mode: AppSettings.shared.sidebarMode) }
 
-    /// A local shell in the folder Settings names (home if it's gone), over any editor card.
+    /// A local shell, over any editor card: in the folder the selected shell tab is in, as other terminals' new
+    /// tabs are, else the one Settings names (home if it's gone).
     func openLocalTab() {
         model.hideEditor()
         show(selecting: nil)
         let home = FileManager.default.homeDirectoryForCurrentUser
-        sessions.openLocal(GhosttyTerminalHost.startDirectory(AppSettings.shared.builtInTerminal.startDirectory, home: home))
+        let start = sessions.selectedSession?.host.workingDirectory ?? AppSettings.shared.builtInTerminal.startDirectory
+        sessions.openLocal(GhosttyTerminalHost.startDirectory(start, home: home))
     }
 
     // The File and Edit menus. On failure the save message shows in the Details of what's selected.
@@ -280,7 +339,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// keeps its first responder after the app deactivates or another window (Settings, a panel) takes key.
     var focusedSessionKind: TerminalSession.Kind? {
         guard let window, window.isKeyWindow, let responder = window.firstResponder as? NSView else { return nil }
-        return sessions.sessions.first { responder.isDescendant(of: $0.host.view) }?.kind
+        return sessions.sessions.first {
+            responder.isDescendant(of: $0.host.view) || $0.below.map { responder.isDescendant(of: $0.view) } == true
+        }?.kind
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -333,14 +394,26 @@ private struct MainView: View {
     private var sidebar: some View {
         Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
                 searchPresented: $model.searching, expandedFolders: $model.expandedFolders, expandedGroups: $model.expandedGroups,
-                openSettings: openSettings, delete: askDelete)
+                openSettings: openSettings, delete: askDelete, showTab: showTab, duplicate: duplicate, closeTab: closeTab)
+    }
+
+    /// The sidebar's Terminals list closes a tab as the tab bar does.
+    private func closeTab(_ session: TerminalSession) {
+        confirmClose(session, in: sessions, editing: remoteEditing, window: session.host.view.window)
+    }
+
+    /// The Agents list's click: the tab, over any editor card, with the keyboard.
+    private func showTab(_ id: TerminalSession.ID) {
+        sessions.selected = id
+        model.hideEditor()
+        sessions.focusSelected()
     }
 
     /// The same sidebar over the terminal, with its own search field (a `.sidebar` search needs a split view column).
     private var floatingSidebar: some View {
         Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
                 searchPresented: $model.searching, expandedFolders: $model.expandedFolders, expandedGroups: $model.expandedGroups,
-                openSettings: openSettings, delete: askDelete, floating: true)
+                openSettings: openSettings, delete: askDelete, showTab: showTab, duplicate: duplicate, closeTab: closeTab, floating: true)
     }
 
     var body: some View {

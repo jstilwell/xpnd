@@ -274,6 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         viewMenu.items = [
             item("Hide Sidebar", #selector(toggleSidebar), "s", [.command, .control], target: self),
             item("Show Files", #selector(toggleFiles), "f", [.command, .option], target: self),
+            item("Show Shell Below", #selector(toggleShellBelow), "j", target: self),
         ]
         let windowMenu = NSMenu(title: "Window")
         windowMenu.items = [
@@ -407,6 +408,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item.title = tab?.filesShown == true ? "Hide Files" : "Show Files"
             return tab != nil
         }
+        if item.action == #selector(toggleShellBelow) {
+            let tab = mainWindow?.shellBelowTab
+            item.title = tab?.belowShown == true ? "Hide Shell Below" : "Show Shell Below"
+            return tab != nil
+        }
         guard let action = item.action, Self.desktopKeys.contains(action) else { return true }
         return MainWindowController.menuTakesKeys(focusedSessionKind: mainWindow?.focusedSessionKind)
     }
@@ -426,6 +432,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func toggleSidebar() {
         mainWindow?.toggleSidebar()
+    }
+
+    @objc private func toggleShellBelow() {
+        mainWindow?.sessions.toggleShellBelowSelected()
     }
 
     @objc private func toggleFiles() {

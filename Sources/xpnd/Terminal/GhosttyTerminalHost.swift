@@ -67,7 +67,60 @@ import GhosttyKit
     /// A local shell asks before it ends only when something runs in it; an ssh tab always asks.
     var needsCloseConfirmation: Bool {
         guard isLocal, !exited else { return !exited }
-        return !Self.isIdleShell(foreground: foregroundName, shell: getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) })
+        return !Self.isIdleShell(foreground: foregroundName, shell: Self.loginShell)
+    }
+
+    private static var loginShell: String? { getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) } }
+
+    var runningProgram: String? {
+        guard isLocal, !exited, let process = Self.program(foreground: foregroundName, shell: Self.loginShell) else { return nil }
+        return Self.programName(argv0: Self.argv0(of: foregroundPID), processName: process)
+    }
+
+    /// A process's argv[0], which `ps -c` shows the last part of.
+    static func argv0(of pid: pid_t) -> String? {
+        var mib = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard pid > 0, sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
+        // argc, the executable's path, NULs, then argv[0].
+        let bytes = buffer.prefix(size).dropFirst(MemoryLayout<Int32>.size)
+        guard let pathEnd = bytes.firstIndex(of: 0) else { return nil }
+        let name = String(decoding: bytes[pathEnd...].drop { $0 == 0 }.prefix { $0 != 0 }, as: UTF8.self)
+        return name.isEmpty ? nil : name
+    }
+
+    /// The name a tab shows for a program: the last part of argv[0], as `ps -c` has it, when that is one plain word;
+    /// else the process name. The process name alone is the executable file's, which for Claude Code is its version
+    /// ("2.1.337"), for a Node tool `node`, and for make `gnumake`. For display and telling agents apart only: what
+    /// a password or a socket depends on stays on the process name (`foregroundName`).
+    static func programName(argv0: String?, processName: String) -> String {
+        guard let argv0 else { return processName }
+        let last = URL(filePath: argv0).lastPathComponent
+        let name = last.hasPrefix("-") ? String(last.dropFirst()) : last // a login shell's
+        let plain = !name.isEmpty && name.count <= 32
+            && !name.unicodeScalars.contains { $0 == " " || $0.properties.generalCategory == .control }
+        return plain ? name : processName
+    }
+
+    var workingDirectory: String? {
+        guard isLocal, !exited else { return nil }
+        return Self.workingDirectory(of: foregroundPID)
+    }
+
+    /// A process's current folder; nil for one that's gone or another user's (`sudo vim`).
+    static func workingDirectory(of pid: pid_t) -> String? {
+        var info = proc_vnodepathinfo()
+        guard pid > 0, proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, Int32(MemoryLayout<proc_vnodepathinfo>.size)) > 0 else { return nil }
+        let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return path.isEmpty ? nil : path
+    }
+
+    /// What a shell tab's title shows in place of its folder: the foreground program, nil at the prompt or when unknown.
+    static func program(foreground: String?, shell: String?) -> String? {
+        guard let foreground, !isIdleShell(foreground: foreground, shell: shell) else { return nil }
+        return foreground
     }
 
     /// A connection picked while this local shell sits at its prompt runs here, as if typed: the line is cleared
@@ -97,10 +150,13 @@ import GhosttyKit
         !isLocal || foreground == "ssh"
     }
 
+    private var foregroundPID: pid_t {
+        surfaceView?.surface.map { pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid($0)) } ?? 0
+    }
+
     /// The name of the terminal's foreground process, nil when unknown.
     private var foregroundName: String? {
-        guard let surface = surfaceView?.surface else { return nil }
-        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(surface))
+        let pid = foregroundPID
         var name = [CChar](repeating: 0, count: 256)
         return pid > 0 && proc_name(pid, &name, UInt32(name.count)) > 0 ? String(cString: name) : nil
     }
@@ -125,8 +181,10 @@ import GhosttyKit
         return label
     }
 
-    init(command: SSHCommand) {
+    /// `sharesLogin` false: the command rides another tab's socket (the shell below), so it gets none of its own.
+    init(command: SSHCommand, sharesLogin: Bool = true) {
         isLocal = false
+        if !sharesLogin { sockets = SocketStage(current: nil) }
         let command = sockets.current.map { SSHUpload.multiplexed(command, socket: $0) } ?? command
         var environment = SSHExec.environment(
             arguments: Array(command.arguments.dropFirst()), statusFile: statusFile,
@@ -182,6 +240,17 @@ import GhosttyKit
         onExit?(status)
     }
 
+    var terminalTitle: String? { exited ? nil : surfaceView?.title }
+    var lastInput: ContinuousClock.Instant? { surfaceView?.lastKeyDown }
+
+    /// Only a hash of the text leaves here: nothing the screen shows is kept.
+    func screenSnapshot() -> ScreenSnapshot? {
+        guard !exited, let surface = surfaceView?.surface else { return nil }
+        let size = ghostty_surface_size(surface)
+        guard size.rows > 0, let text = Self.screenText(surface, columns: Int(size.columns), throughRow: Int(size.rows) - 1) else { return nil }
+        return ScreenSnapshot(columns: Int(size.columns), rows: Int(size.rows), digest: text.hashValue)
+    }
+
     /// The screen above and including the prompt a password last went to, so one prompt never gets two.
     private var lastPasswordScreen: String?
 
@@ -205,11 +274,16 @@ import GhosttyKit
         ghostty_surface_ime_point(surface, &x, &y, &width, &height)
         let size = ghostty_surface_size(surface)
         guard let row = cursorRow(imeBottom: y, cellHeight: height, padding: padding), row < Int(size.rows) else { return nil }
+        return screenText(surface, columns: Int(size.columns), throughRow: row)
+    }
+
+    /// The active screen's text from the top to the end of `row`.
+    private static func screenText(_ surface: ghostty_surface_t, columns: Int, throughRow row: Int) -> String? {
         let selection = ghostty_selection_s(
             top_left: ghostty_point_s(tag: GHOSTTY_POINT_ACTIVE, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0),
             bottom_right: ghostty_point_s(
                 tag: GHOSTTY_POINT_ACTIVE, coord: GHOSTTY_POINT_COORD_EXACT,
-                x: UInt32(max(Int(size.columns) - 1, 0)), y: UInt32(row)),
+                x: UInt32(max(columns - 1, 0)), y: UInt32(row)),
             rectangle: false)
         var text = ghostty_text_s()
         guard ghostty_surface_read_text(surface, selection, &text) else { return nil }

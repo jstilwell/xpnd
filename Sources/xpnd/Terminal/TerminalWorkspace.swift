@@ -27,6 +27,8 @@ struct TerminalWorkspace: View {
     @AppStorage("filesDrawerWidth") private var drawerWidth = 280.0
     /// The width when a resize drag began.
     @State private var dragStartWidth: Double?
+    @AppStorage("shellBelowHeight") private var belowHeight = 220.0
+    @State private var dragStartHeight: Double?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,26 +39,35 @@ struct TerminalWorkspace: View {
                 // Both fill the tab: the terminal pads itself in its own background (Settings → Terminal), and a
                 // desktop has its notch, inside the id, so a tab switch resets the hover. The Files drawer sits beside it.
                 HStack(spacing: 0) {
-                    TerminalHostView(view: session.host.view, focus: session.host.focusView)
-                        .overlay {
-                            // A desktop draws black until it's up, and through an automatic retry.
-                            if session.kind == .remoteDesktop, session.state == .running, !session.host.isEstablished {
-                                ProgressView("Connecting…").controlSize(.large).foregroundStyle(.white).colorScheme(.dark)
+                    VStack(spacing: 0) {
+                        TerminalHostView(view: session.host.view, focus: session.keyboardBelow && session.belowShown ? nil : session.host.focusView)
+                            .overlay {
+                                // A desktop draws black until it's up, and through an automatic retry.
+                                if session.kind == .remoteDesktop, session.state == .running, !session.host.isEstablished {
+                                    ProgressView("Connecting…").controlSize(.large).foregroundStyle(.white).colorScheme(.dark)
+                                }
                             }
-                        }
-                        .overlay(alignment: .top) { notch(session) }
-                        .overlay(alignment: .top) {
-                            if let offer = session.passwordOffer { offerBanner(offer, session) } else { copiedBanner(session) }
-                        }
-                        .overlay(alignment: .bottom) {
-                            VStack(spacing: 6) {
-                                uploadBanner(session)
-                                editBanner(session)
+                            .overlay(alignment: .top) { notch(session) }
+                            .overlay(alignment: .top) {
+                                if let offer = session.passwordOffer { offerBanner(offer, session) } else { copiedBanner(session) }
                             }
-                            .padding(.bottom, 10)
+                            .overlay(alignment: .bottom) {
+                                VStack(spacing: 6) {
+                                    uploadBanner(session)
+                                    editBanner(session)
+                                }
+                                .padding(.bottom, 10)
+                            }
+                            .id(session.id)
+                        // The shell below (⌘J): under the tab's terminal, which shrinks, so its last lines stay in view.
+                        if session.belowShown, let below = session.below {
+                            belowHandle
+                            TerminalHostView(view: below.view, focus: session.keyboardBelow ? below.focusView : nil)
+                                .frame(height: belowHeight)
+                                .id(ObjectIdentifier(below))
                         }
-                        .id(session.id)
-                        .overlay(alignment: .leading) { edgeOverlay }
+                    }
+                    .overlay(alignment: .leading) { edgeOverlay }
                     if AppSettings.shared.files.enabled, session.filesShown {
                         drawerHandle
                         FilesDrawer(session: session, fileSessions: fileSessions, editing: editing, connectionName: connectionName)
@@ -221,6 +232,25 @@ struct TerminalWorkspace: View {
             .accessibilityHidden(true)
     }
 
+    /// The top edge of the shell below: drag to resize it.
+    private var belowHandle: some View {
+        Divider()
+            .overlay {
+                Color.clear
+                    .frame(height: 8)
+                    .contentShape(Rectangle())
+                    .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .onChanged { drag in
+                            let start = dragStartHeight ?? belowHeight
+                            dragStartHeight = start
+                            belowHeight = min(600, max(100, start - drag.translation.height))
+                        }
+                        .onEnded { _ in dragStartHeight = nil })
+            }
+            .accessibilityHidden(true)
+    }
+
     /// Send Password (⌘⇧P), or for an automatic offer a note that it goes in at the prompt.
     private func offerBanner(_ offer: PasswordOffer, _ session: TerminalSession) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -262,7 +292,19 @@ struct TerminalWorkspace: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
-                    ForEach(sessions.sessions) { tab($0) }
+                    if AppSettings.shared.tabsInSidebar {
+                        // The tabs are in the sidebar: the bar names the one showing, for when the sidebar is hidden.
+                        if let session = sessions.selectedSession {
+                            HStack(spacing: 6) {
+                                TabIcon(session: session)
+                                Text(session.title).lineLimit(1)
+                            }
+                            .padding(.horizontal, 8)
+                            .accessibilityElement(children: .combine)
+                        }
+                    } else {
+                        ForEach(sessions.sessions) { tab($0) }
+                    }
                     Button { duplicate(nil) } label: {
                         Image(systemName: "plus").frame(width: 24, height: 24)
                     }
@@ -273,17 +315,29 @@ struct TerminalWorkspace: View {
                 .padding(.horizontal, 6)
             }
             if let session = sessions.selectedSession {
-                // Polled, like the drawer: the button follows the tab's login, which nothing observes.
+                // Polled, like the drawer: the buttons follow the tab's login, which nothing observes.
                 TimelineView(.periodic(from: .now, by: 2)) { _ in
-                    if session.offersFiles {
-                        Button { session.filesShown.toggle() } label: {
-                            Image(systemName: session.filesShown ? "folder.fill" : "folder").frame(width: 28, height: 24)
+                    // In a row: bare in a TimelineView they stack, and an SSH tab (which has both) made the bar taller.
+                    HStack(spacing: 0) {
+                        if session.below != nil || sessions.offersShellBelow(session) {
+                            Button { sessions.toggleShellBelowSelected() } label: {
+                                Image(systemName: session.belowShown ? "rectangle.bottomthird.inset.filled" : "rectangle.split.1x2")
+                                    .frame(width: 28, height: 24)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(session.belowShown ? "Hide Shell Below (⌘J)" : "Show Shell Below: a second shell in this tab, in the same place (⌘J)")
+                            .accessibilityLabel(session.belowShown ? "Hide Shell Below" : "Show Shell Below")
                         }
-                        .buttonStyle(.borderless)
-                        .help(session.filesShown ? "Hide Files (⌥⌘F)" : "Show Files: browse and edit this server's files (⌥⌘F)")
-                        .accessibilityLabel(session.filesShown ? "Hide Files" : "Show Files")
-                        .padding(.trailing, 6)
+                        if session.offersFiles {
+                            Button { session.filesShown.toggle() } label: {
+                                Image(systemName: session.filesShown ? "folder.fill" : "folder").frame(width: 28, height: 24)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(session.filesShown ? "Hide Files (⌥⌘F)" : "Show Files: browse and edit this server's files (⌥⌘F)")
+                            .accessibilityLabel(session.filesShown ? "Hide Files" : "Show Files")
+                        }
                     }
+                    .padding(.trailing, 6)
                 }
             }
         }
@@ -292,43 +346,38 @@ struct TerminalWorkspace: View {
 
     private func tab(_ session: TerminalSession) -> some View {
         let isSelected = session.id == sessions.selected
-        return HStack(spacing: 6) {
+        return HStack(spacing: 0) {
             Button { sessions.selected = session.id } label: {
                 HStack(spacing: 6) {
-                    // The colour goes on the icon: as text, yellow or green is unreadable on a light bar.
-                    Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal")
-                        .foregroundStyle(session.color?.ui ?? Color.secondary)
-                    Text(session.name).lineLimit(1)
+                    TabIcon(session: session)
+                    Text(session.title).lineLimit(1)
+                    // Its state after the name, in a slot that is there while idle too, so the tab keeps its width.
+                    if let state = session.agentState { AgentGlyph(state: state).frame(width: 16, height: 12) }
                     if !session.isLive {
                         Text("ended").font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                // The tab's padding is the button's, with a shape: a plain button takes clicks only on its icon and
+                // letters (a probe: 22 pt of a 73 pt "~" tab), not the gaps or the padding around them.
+                .padding(.leading, 10)
+                .padding(.trailing, 6)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
             }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             Button { close(session) } label: { Image(systemName: "xmark").font(.caption).padding(3) }
                 .buttonStyle(HoverButtonStyle())
-                .accessibilityLabel("Close \(session.name)")
+                .accessibilityLabel("Close \(session.title)")
+                .padding(.trailing, 7)
         }
         .buttonStyle(.plain)
-        .padding(.leading, 10)
-        .padding(.trailing, 7)
-        .padding(.vertical, 4)
         .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.2))
                         : hoveredTab == session.id ? AnyShapeStyle(.primary.opacity(0.06)) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: 6))
         .onHover { inside in
             if inside { hoveredTab = session.id } else if hoveredTab == session.id { hoveredTab = nil }
         }
-        .contextMenu {
-            Button("Duplicate") { duplicate(session.connectionID) }
-            if sessions.canUpload(session.id) {
-                Button("Upload File…") {
-                    sessions.selected = session.id
-                    sessions.chooseFilesToUpload(to: session.id)
-                }
-            }
-            Button("Close") { close(session) }
-        }
+        .contextMenu { TabMenu(session: session, sessions: sessions, duplicate: duplicate) { close(session) } }
     }
 
     private func endedBar(_ text: String, _ session: TerminalSession, reconnect: @escaping () -> Void) -> some View {
@@ -399,16 +448,71 @@ extension TerminalSessions {
         view.window?.makeFirstResponder(view)
     }
 
-    /// Takes the keyboard from the selected tab's terminal, if it has it.
+    /// Takes the keyboard from the selected tab's terminal (or its shell below), if it has it.
     func resignFocus() {
-        guard let view = selectedSession?.host.view, let window = view.window,
-              (window.firstResponder as? NSView)?.isDescendant(of: view) == true else { return }
+        guard let session = selectedSession, let window = session.host.view.window, let responder = window.firstResponder as? NSView,
+              responder.isDescendant(of: session.host.view) || session.below.map({ responder.isDescendant(of: $0.view) }) == true
+        else { return }
         window.makeFirstResponder(nil)
+    }
+
+    /// ⌘J, View → Show Shell Below and the tab bar's button, for the selected tab: `toggleShellBelow`, with the
+    /// keyboard following. A shell just shown takes the keyboard as it joins the window (`TerminalHostView`).
+    func toggleShellBelowSelected() {
+        guard let session = selectedSession else { return }
+        let window = session.host.view.window
+        let responder = window?.firstResponder as? NSView
+        let isBelow = session.below.map { responder?.isDescendant(of: $0.view) == true } ?? false
+        guard let toBelow = toggleShellBelow(session.id, keyboardIsBelow: isBelow) else { return }
+        if let view = toBelow ? session.below?.focusView : session.host.focusView, view.window != nil {
+            window?.makeFirstResponder(view)
+        }
     }
 }
 
 /// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
 /// asks to be terminated.
+/// A tab's icon: the agent's own when one runs in it, else a terminal or a desktop. The connection's colour goes on
+/// the icon: as text, yellow or green is unreadable on a light bar.
+struct TabIcon: View {
+    let session: TerminalSession
+
+    var body: some View {
+        Group {
+            if session.agentState != nil {
+                AgentIcon(agent: session.agentName, color: session.color?.ui ?? Color.secondary)
+            } else {
+                Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal")
+                    .foregroundStyle(session.color?.ui ?? Color.secondary)
+            }
+        }
+        .frame(width: 18)
+    }
+}
+
+/// A tab's menu, on its chip in the tab bar and on its row in the sidebar.
+struct TabMenu: View {
+    let session: TerminalSession
+    let sessions: TerminalSessions
+    let duplicate: (Connection.ID?) -> Void
+    let close: () -> Void
+
+    var body: some View {
+        Button("Duplicate") { duplicate(session.connectionID) }
+        // For what xpnd doesn't recognise by itself: another agent, a long build.
+        if session.kind == .terminal, session.isLive, session.agentName == nil {
+            Button(session.watched ? "Stop Watching" : "Watch This Tab") { session.watched.toggle() }
+        }
+        if sessions.canUpload(session.id) {
+            Button("Upload File…") {
+                sessions.selected = session.id
+                sessions.chooseFilesToUpload(to: session.id)
+            }
+        }
+        Button("Close", action: close)
+    }
+}
+
 @MainActor func confirmClose(_ session: TerminalSession, in sessions: TerminalSessions, editing: RemoteEditing, window: NSWindow?) {
     let servers = session.connections
         .filter { TerminalSessions.lastTab(of: $0, closing: session.id, in: sessions.sessions) && editing.hasUnsent($0) }
@@ -437,8 +541,8 @@ extension TerminalSessions {
 /// is when a tab is opened or selected.
 private struct TerminalHostView: NSViewRepresentable {
     let view: NSView
-    /// The view in `view` that takes the keyboard.
-    let focus: NSView
+    /// The view in `view` that takes the keyboard as it joins the window; nil leaves the keyboard where it is.
+    let focus: NSView?
 
     func makeNSView(context: Context) -> FocusingContainer {
         let container = FocusingContainer()

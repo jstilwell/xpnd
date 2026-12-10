@@ -19,6 +19,13 @@ enum SSHUpload {
         SSHCommand(arguments: Array(command.arguments.prefix(1)) + ["-M", "-S", socket] + command.arguments.dropFirst())
     }
 
+    /// ssh's arguments for another shell on the server a tab is logged in to, over that tab's `socket` (the shell
+    /// below, ⌘J). As with scp: no config, no login of its own, a placeholder host, and no command, so nothing of the
+    /// user's is in it and the server starts its login shell.
+    static func shellArguments(socket: String) -> [String] {
+        ["-F", "/dev/null", "-o", "ControlMaster=no", "-o", "ControlPath=" + socket, "-o", "BatchMode=yes", "--", "xpnd"]
+    }
+
     enum Problem: Error, Equatable { case controlCharacter, notFiles }
 
     static func arguments(_ files: [URL], to directory: String, socket: String) throws(Problem) -> [String] {
