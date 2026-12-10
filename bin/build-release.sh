@@ -54,10 +54,16 @@ if [ "$UPLOAD" = true ]; then
         exit 1
     fi
     # Fail before the long build. The login covers several accounts, so name the one with the bucket.
-    if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-        echo -e "${RED}Error: set CLOUDFLARE_ACCOUNT_ID to the account holding the ${UPDATES_BUCKET} bucket.${NC}"
+    # It may live in the gitignored .env, which is read for that one line, never run as a script.
+    if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ] && [ -f .env ]; then
+        CLOUDFLARE_ACCOUNT_ID=$(sed -n 's/^CLOUDFLARE_ACCOUNT_ID=//p' .env | tail -n 1)
+    fi
+    if [[ ! "${CLOUDFLARE_ACCOUNT_ID:-}" =~ ^[0-9a-f]{32}$ ]]; then
+        echo -e "${RED}Error: set CLOUDFLARE_ACCOUNT_ID to the account holding the ${UPDATES_BUCKET} bucket,${NC}"
+        echo "in the environment or as a line in .env: CLOUDFLARE_ACCOUNT_ID=<32 hex digits>"
         exit 1
     fi
+    export CLOUDFLARE_ACCOUNT_ID
     if ! $WRANGLER r2 bucket info "$UPDATES_BUCKET" > /dev/null 2>&1; then
         echo -e "${RED}Error: can't reach the ${UPDATES_BUCKET} R2 bucket. Sign in with: npx wrangler login${NC}"
         exit 1
