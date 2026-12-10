@@ -49,6 +49,8 @@ struct Sidebar: View {
     let openSettings: () -> Void
     /// Deletes an item, asking first when there is something to lose.
     let delete: (SidebarItem) -> Void
+    /// Goes to a tab: the Agents list's click.
+    var showTab: (TerminalSession.ID) -> Void = { _ in }
     /// Over the terminal (mouse-over mode): its search field is its own, not the split view's.
     var floating = false
     @State private var search = ""
@@ -71,6 +73,7 @@ struct Sidebar: View {
 
     private var list: some View {
         List(selection: $selection) {
+            agentsSection
             connectionsSection
             snippetsSection
         }
@@ -107,6 +110,22 @@ struct Sidebar: View {
                     .help("Settings")
             }
             .padding(6)
+        }
+    }
+
+    /// Every tab with an agent (or watched), on this Mac or a server: where it is, what it says it's working on, and
+    /// its state. A click goes to the tab. Gone while searching, which is for connections and snippets.
+    @ViewBuilder private var agentsSection: some View {
+        let tabs = sessions.agentTabs
+        if !tabs.isEmpty, !searching {
+            Section {
+                ForEach(tabs) { tab in
+                    Button { showTab(tab.id) } label: { AgentRow(tab: tab) }.buttonStyle(.plain)
+                }
+            } header: {
+                Text("Agents")
+            }
+            .collapsible(false)
         }
     }
 
@@ -413,6 +432,38 @@ struct Sidebar: View {
 /// The sidebar items a drag carries; any other text is ignored.
 private func sidebarItems(_ texts: [String]) -> [SidebarItem] {
     texts.compactMap(SidebarItem.init(dragText:))
+}
+
+/// One agent's tab in the sidebar. The whole row takes the click (a plain button's label needs the shape).
+private struct AgentRow: View {
+    let tab: TerminalSession
+
+    var body: some View {
+        if let state = tab.agentState {
+            HStack(spacing: 6) {
+                AgentGlyph(state: state, color: tab.color?.ui ?? Color.secondary).frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tab.title).lineLimit(1)
+                    Text(tab.agentTopic ?? tab.agentName ?? "watched").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                // The time is read from the clock, so it needs its own tick.
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text(Self.stateText(state, since: tab.agentSince, now: .now))
+                        .font(.callout).monospacedDigit()
+                        .foregroundStyle(state == .needsYou ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
+            }
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// "needs you · 2m".
+    static func stateText(_ state: AgentWatch.State, since: ContinuousClock.Instant?, now: ContinuousClock.Instant) -> String {
+        guard let since else { return AgentGlyph.text(state) }
+        return "\(AgentGlyph.text(state)) · \(AgentWatch.elapsedText(now - since))"
+    }
 }
 
 private func sidebarRow(_ title: String, detail: String?, symbol: String, color: ItemColor? = nil, connected: Bool = false) -> some View {

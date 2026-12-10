@@ -164,7 +164,12 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
         case GHOSTTY_ACTION_RING_BELL:
             onMain { NSSound.beep() }
             return true
-        case GHOSTTY_ACTION_RENDER, GHOSTTY_ACTION_SET_TITLE, GHOSTTY_ACTION_PWD, GHOSTTY_ACTION_CELL_SIZE,
+        case GHOSTTY_ACTION_SET_TITLE:
+            // The program's own title: an agent's says what it's on (`AgentWatch`). Shown, never logged.
+            let title = action.action.set_title.title.flatMap { AgentWatch.cleanTitle(String(cString: $0)) }
+            onMain { GhosttyRuntime.shared.view(view.raw)?.title = title }
+            return true
+        case GHOSTTY_ACTION_RENDER, GHOSTTY_ACTION_PWD, GHOSTTY_ACTION_CELL_SIZE,
              GHOSTTY_ACTION_COLOR_CHANGE, GHOSTTY_ACTION_RENDERER_HEALTH, GHOSTTY_ACTION_CONFIG_CHANGE:
             return true
         default:

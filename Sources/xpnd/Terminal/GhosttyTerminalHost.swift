@@ -207,6 +207,17 @@ import GhosttyKit
         onExit?(status)
     }
 
+    var terminalTitle: String? { exited ? nil : surfaceView?.title }
+    var lastInput: ContinuousClock.Instant? { surfaceView?.lastKeyDown }
+
+    /// Only a hash of the text leaves here: nothing the screen shows is kept.
+    func screenSnapshot() -> ScreenSnapshot? {
+        guard !exited, let surface = surfaceView?.surface else { return nil }
+        let size = ghostty_surface_size(surface)
+        guard size.rows > 0, let text = Self.screenText(surface, columns: Int(size.columns), throughRow: Int(size.rows) - 1) else { return nil }
+        return ScreenSnapshot(columns: Int(size.columns), rows: Int(size.rows), digest: text.hashValue)
+    }
+
     /// The screen above and including the prompt a password last went to, so one prompt never gets two.
     private var lastPasswordScreen: String?
 
@@ -230,11 +241,16 @@ import GhosttyKit
         ghostty_surface_ime_point(surface, &x, &y, &width, &height)
         let size = ghostty_surface_size(surface)
         guard let row = cursorRow(imeBottom: y, cellHeight: height, padding: padding), row < Int(size.rows) else { return nil }
+        return screenText(surface, columns: Int(size.columns), throughRow: row)
+    }
+
+    /// The active screen's text from the top to the end of `row`.
+    private static func screenText(_ surface: ghostty_surface_t, columns: Int, throughRow row: Int) -> String? {
         let selection = ghostty_selection_s(
             top_left: ghostty_point_s(tag: GHOSTTY_POINT_ACTIVE, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0),
             bottom_right: ghostty_point_s(
                 tag: GHOSTTY_POINT_ACTIVE, coord: GHOSTTY_POINT_COORD_EXACT,
-                x: UInt32(max(Int(size.columns) - 1, 0)), y: UInt32(row)),
+                x: UInt32(max(columns - 1, 0)), y: UInt32(row)),
             rectangle: false)
         var text = ghostty_text_s()
         guard ghostty_surface_read_text(surface, selection, &text) else { return nil }

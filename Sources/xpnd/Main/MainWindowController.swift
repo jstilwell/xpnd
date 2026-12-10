@@ -157,6 +157,28 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.delegate = self
         followTabs()
+        Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled {
+                self.followAgents()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`).
+    private func followAgents() {
+        // Looking at a tab means xpnd in front, this window key, and no editor card over the terminal.
+        let looking = NSApp.isActive && window?.isKeyWindow == true && !model.editorShown
+        sessions.follow(seen: looking ? sessions.selected : nil)
+    }
+
+    /// Goes to a tab, over any editor card, and gives it the keyboard.
+    func showTab(_ id: TerminalSession.ID) {
+        guard sessions.sessions.contains(where: { $0.id == id }) else { return }
+        sessions.selected = id
+        model.hideEditor()
+        show(selecting: nil)
+        sessions.focusSelected()
     }
 
     /// A downloaded copy in `bundleID`'s app (`FilesSettings.openingApp`); never the file type's default, which could run it.
@@ -335,14 +357,21 @@ private struct MainView: View {
     private var sidebar: some View {
         Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
                 searchPresented: $model.searching, expandedFolders: $model.expandedFolders, expandedGroups: $model.expandedGroups,
-                openSettings: openSettings, delete: askDelete)
+                openSettings: openSettings, delete: askDelete, showTab: showTab)
+    }
+
+    /// The Agents list's click: the tab, over any editor card, with the keyboard.
+    private func showTab(_ id: TerminalSession.ID) {
+        sessions.selected = id
+        model.hideEditor()
+        sessions.focusSelected()
     }
 
     /// The same sidebar over the terminal, with its own search field (a `.sidebar` search needs a split view column).
     private var floatingSidebar: some View {
         Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
                 searchPresented: $model.searching, expandedFolders: $model.expandedFolders, expandedGroups: $model.expandedGroups,
-                openSettings: openSettings, delete: askDelete, floating: true)
+                openSettings: openSettings, delete: askDelete, showTab: showTab, floating: true)
     }
 
     var body: some View {

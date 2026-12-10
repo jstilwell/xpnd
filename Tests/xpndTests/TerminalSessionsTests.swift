@@ -23,6 +23,13 @@ import Testing
     var needsCloseConfirmation = true
     var uploadSocket: String?
     var runningProgram: String?
+    var workingDirectory: String?
+    var terminalTitle: String?
+    var screen: ScreenSnapshot?
+    func screenSnapshot() -> ScreenSnapshot? { screen }
+    var lastInput: ContinuousClock.Instant?
+    /// A screen that differs from the last one, as an agent at work shows.
+    func redraw() { screen = ScreenSnapshot(columns: 80, rows: 24, digest: (screen?.digest ?? 0) + 1) }
     /// A local shell at its prompt takes a typed line.
     var takesLines = false
     var lines: [String] = []
@@ -136,21 +143,109 @@ import Testing
         #expect(session.filesConnectionID == session.connectionID)
     }
 
-    @Test func aShellTabIsTitledForTheProgramItRuns() throws {
+    @Test func aShellTabIsTitledForItsProgramElseItsFolder() throws {
         sessions.openLocal(URL(filePath: "/tmp"))
         let tab = try #require(sessions.sessions.first), host = try #require(hosts.all.first)
         #expect(tab.title == "tmp")
         host.runningProgram = "vim"
-        sessions.followPrograms()
+        sessions.follow(seen: nil)
         #expect(tab.title == "vim")
+        // Back at the prompt after a cd: the folder it's in now.
         host.runningProgram = nil
-        sessions.followPrograms()
-        #expect(tab.title == "tmp")
-        // An ended tab is back to its own name, whatever its host still says.
+        host.workingDirectory = "/usr/local/share"
+        sessions.follow(seen: nil)
+        #expect(tab.title == "share")
+        // An ended tab keeps its last folder, whatever its host still says.
         host.runningProgram = "vim"
         host.exit(1)
-        sessions.followPrograms()
-        #expect(tab.title == "tmp")
+        sessions.follow(seen: nil)
+        #expect(tab.title == "share")
+    }
+
+    /// Follows once a second from `second`, redrawing the host's screen before each check when `working`.
+    private func follow(_ host: FakeHost, seconds: Range<Int>, working: Bool, seen: TerminalSession.ID? = nil,
+                        from start: ContinuousClock.Instant) -> [TerminalSession.ID] {
+        seconds.flatMap { second in
+            if working { host.redraw() }
+            return sessions.follow(seen: seen, now: start + .seconds(second))
+        }
+    }
+
+    @Test func anAgentsTabIsFollowedUntilTheAgentExits() throws {
+        let start = ContinuousClock.now
+        sessions.openLocal(URL(filePath: "/tmp"))
+        let other = sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first), host = try #require(hosts.all.first)
+        #expect(tab.agentState == nil)
+        host.runningProgram = "claude"
+        host.workingDirectory = "/Users/someone/code/xpnd"
+        host.terminalTitle = "◐ Fix the login"
+        #expect(follow(host, seconds: 0..<4, working: true, from: start).isEmpty)
+        #expect(tab.agentState == .working)
+        #expect(tab.agentName == "claude")
+        #expect(tab.agentTopic == "Fix the login")
+        // Told apart by its folder; the glyph says it's an agent.
+        #expect(tab.title == "xpnd")
+        #expect(sessions.agentTabs.map(\.id) == [tab.id])
+        // It stops: once the screen has been still for four seconds, the tab says so, once.
+        #expect(follow(host, seconds: 4..<12, working: false, seen: other, from: start) == [tab.id])
+        #expect(tab.agentState == .needsYou)
+        // Selecting it (and looking) answers it.
+        #expect(follow(host, seconds: 12..<13, working: false, seen: tab.id, from: start).isEmpty)
+        #expect(tab.agentState == .idle)
+        // The agent exits: an ordinary shell tab again.
+        host.runningProgram = nil
+        #expect(follow(host, seconds: 13..<14, working: false, from: start).isEmpty)
+        #expect(tab.agentState == nil)
+        #expect(tab.agentName == nil)
+        #expect(tab.agentTopic == nil)
+        #expect(sessions.agentTabs.isEmpty)
+    }
+
+    @Test func anAgentOnAServerIsKnownByItsTitle() throws {
+        let start = ContinuousClock.now
+        let id = open("web")
+        let tab = try #require(sessions.sessions.first { $0.id == id }), host = try #require(hosts.all.first)
+        sessions.follow(seen: nil, now: start)
+        #expect(tab.agentState == nil)
+        host.terminalTitle = "✳ Claude Code"
+        sessions.follow(seen: nil, now: start + .seconds(1))
+        #expect(tab.agentName == "claude")
+        #expect(tab.agentState == .idle)
+        #expect(tab.title == "web")
+        // Claude exits and clears its title.
+        host.terminalTitle = nil
+        sessions.follow(seen: nil, now: start + .seconds(2))
+        #expect(tab.agentState == nil)
+    }
+
+    @Test func aShellAtItsPromptIgnoresAStaleAgentTitle() throws {
+        sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first), host = try #require(hosts.all.first)
+        // ssh dropped mid-session: the title Claude set on the server is still there.
+        host.terminalTitle = "✳ Claude Code"
+        sessions.follow(seen: nil)
+        #expect(tab.agentState == nil)
+        host.runningProgram = "ssh"
+        sessions.follow(seen: nil)
+        #expect(tab.agentName == "claude")
+        #expect(tab.title == "ssh")
+    }
+
+    @Test func aWatchedTabIsFollowedWhateverRunsInIt() throws {
+        let start = ContinuousClock.now
+        sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first), host = try #require(hosts.all.first)
+        host.runningProgram = "make"
+        tab.watched = true
+        #expect(follow(host, seconds: 0..<4, working: true, from: start).isEmpty)
+        #expect(tab.agentState == .working)
+        #expect(tab.agentName == nil)
+        #expect(tab.title == "make")
+        #expect(follow(host, seconds: 4..<12, working: false, from: start) == [tab.id])
+        tab.watched = false
+        sessions.follow(seen: nil, now: start + .seconds(12))
+        #expect(tab.agentState == nil)
     }
 
     @Test func aConnectionNeverRunsInAnSSHTabOrWithNoSelection() {

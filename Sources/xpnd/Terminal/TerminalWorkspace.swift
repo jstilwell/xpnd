@@ -84,11 +84,9 @@ struct TerminalWorkspace: View {
         .onChange(of: settings) { applySettings() }
         .onChange(of: colorScheme) { applySettings() }
         .task {
-            // A login coming up isn't observable, so the drawer's open-on-connect is polled, like its button;
-            // so is the program a shell tab runs.
+            // A login coming up isn't observable, so the drawer's open-on-connect is polled, like its button.
             while !Task.isCancelled {
                 sessions.openFilesOnLogin(AppSettings.shared.files)
-                sessions.followPrograms()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -298,8 +296,16 @@ struct TerminalWorkspace: View {
             Button { sessions.selected = session.id } label: {
                 HStack(spacing: 6) {
                     // The colour goes on the icon: as text, yellow or green is unreadable on a light bar.
-                    Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal")
-                        .foregroundStyle(session.color?.ui ?? Color.secondary)
+                    // An agent's state takes the icon's place, at one width so the tab doesn't shift as it changes.
+                    Group {
+                        if let state = session.agentState {
+                            AgentGlyph(state: state, color: session.color?.ui ?? Color.secondary)
+                        } else {
+                            Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal")
+                                .foregroundStyle(session.color?.ui ?? Color.secondary)
+                        }
+                    }
+                    .frame(width: 18)
                     Text(session.title).lineLimit(1)
                     if !session.isLive {
                         Text("ended").font(.caption).foregroundStyle(.secondary)
@@ -327,6 +333,10 @@ struct TerminalWorkspace: View {
         }
         .contextMenu {
             Button("Duplicate") { duplicate(session.connectionID) }
+            // For what xpnd doesn't recognise by itself: another agent, a long build.
+            if session.kind == .terminal, session.isLive, session.agentName == nil {
+                Button(session.watched ? "Stop Watching" : "Watch This Tab") { session.watched.toggle() }
+            }
             if sessions.canUpload(session.id) {
                 Button("Upload File…") {
                     sessions.selected = session.id

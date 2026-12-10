@@ -12,6 +12,10 @@ import GhosttyKit
     /// libghostty's scrollbar: `total` rows of scrollback and screen, `len` of them shown from row `offset` down.
     struct Scrollbar: Equatable, Sendable { var total, offset, len: UInt64 }
     var onScrollbar: ((Scrollbar) -> Void)?
+    /// The title the program set (OSC 0/2), cleaned (`AgentWatch.cleanTitle`); nil for none.
+    var title: String?
+    /// When a key was last pressed here: the time only, never the key.
+    private(set) var lastKeyDown: ContinuousClock.Instant?
     private var pointer: UnsafeMutableRawPointer { Unmanaged.passUnretained(self).toOpaque() }
     private var markedText = NSMutableAttributedString()
     /// Non-nil while `keyDown` runs `interpretKeyEvents`: text the input method committed for this key.
@@ -141,6 +145,7 @@ import GhosttyKit
     // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
+        lastKeyDown = .now
         guard let surface else { return interpretKeyEvents([event]) }
         // Option-as-Alt and friends: the modifiers that should make the character.
         let translated = Self.flags(ghostty_surface_key_translation_mods(surface, Self.mods(event.modifierFlags)))
