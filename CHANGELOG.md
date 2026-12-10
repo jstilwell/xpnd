@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.15.0 - 12-10-2026
 
 ### Added
 - **Agents**: a tab running an AI coding agent shows the agent's icon (Claude's, when the Claude app is installed) and the folder it's in, then what it's doing: moving dots while it works, an orange dot when it's waiting for you. The sidebar gets an Agents list of every such tab, on this Mac or a server, with what each says it's working on, its state and for how long; click one to go to its tab. xpnd tells from the tab's own screen (it keeps changing while an agent works), so it needs no setup and works over SSH. Claude Code is recognised here and on servers, Codex and others by name on this Mac; for anything else, right-click the tab and choose Watch This Tab (a long build works too).
