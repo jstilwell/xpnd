@@ -53,6 +53,8 @@ enum TabRequest: Equatable {
     var uploadSocket: String? { get }
     /// Files dropped on `view`, when `uploadSocket` let it take them.
     var onDropFiles: (([URL]) -> Void)? { get set }
+    /// The program a local shell is running, for the tab's title; nil at its prompt, and for every other tab.
+    var runningProgram: String? { get }
 }
 
 extension TerminalHost {
@@ -75,6 +77,7 @@ extension TerminalHost {
     func run(_ line: String) -> Bool { false }
     func sharing(_ command: SSHCommand) -> SSHCommand { command }
     var uploadSocket: String? { nil }
+    var runningProgram: String? { nil }
 
     var onDropFiles: (([URL]) -> Void)? {
         get { nil }
@@ -154,6 +157,10 @@ extension TerminalHost {
         kind == .terminal && host.uploadSocket != nil ? connectionID ?? runConnectionID : nil
     }
     let name: String
+    /// What a shell tab is running now (`TerminalSessions.followPrograms`); nil at its prompt.
+    fileprivate(set) var program: String?
+    /// The tab's label: the running program, as other terminals show it, else `name`.
+    var title: String { program ?? name }
     let color: ItemColor?
     let host: any TerminalHost
     fileprivate(set) var state = State.running
@@ -254,6 +261,15 @@ extension TerminalHost {
             guard let socket = session.host.uploadSocket, session.filesOpenedFor != socket else { continue }
             session.filesOpenedFor = socket
             if settings.enabled, settings.openOnConnect { session.filesShown = true }
+        }
+    }
+
+    /// Each shell tab's title follows the program it runs.
+    // shortcut: polled each second, so a title lags its program by up to that; upgrade if libghostty reports foreground changes
+    func followPrograms() {
+        for session in sessions {
+            let program = session.isLive ? session.host.runningProgram : nil
+            if session.program != program { session.program = program } // an equal write would still redraw the tab bar
         }
     }
 

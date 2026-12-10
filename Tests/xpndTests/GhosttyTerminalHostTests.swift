@@ -68,6 +68,12 @@ import Testing
         #expect(!GhosttyTerminalHost.isIdleShell(foreground: "zsh", shell: nil))
     }
 
+    @Test func aTabIsTitledForAProgramNotItsShell() {
+        #expect(GhosttyTerminalHost.program(foreground: "vim", shell: "/bin/zsh") == "vim")
+        #expect(GhosttyTerminalHost.program(foreground: "-zsh", shell: "/bin/zsh") == nil)
+        #expect(GhosttyTerminalHost.program(foreground: nil, shell: "/bin/zsh") == nil)
+    }
+
     @Test func cursorRowFromIMEPoint() {
         // 4 pt padding, 16 pt cells: row 0's bottom is at 20, row 2's at 52.
         #expect(GhosttyTerminalHost.cursorRow(imeBottom: 20, cellHeight: 16, padding: 4) == 0)

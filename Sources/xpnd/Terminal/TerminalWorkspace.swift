@@ -84,9 +84,11 @@ struct TerminalWorkspace: View {
         .onChange(of: settings) { applySettings() }
         .onChange(of: colorScheme) { applySettings() }
         .task {
-            // A login coming up isn't observable, so the drawer's open-on-connect is polled, like its button.
+            // A login coming up isn't observable, so the drawer's open-on-connect is polled, like its button;
+            // so is the program a shell tab runs.
             while !Task.isCancelled {
                 sessions.openFilesOnLogin(AppSettings.shared.files)
+                sessions.followPrograms()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -298,7 +300,7 @@ struct TerminalWorkspace: View {
                     // The colour goes on the icon: as text, yellow or green is unreadable on a light bar.
                     Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal")
                         .foregroundStyle(session.color?.ui ?? Color.secondary)
-                    Text(session.name).lineLimit(1)
+                    Text(session.title).lineLimit(1)
                     if !session.isLive {
                         Text("ended").font(.caption).foregroundStyle(.secondary)
                     }
@@ -313,7 +315,7 @@ struct TerminalWorkspace: View {
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             Button { close(session) } label: { Image(systemName: "xmark").font(.caption).padding(3) }
                 .buttonStyle(HoverButtonStyle())
-                .accessibilityLabel("Close \(session.name)")
+                .accessibilityLabel("Close \(session.title)")
                 .padding(.trailing, 7)
         }
         .buttonStyle(.plain)

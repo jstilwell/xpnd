@@ -22,6 +22,7 @@ import Testing
     func disconnect(_ reason: String?) { onDisconnect?(reason) }
     var needsCloseConfirmation = true
     var uploadSocket: String?
+    var runningProgram: String?
     /// A local shell at its prompt takes a typed line.
     var takesLines = false
     var lines: [String] = []
@@ -133,6 +134,23 @@ import Testing
         #expect(session.filesConnectionID == nil)
         hosts.all[0].uploadSocket = "/tmp/w.sock"
         #expect(session.filesConnectionID == session.connectionID)
+    }
+
+    @Test func aShellTabIsTitledForTheProgramItRuns() throws {
+        sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first), host = try #require(hosts.all.first)
+        #expect(tab.title == "tmp")
+        host.runningProgram = "vim"
+        sessions.followPrograms()
+        #expect(tab.title == "vim")
+        host.runningProgram = nil
+        sessions.followPrograms()
+        #expect(tab.title == "tmp")
+        // An ended tab is back to its own name, whatever its host still says.
+        host.runningProgram = "vim"
+        host.exit(1)
+        sessions.followPrograms()
+        #expect(tab.title == "tmp")
     }
 
     @Test func aConnectionNeverRunsInAnSSHTabOrWithNoSelection() {

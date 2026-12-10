@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed
+- A shell tab is named for the program running in it (`vim`, `ssh`, `claude`), and for its folder again at the prompt, as other terminals do. A connection's tab keeps the connection's name.
+
 ### Fixed
 - Clicking a tab only selected it on its icon or the letters of its name: the space between and around them did nothing, so a short tab such as `~` could take several tries. The whole tab selects now.
 

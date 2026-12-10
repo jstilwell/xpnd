@@ -67,7 +67,19 @@ import GhosttyKit
     /// A local shell asks before it ends only when something runs in it; an ssh tab always asks.
     var needsCloseConfirmation: Bool {
         guard isLocal, !exited else { return !exited }
-        return !Self.isIdleShell(foreground: foregroundName, shell: getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) })
+        return !Self.isIdleShell(foreground: foregroundName, shell: Self.loginShell)
+    }
+
+    private static var loginShell: String? { getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) } }
+
+    var runningProgram: String? {
+        isLocal && !exited ? Self.program(foreground: foregroundName, shell: Self.loginShell) : nil
+    }
+
+    /// What a shell tab's title shows in place of its folder: the foreground program, nil at the prompt or when unknown.
+    static func program(foreground: String?, shell: String?) -> String? {
+        guard let foreground, !isIdleShell(foreground: foreground, shell: shell) else { return nil }
+        return foreground
     }
 
     /// A connection picked while this local shell sits at its prompt runs here, as if typed: the line is cleared
