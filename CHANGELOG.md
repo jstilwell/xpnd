@@ -4,7 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+- **Agents**: a tab running an AI coding agent shows what the agent is doing in place of its icon: moving dots while it works, an orange dot when it's waiting for you, a sparkle when it's idle. The sidebar gets an Agents list of every such tab, on this Mac or a server, with what each says it's working on, its state and for how long; click one to go to its tab. xpnd tells from the tab's own screen (it keeps changing while an agent works), so it needs no setup and works over SSH. Claude Code is recognised here and on servers, Codex and others by name on this Mac; for anything else, right-click the tab and choose Watch This Tab (a long build works too).
+- A notification when an agent in a tab you're not looking at starts waiting for you; click it to go to the tab. Settings → Terminal → Agents turns it off, and can also switch to that tab by itself, but only once you've typed nothing in xpnd for 5 seconds, so it never cuts in on a command.
+- **Shell below** (⌘J, View → Show Shell Below, or the button in the tab bar): a second shell under the tab's terminal, for running a command beside an agent without leaving its tab. It opens in the folder the agent is in; press ⌘J again in it to hide it (it keeps running), and drag its top edge to resize. On an SSH tab it's a second shell on the server over the tab's own login, with no second password, starting in your home folder.
+
 ### Changed
+- A shell tab's name follows the folder it's in now, not the one it opened in.
 - A new terminal tab (the +, or ⌘T) opens in the folder the selected shell tab is in, so a second shell beside an agent or an editor starts where that is. With an SSH or desktop tab selected, or no tab, it opens in the Settings → Terminal folder as before.
 - A shell tab is named for the program running in it (`vim`, `ssh`, `claude`), and for its folder again at the prompt, as other terminals do. A connection's tab keeps the connection's name.
 

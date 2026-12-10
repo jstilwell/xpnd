@@ -148,9 +148,18 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   theme file for Settings' previews. `MainWindowController` owns `TerminalSessions` and shows `TerminalWorkspace`
   (tab bar, ended bar, shortcuts, `confirmTerminate`) when any exist, with the editor as an overlay card. With none and
   nothing selected it still shows, its + over `StartPage` (New Terminal, `ConnectionFilter.shortlist`).
-  A shell tab's label is `TerminalSession.title`: the foreground program (`TerminalHost.runningProgram`, polled each
-  second by `TerminalSessions.followPrograms`), else the folder it opened in. A new local tab starts in the selected
-  shell tab's `TerminalHost.workingDirectory` (the foreground process's folder, from `proc_pidinfo`).
+  A shell tab's label is `TerminalSession.title`: the foreground program (`TerminalHost.runningProgram`), else the
+  folder it's in. A new local tab starts in the selected shell tab's `TerminalHost.workingDirectory` (the foreground
+  process's folder, from `proc_pidinfo`).
+  Agents: `MainWindowController` calls `TerminalSessions.follow` each second, which reads every terminal tab's
+  program, folder and title, and for a tab with an agent (`AgentWatch.agent`: a process name, or Claude Code's title,
+  which crosses SSH) or one marked Watch This Tab, runs its `AgentWatch`: a state machine over `ScreenSnapshot`s (the
+  screen's size and a hash of its text), where changes on consecutive checks mean working and `quiet` seconds of
+  stillness after that mean it needs the user. Typing, a resize and a single redraw aren't work. `AgentGlyph` draws
+  the state on the tab and in the sidebar's Agents list; `AgentNotifier` posts and withdraws the notification, and
+  `tabToSwitchTo` is the optional switch (never within `typingPause` of a key, from the controller's key-down clock).
+  The shell below (`TerminalSession.below`, `toggleShellBelow`) is a second host under the tab's terminal: a local
+  shell in the tab's folder, or `TabRequest.serverShell`, ssh over the tab's own socket (`SSHUpload.shellArguments`).
   Uploads (`TerminalUpload.swift`): every Ghostty host has a socket in the temporary folder (`SSHUpload.socketPath`),
   and its ssh, or the one a shell tab runs for a pick (`TerminalHost.sharing`), is that socket's master (`-M -S`).
   A Finder drop on `GhosttyScrollView` (only while the socket is up) or Upload File… (tab and sidebar menus) asks

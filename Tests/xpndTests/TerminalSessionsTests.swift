@@ -51,7 +51,10 @@ import Testing
     }
 }
 
-@MainActor private final class HostLog { var all: [FakeHost] = [] }
+@MainActor private final class HostLog {
+    var all: [FakeHost] = []
+    var requests: [TabRequest] = []
+}
 
 @MainActor @Suite struct TerminalSessionsTests {
     private let hosts = HostLog()
@@ -59,8 +62,9 @@ import Testing
 
     init() {
         let log = hosts
-        sessions = TerminalSessions { _ in
+        sessions = TerminalSessions { request in
             let host = FakeHost()
+            log.requests.append(request)
             log.all.append(host)
             return host
         }
@@ -284,6 +288,71 @@ import Testing
         let watched = AgentNotifier.text(agent: nil, tab: "make", topic: nil)
         #expect(watched.title == "make needs you")
         #expect(watched.body == "")
+    }
+
+    @Test func theShellBelowOpensWhereTheTabIsAndTheKeyTogglesIt() throws {
+        let folder = FileManager.default.temporaryDirectory
+        let id = sessions.openLocal(URL(filePath: "/"))
+        let tab = try #require(sessions.sessions.first)
+        hosts.all[0].workingDirectory = folder.path // where the agent in it runs
+        #expect(sessions.offersShellBelow(tab))
+        // The key shows it, in that folder, and sends the keyboard there.
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: false) == true)
+        #expect(tab.belowShown && tab.keyboardBelow)
+        guard case .local(let directory)? = hosts.requests.last else { Issue.record("not a local shell"); return }
+        #expect(directory.standardizedFileURL == folder.standardizedFileURL)
+        // Pressed with the keyboard back in the agent: it goes below again, and nothing new starts.
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: false) == true)
+        #expect(hosts.all.count == 2)
+        // Pressed in the shell below: hidden, the keyboard back above, the shell still running.
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: true) == false)
+        #expect(!tab.belowShown && !tab.keyboardBelow)
+        #expect(tab.below != nil && !hosts.all[1].terminated)
+        // And the same shell comes back.
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: false) == true)
+        #expect(hosts.all.count == 2)
+    }
+
+    @Test func onAServerTheShellBelowRidesTheTabsLogin() throws {
+        let id = open("web")
+        let tab = try #require(sessions.sessions.first)
+        // Not logged in yet: there is nothing to share.
+        #expect(!sessions.offersShellBelow(tab))
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: false) == nil)
+        #expect(hosts.all.count == 1)
+        hosts.all[0].uploadSocket = "/tmp/xpnd-socket"
+        #expect(sessions.toggleShellBelow(id, keyboardIsBelow: false) == true)
+        #expect(hosts.requests.last == .serverShell(socket: "/tmp/xpnd-socket"))
+        // A desktop has none.
+        let desktop = openDesktop("pc")
+        #expect(sessions.toggleShellBelow(desktop, keyboardIsBelow: false) == nil)
+    }
+
+    @Test func theShellBelowEndsWithItsOwnExitOrItsTab() throws {
+        let id = sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first)
+        sessions.toggleShellBelow(id, keyboardIsBelow: false)
+        // `exit` typed in it: the pane goes, and the key starts another.
+        hosts.all[1].exit(0)
+        #expect(tab.below == nil && !tab.belowShown && !tab.keyboardBelow)
+        #expect(sessions.sessions.count == 1)
+        sessions.toggleShellBelow(id, keyboardIsBelow: false)
+        #expect(hosts.all.count == 3)
+        // A busy shell below is asked about like a tab.
+        hosts.all[0].needsCloseConfirmation = false
+        hosts.all[2].needsCloseConfirmation = false
+        #expect(sessions.confirmCount == 0)
+        hosts.all[2].needsCloseConfirmation = true
+        #expect(sessions.confirmCount == 1)
+        // The tab's own shell ends: its companion goes with it.
+        hosts.all[0].exit(1)
+        #expect(hosts.all[2].terminated)
+        #expect(tab.below == nil)
+        // And closing a tab ends its shell below.
+        let other = sessions.openLocal(URL(filePath: "/tmp"))
+        sessions.toggleShellBelow(other, keyboardIsBelow: false)
+        sessions.close(other)
+        #expect(hosts.all.last?.terminated == true)
     }
 
     @Test func aConnectionNeverRunsInAnSSHTabOrWithNoSelection() {

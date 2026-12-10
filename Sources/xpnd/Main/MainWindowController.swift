@@ -93,6 +93,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 GhosttyTerminalHost(command: command)
             case .local(let directory):
                 GhosttyTerminalHost(directory: directory)
+            case .serverShell(let socket):
+                GhosttyTerminalHost(command: SSHCommand(arguments: ["ssh"] + SSHUpload.shellArguments(socket: socket)), sharesLogin: false)
             case .remoteDesktop(let config, let password, let gatewayPassword):
                 RDPHost(config: config, password: password, gatewayPassword: gatewayPassword, presentIn: { presenter })
             }
@@ -166,8 +168,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             return event
         }
         Task { @MainActor [weak self] in
-            while let self, !Task.isCancelled {
-                self.followAgents()
+            while self != nil, !Task.isCancelled {
+                self?.followAgents()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -190,6 +192,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             for tab in sessions.sessions where needing.contains(tab.id) && !(looking && tab.id == sessions.selected) {
                 agentNotifier.post(for: tab.id, agent: tab.agentName, title: tab.title, topic: tab.agentTopic)
             }
+        }
+        // Where the keyboard is in the tab being looked at, so coming back to the tab puts it there again.
+        if looking, let tab = sessions.selectedSession, let below = tab.below, let responder = window?.firstResponder as? NSView {
+            let isBelow = tab.belowShown && responder.isDescendant(of: below.view)
+            if tab.keyboardBelow != isBelow { tab.keyboardBelow = isBelow }
         }
         agentNotifier.withdraw(keeping: Set(sessions.sessions.filter { $0.agentState == .needsYou }.map(\.id)))
     }
@@ -239,6 +246,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         return Dictionary(grouping: remoteEditing.edited.values, by: \.connectionID)
             .compactMap { id, copies in (!withTabs || tabs.contains(id)) && remoteEditing.hasUnsent(id) ? copies.first?.connectionName : nil }
             .sorted()
+    }
+
+    /// The selected tab, while View → Show/Hide Shell Below applies to it.
+    var shellBelowTab: TerminalSession? {
+        guard window?.isVisible == true, let tab = sessions.selectedSession, tab.below != nil || sessions.offersShellBelow(tab) else { return nil }
+        return tab
     }
 
     /// The selected tab, while View → Show/Hide Files applies to it.
@@ -326,7 +339,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// keeps its first responder after the app deactivates or another window (Settings, a panel) takes key.
     var focusedSessionKind: TerminalSession.Kind? {
         guard let window, window.isKeyWindow, let responder = window.firstResponder as? NSView else { return nil }
-        return sessions.sessions.first { responder.isDescendant(of: $0.host.view) }?.kind
+        return sessions.sessions.first {
+            responder.isDescendant(of: $0.host.view) || $0.below.map { responder.isDescendant(of: $0.view) } == true
+        }?.kind
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

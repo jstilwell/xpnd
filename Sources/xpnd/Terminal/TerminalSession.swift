@@ -14,6 +14,8 @@ enum TabRequest: Equatable {
     case remoteDesktop(RDPSessionConfig, password: String, gatewayPassword: String?)
     /// The user's login shell in `directory`, with no connection.
     case local(directory: URL)
+    /// Another shell on the server a tab is logged in to, over that tab's own connection-sharing socket.
+    case serverShell(socket: String)
 
     var kind: TerminalSession.Kind {
         if case .remoteDesktop = self { .remoteDesktop } else { .terminal }
@@ -180,6 +182,13 @@ extension TerminalHost {
         return place ?? name
     }
 
+    /// The shell below this tab's terminal (⌘J): a second one in the same place, for a command beside an agent.
+    /// It lives while hidden, and ends with the tab or its own `exit`.
+    fileprivate(set) var below: (any TerminalHost)?
+    fileprivate(set) var belowShown = false
+    /// Where the keyboard goes when this tab is next shown: the shell below, else its own terminal.
+    var keyboardBelow = false
+
     /// Watch This Tab, from its menu: followed like an agent whatever runs in it (an agent xpnd doesn't know, a build).
     var watched = false
     /// What the tab's agent is doing, while it has one or is watched; nil for every other tab.
@@ -239,7 +248,9 @@ extension TerminalHost {
 
     var liveCount: Int { sessions.filter(\.isLive).count }
     /// The live tabs closing the window or quitting asks about; a shell at its prompt goes quietly.
-    var confirmCount: Int { sessions.filter { $0.isLive && $0.host.needsCloseConfirmation }.count }
+    var confirmCount: Int {
+        sessions.filter { $0.isLive && ($0.host.needsCloseConfirmation || $0.below?.needsCloseConfirmation == true) }.count
+    }
     /// Connections with a running session; one read per list lets SwiftUI track every session's state.
     var liveConnectionIDs: Set<Connection.ID> { Set(sessions.filter(\.isLive).compactMap(\.connectionID)) }
     /// The ones actually connected, for the sidebar's dot; a connecting tab is only live, so it can be cancelled.
@@ -341,6 +352,54 @@ extension TerminalHost {
         return directory.standardizedFileURL == home ? "~" : directory.lastPathComponent
     }
 
+    /// Whether a tab can have a shell below: a live terminal that is a shell on this Mac, or logged in to a server.
+    func offersShellBelow(_ session: TerminalSession) -> Bool {
+        session.kind == .terminal && session.isLive && (session.connectionID == nil || session.host.uploadSocket != nil)
+    }
+
+    /// ⌘J for the tab `id`. Shows its shell below (starting one first) and sends the keyboard there; with the
+    /// keyboard already there, hides it and sends the keyboard back. Returns where the keyboard goes, true for
+    /// below; nil when the tab can't have one.
+    /// On a server it is a second shell over the tab's own login, which starts in the home folder; on this Mac it
+    /// starts where the tab's shell, or the agent running in it, is.
+    // shortcut: a server's shell starts in ~, since no command is sent with a path in it; type the cd there if that's wanted
+    @discardableResult
+    func toggleShellBelow(_ id: TerminalSession.ID, keyboardIsBelow: Bool) -> Bool? {
+        guard let session = sessions.first(where: { $0.id == id }) else { return nil }
+        if session.belowShown, keyboardIsBelow {
+            session.belowShown = false
+            session.keyboardBelow = false
+            return false
+        }
+        if session.below == nil {
+            guard offersShellBelow(session) else { return nil }
+            let request: TabRequest = if let socket = session.host.uploadSocket {
+                .serverShell(socket: socket)
+            } else {
+                .local(directory: GhosttyTerminalHost.startDirectory(
+                    session.host.workingDirectory, home: FileManager.default.homeDirectoryForCurrentUser))
+            }
+            let host = makeHost(request)
+            // Its own `exit`, or the server's end of it, closes the pane.
+            host.onExit = { [weak self, weak session] _ in
+                guard let self, let session else { return }
+                dropShellBelow(session)
+                if selected == session.id { focusSelected() }
+            }
+            session.below = host
+        }
+        session.belowShown = true
+        session.keyboardBelow = true
+        return true
+    }
+
+    private func dropShellBelow(_ session: TerminalSession) {
+        session.below?.terminate()
+        session.below = nil
+        session.belowShown = false
+        session.keyboardBelow = false
+    }
+
     /// How long after a key xpnd waits before it changes tabs by itself.
     static let typingPause: Duration = .seconds(5)
 
@@ -440,6 +499,7 @@ extension TerminalHost {
     func close(_ id: TerminalSession.ID) {
         guard let session = sessions.first(where: { $0.id == id }) else { return }
         if session.needsTerminating { session.host.terminate() }
+        dropShellBelow(session)
         remove(id)
     }
 
@@ -454,6 +514,7 @@ extension TerminalHost {
         for session in sessions {
             session.passwordOffer?.finish(sent: false)
             if session.needsTerminating { session.host.terminate() }
+            dropShellBelow(session)
         }
         sessions = []
         selected = nil
@@ -465,6 +526,7 @@ extension TerminalHost {
 
     private func ended(_ id: TerminalSession.ID, _ status: Int32?) {
         guard let session = sessions.first(where: { $0.id == id }) else { return }
+        dropShellBelow(session) // it was this terminal's companion
         if status == 0 { remove(id) } else { session.state = .ended(status) }
     }
 

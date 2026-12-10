@@ -150,8 +150,10 @@ import GhosttyKit
         return label
     }
 
-    init(command: SSHCommand) {
+    /// `sharesLogin` false: the command rides another tab's socket (the shell below), so it gets none of its own.
+    init(command: SSHCommand, sharesLogin: Bool = true) {
         isLocal = false
+        if !sharesLogin { sockets = SocketStage(current: nil) }
         let command = sockets.current.map { SSHUpload.multiplexed(command, socket: $0) } ?? command
         var environment = SSHExec.environment(
             arguments: Array(command.arguments.dropFirst()), statusFile: statusFile,
