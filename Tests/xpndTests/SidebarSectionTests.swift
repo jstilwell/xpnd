@@ -1,4 +1,7 @@
+import CoreTransferable
+import Foundation
 import Testing
+import UniformTypeIdentifiers
 @testable import xpnd
 
 @Suite struct SidebarSectionTests {
@@ -22,12 +25,14 @@ import Testing
         #expect(SidebarSection.moving(.agents, onto: .agents, in: order) == order)
     }
 
-    @Test func aHeadingsDragIsNoRowsDrag() {
-        for section in SidebarSection.allCases {
-            #expect(SidebarSection(dragText: section.dragText) == section)
-            #expect(SidebarItem(dragText: section.dragText) == nil)
-        }
-        #expect(SidebarSection(dragText: "xpnd-sidebar:section:bogus") == nil)
-        #expect(SidebarSection(dragText: "terminals") == nil)
+    /// A heading's drag must not be text: the rows' lists take text between rows, and a heading dropped there crashed.
+    @Test func aHeadingsDragIsNotText() async throws {
+        // Reading a Transferable's types needs macOS 15.2; xpnd builds for 14.
+        guard #available(macOS 15.2, *) else { return }
+        let types = SidebarSection.agents.exportedContentTypes()
+        #expect(types == [.json])
+        #expect(!types.contains { $0.conforms(to: .plainText) })
+        let data = try await SidebarSection.agents.exported(as: .json)
+        #expect(try JSONDecoder().decode(SidebarSection.self, from: data) == .agents)
     }
 }

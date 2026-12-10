@@ -62,6 +62,8 @@ struct Sidebar: View {
     @State private var search = ""
     /// The group a drag is over (its "into" target), so it highlights.
     @State private var targetedGroup: SnippetGroup.ID?
+    /// The heading a dragged heading is over.
+    @State private var targetedSection: SidebarSection?
     @Environment(\.undoManager) private var undoManager
 
     private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -130,23 +132,35 @@ struct Sidebar: View {
         if shows(.agents) {
             Section {
                 heading(.agents) { EmptyView() }
+                // With the tabs in the sidebar these rows are the agents' tabs, so they close and highlight as one.
+                let asTabs = AppSettings.shared.tabsInSidebar
                 ForEach(sessions.agentTabs) { tab in
-                    Button { showTab(tab.id) } label: { AgentRow(tab: tab) }.buttonStyle(.plain)
+                    TabRow(tab: tab, selected: asTabs && tab.id == sessions.selected, show: { showTab(tab.id) },
+                           close: asTabs ? { closeTab(tab) } : nil) { AgentRow(tab: tab) }
+                        .contextMenu { TabMenu(session: tab, sessions: sessions, duplicate: duplicate) { closeTab(tab) } }
                 }
             }
         }
     }
 
     /// The open tabs as a list, in place of the tab bar's chips (Settings → Terminal → Show tabs in the sidebar).
+    /// A tab with an agent in it is under Agents instead, not in both.
     @ViewBuilder private var terminalsSection: some View {
         if shows(.terminals) {
             Section {
                 heading(.terminals) {
                     Button("New Terminal Tab", systemImage: "plus") { duplicate(nil) }.help("New Terminal Tab (⌘T)")
                 }
-                ForEach(sessions.sessions) { tab in
-                    TerminalRow(tab: tab, selected: tab.id == sessions.selected, show: { showTab(tab.id) }, close: { closeTab(tab) })
-                        .contextMenu { TabMenu(session: tab, sessions: sessions, duplicate: duplicate) { closeTab(tab) } }
+                ForEach(sessions.sessions.filter { $0.agentState == nil }) { tab in
+                    TabRow(tab: tab, selected: tab.id == sessions.selected, show: { showTab(tab.id) }, close: { closeTab(tab) }) {
+                        HStack(spacing: 6) {
+                            TabIcon(session: tab)
+                            Text(tab.title).lineLimit(1)
+                            if !tab.isLive { Text("ended").font(.caption).foregroundStyle(.secondary) }
+                            Spacer(minLength: 4)
+                        }
+                    }
+                    .contextMenu { TabMenu(session: tab, sessions: sessions, duplicate: duplicate) { closeTab(tab) } }
                 }
             }
         }
@@ -156,7 +170,7 @@ struct Sidebar: View {
     /// and snippets.
     private func shows(_ section: SidebarSection) -> Bool {
         switch section {
-        case .terminals: AppSettings.shared.tabsInSidebar && !sessions.sessions.isEmpty && !searching
+        case .terminals: AppSettings.shared.tabsInSidebar && !searching && sessions.sessions.contains { $0.agentState == nil }
         case .agents: !sessions.agentTabs.isEmpty && !searching
         case .connections, .snippets: true
         }
@@ -234,7 +248,7 @@ struct Sidebar: View {
     private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
 
     /// A section's heading, with its "+" at the right: the section's first row. Dropping one heading on another
-    /// puts its section there; VoiceOver gets the same as two actions.
+    /// puts its section there (the only place a heading's drag is taken); VoiceOver gets the same as two actions.
     private func heading<Control: View>(_ section: SidebarSection, @ViewBuilder control: () -> Control) -> some View {
         HStack {
             Text(section.title)
@@ -247,12 +261,13 @@ struct Sidebar: View {
         }
         .font(.subheadline.weight(.semibold))
         .contentShape(Rectangle())
-        .draggable(section.dragText)
-        .dropDestination(for: String.self) { texts, _ in
-            guard let dragged = texts.lazy.compactMap(SidebarSection.init(dragText:)).first else { return false }
+        .draggable(section)
+        .dropDestination(for: SidebarSection.self) { dragged, _ in
+            guard let dragged = dragged.first else { return false }
             AppSettings.shared.sidebarSections = SidebarSection.moving(dragged, onto: section, in: AppSettings.shared.sidebarSections)
             return true
-        }
+        } isTargeted: { targetedSection = $0 ? section : targetedSection == section ? nil : targetedSection }
+        .background(targetedSection == section ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
     }
 
     /// One step among the sections that show.
@@ -485,31 +500,28 @@ private func sidebarItems(_ texts: [String]) -> [SidebarItem] {
     texts.compactMap(SidebarItem.init(dragText:))
 }
 
-/// One tab in the sidebar's Terminals list, as its chip in the tab bar shows it. The whole row takes the click.
-private struct TerminalRow: View {
+/// A tab as a sidebar row, under Terminals or Agents: its label takes the click, with the tab's × after it and the
+/// highlight on the one showing.
+private struct TabRow<Label: View>: View {
     let tab: TerminalSession
     let selected: Bool
     let show: () -> Void
-    let close: () -> Void
+    /// nil: no × (an agent's row while the tabs are across the top).
+    let close: (() -> Void)?
+    @ViewBuilder let label: Label
 
     var body: some View {
         HStack(spacing: 0) {
             Button(action: show) {
-                HStack(spacing: 6) {
-                    TabIcon(session: tab)
-                    Text(tab.title).lineLimit(1)
-                    if !tab.isLive { Text("ended").font(.caption).foregroundStyle(.secondary) }
-                    Spacer(minLength: 4)
-                    if let state = tab.agentState, state != .idle { AgentGlyph(state: state) }
-                }
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
+                label.padding(.vertical, 4).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            Button(action: close) { Image(systemName: "xmark").font(.caption).padding(3) }
-                .buttonStyle(HoverButtonStyle())
-                .accessibilityLabel("Close \(tab.title)")
+            if let close {
+                Button(action: close) { Image(systemName: "xmark").font(.caption).padding(3) }
+                    .buttonStyle(HoverButtonStyle())
+                    .accessibilityLabel("Close \(tab.title)")
+            }
         }
         // The highlight reaches past the text on both sides, which stays in line with the rows around it.
         .padding(.horizontal, 6)

@@ -1,8 +1,10 @@
+import CoreTransferable
 import Foundation
+import UniformTypeIdentifiers
 
 /// The sidebar's sections, listed in their default order. The user drags a heading to reorder them
 /// (`AppSettings.sidebarSections`); Terminals shows only with "Show tabs in the sidebar" on.
-enum SidebarSection: String, CaseIterable, Sendable {
+enum SidebarSection: String, CaseIterable, Sendable, Codable, Transferable {
     case terminals, agents, connections, snippets
 
     var title: String {
@@ -14,14 +16,11 @@ enum SidebarSection: String, CaseIterable, Sendable {
         }
     }
 
-    /// Carried by a heading's drag. No `SidebarItem` parses it, so a heading dropped on a row does nothing.
-    var dragText: String { "xpnd-sidebar:section:" + rawValue }
-
-    init?(dragText: String) {
-        let prefix = "xpnd-sidebar:section:"
-        guard dragText.hasPrefix(prefix) else { return nil }
-        self.init(rawValue: String(dragText.dropFirst(prefix.count)))
-    }
+    /// A heading's drag is not text, as a row's is: the rows' lists take text between any two rows, so a heading
+    /// dragged as text was offered a place among the snippets, and dropping it there crashed inside SwiftUI's list.
+    /// As its own type it is offered only another heading (a probe: accepted on headings, nowhere between rows).
+    // shortcut: borrows the JSON type so none needs declaring in Info.plist; declare one if a JSON drop ever means something here
+    static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: .json) }
 
     /// A stored order made whole: names this version doesn't know and repeats are dropped, and a section the
     /// stored order lacks (a new one, or a hand edit) goes at the end.

@@ -160,10 +160,10 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   sidebar's Agents list; `AgentNotifier` posts and withdraws the notification, and
   `tabToSwitchTo` is the optional switch (never within `typingPause` of a key, from the controller's key-down clock).
   The sidebar's sections (`SidebarSection`: Terminals, Agents, Connections, Snippets) show in
-  `AppSettings.sidebarSections`' order, changed by dropping one heading on another. A heading is its section's first
+  `AppSettings.sidebarSections`' order, changed by dropping one heading on another (a heading drags as its own type, never as text: see `SidebarSection`). A heading is its section's first
   row, not the `Section`'s header, which gets the system's show/hide toggle on mouse-over. With
-  `AppSettings.tabsInSidebar`, Terminals lists the open tabs (`TabIcon` and `TabMenu` are shared with the tab bar's
-  chips) and the tab bar shows only the selected tab's name and its buttons.
+  `AppSettings.tabsInSidebar`, Terminals lists the open tabs without an agent and Agents' rows act as tabs (`TabRow`;
+  `TabIcon` and `TabMenu` are shared with the tab bar's chips) and the tab bar shows only the selected tab's name and its buttons.
   The shell below (`TerminalSession.below`, `toggleShellBelow`) is a second host under the tab's terminal: a local
   shell in the tab's folder, or `TabRequest.serverShell`, ssh over the tab's own socket (`SSHUpload.shellArguments`).
   Uploads (`TerminalUpload.swift`): every Ghostty host has a socket in the temporary folder (`SSHUpload.socketPath`),
