@@ -335,10 +335,10 @@ struct TerminalWorkspace: View {
             Button { sessions.selected = session.id } label: {
                 HStack(spacing: 6) {
                     // The colour goes on the icon: as text, yellow or green is unreadable on a light bar.
-                    // An agent's state takes the icon's place, at one width so the tab doesn't shift as it changes.
+                    // An agent's own icon takes the terminal's place, before the folder it's in.
                     Group {
-                        if let state = session.agentState {
-                            AgentGlyph(state: state, color: session.color?.ui ?? Color.secondary)
+                        if session.agentState != nil {
+                            AgentIcon(agent: session.agentName, color: session.color?.ui ?? Color.secondary)
                         } else {
                             Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal")
                                 .foregroundStyle(session.color?.ui ?? Color.secondary)
@@ -346,6 +346,8 @@ struct TerminalWorkspace: View {
                     }
                     .frame(width: 18)
                     Text(session.title).lineLimit(1)
+                    // Its state after the name, in a slot that is there while idle too, so the tab keeps its width.
+                    if let state = session.agentState { AgentGlyph(state: state).frame(width: 16, height: 12) }
                     if !session.isLive {
                         Text("ended").font(.caption).foregroundStyle(.secondary)
                     }

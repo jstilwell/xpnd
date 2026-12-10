@@ -75,6 +75,23 @@ import Testing
         #expect(GhosttyTerminalHost.workingDirectory(of: 1) == nil) // launchd is root's
     }
 
+    @Test func aProgramIsNamedAsPsNamesIt() {
+        // Claude Code's executable file is named for its version; it runs as "claude".
+        #expect(GhosttyTerminalHost.programName(argv0: "claude", processName: "2.1.337") == "claude")
+        #expect(GhosttyTerminalHost.programName(argv0: "/usr/bin/make", processName: "gnumake") == "make")
+        #expect(GhosttyTerminalHost.programName(argv0: "-zsh", processName: "zsh") == "zsh")
+        // Unreadable (another user's process), or a title a daemon wrote over its arguments.
+        #expect(GhosttyTerminalHost.programName(argv0: nil, processName: "vim") == "vim")
+        #expect(GhosttyTerminalHost.programName(argv0: "nginx: master process", processName: "nginx") == "nginx")
+        #expect(GhosttyTerminalHost.programName(argv0: "a\u{1B}[31m", processName: "a") == "a")
+        #expect(GhosttyTerminalHost.programName(argv0: String(repeating: "x", count: 40), processName: "x") == "x")
+        // This process's own, read the way a tab's program is.
+        let own = GhosttyTerminalHost.argv0(of: getpid())
+        #expect(own == CommandLine.arguments.first)
+        #expect(GhosttyTerminalHost.argv0(of: 0) == nil)
+        #expect(GhosttyTerminalHost.argv0(of: 1) == nil) // launchd is root's
+    }
+
     @Test func aTabIsTitledForAProgramNotItsShell() {
         #expect(GhosttyTerminalHost.program(foreground: "vim", shell: "/bin/zsh") == "vim")
         #expect(GhosttyTerminalHost.program(foreground: "-zsh", shell: "/bin/zsh") == nil)

@@ -441,12 +441,13 @@ private struct AgentRow: View {
     var body: some View {
         if let state = tab.agentState {
             HStack(spacing: 6) {
-                AgentGlyph(state: state, color: tab.color?.ui ?? Color.secondary).frame(width: 18)
+                AgentIcon(agent: tab.agentName, color: tab.color?.ui ?? Color.secondary).frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(tab.title).lineLimit(1)
                     Text(tab.agentTopic ?? tab.agentName ?? "watched").font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 4)
+                if state != .idle { AgentGlyph(state: state) }
                 // The time is read from the clock, so it needs its own tick.
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     Text(Self.stateText(state, since: tab.agentSince, now: .now))

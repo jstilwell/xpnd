@@ -73,12 +73,40 @@ import GhosttyKit
     private static var loginShell: String? { getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) } }
 
     var runningProgram: String? {
-        isLocal && !exited ? Self.program(foreground: foregroundName, shell: Self.loginShell) : nil
+        guard isLocal, !exited, let process = Self.program(foreground: foregroundName, shell: Self.loginShell) else { return nil }
+        return Self.programName(argv0: Self.argv0(of: foregroundPID), processName: process)
+    }
+
+    /// A process's argv[0], which `ps -c` shows the last part of.
+    static func argv0(of pid: pid_t) -> String? {
+        var mib = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard pid > 0, sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
+        // argc, the executable's path, NULs, then argv[0].
+        let bytes = buffer.prefix(size).dropFirst(MemoryLayout<Int32>.size)
+        guard let pathEnd = bytes.firstIndex(of: 0) else { return nil }
+        let name = String(decoding: bytes[pathEnd...].drop { $0 == 0 }.prefix { $0 != 0 }, as: UTF8.self)
+        return name.isEmpty ? nil : name
+    }
+
+    /// The name a tab shows for a program: the last part of argv[0], as `ps -c` has it, when that is one plain word;
+    /// else the process name. The process name alone is the executable file's, which for Claude Code is its version
+    /// ("2.1.337"), for a Node tool `node`, and for make `gnumake`. For display and telling agents apart only: what
+    /// a password or a socket depends on stays on the process name (`foregroundName`).
+    static func programName(argv0: String?, processName: String) -> String {
+        guard let argv0 else { return processName }
+        let last = URL(filePath: argv0).lastPathComponent
+        let name = last.hasPrefix("-") ? String(last.dropFirst()) : last // a login shell's
+        let plain = !name.isEmpty && name.count <= 32
+            && !name.unicodeScalars.contains { $0 == " " || $0.properties.generalCategory == .control }
+        return plain ? name : processName
     }
 
     var workingDirectory: String? {
-        guard isLocal, !exited, let surface = surfaceView?.surface else { return nil }
-        return Self.workingDirectory(of: pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(surface)))
+        guard isLocal, !exited else { return nil }
+        return Self.workingDirectory(of: foregroundPID)
     }
 
     /// A process's current folder; nil for one that's gone or another user's (`sudo vim`).
@@ -122,10 +150,13 @@ import GhosttyKit
         !isLocal || foreground == "ssh"
     }
 
+    private var foregroundPID: pid_t {
+        surfaceView?.surface.map { pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid($0)) } ?? 0
+    }
+
     /// The name of the terminal's foreground process, nil when unknown.
     private var foregroundName: String? {
-        guard let surface = surfaceView?.surface else { return nil }
-        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(surface))
+        let pid = foregroundPID
         var name = [CChar](repeating: 0, count: 256)
         return pid > 0 && proc_name(pid, &name, UInt32(name.count)) > 0 ? String(cString: name) : nil
     }

@@ -61,10 +61,12 @@ struct AgentWatch: Equatable, Sendable {
 
     // MARK: Which tabs hold an agent
 
-    /// Agents by the name of their process. Only `claude` is checked on a real install: an agent that runs under
-    /// `node` or `python` shows as that, and is watched from the tab's menu instead.
-    // shortcut: process names only; read the script's name from argv (KERN_PROCARGS2) when one of those matters
+    /// Agents by the name they run under (`GhosttyTerminalHost.programName`). Only `claude` is checked on a real
+    /// install; one that shows as `node` or `python` is watched from the tab's menu instead.
     static let programs: Set<String> = ["claude", "codex", "gemini", "opencode", "aider", "amp", "goose"]
+
+    /// The Mac app whose icon stands for an agent, by bundle id: the user's own copy, so no logo ships with xpnd.
+    static let apps = ["claude": "com.anthropic.claudefordesktop"]
 
     /// The agent in a tab: its program on this Mac, else (`titleCounts`: something runs in the tab that could be
     /// showing a server's agent) the one whose title this is.

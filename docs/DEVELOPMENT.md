@@ -155,8 +155,9 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   program, folder and title, and for a tab with an agent (`AgentWatch.agent`: a process name, or Claude Code's title,
   which crosses SSH) or one marked Watch This Tab, runs its `AgentWatch`: a state machine over `ScreenSnapshot`s (the
   screen's size and a hash of its text), where changes on consecutive checks mean working and `quiet` seconds of
-  stillness after that mean it needs the user. Typing, a resize and a single redraw aren't work. `AgentGlyph` draws
-  the state on the tab and in the sidebar's Agents list; `AgentNotifier` posts and withdraws the notification, and
+  stillness after that mean it needs the user. Typing, a resize and a single redraw aren't work. `AgentIcon` (the agent's
+  own Mac app's icon, read from the installed app) and `AgentGlyph` (the state) draw it on the tab and in the
+  sidebar's Agents list; `AgentNotifier` posts and withdraws the notification, and
   `tabToSwitchTo` is the optional switch (never within `typingPause` of a key, from the controller's key-down clock).
   The shell below (`TerminalSession.below`, `toggleShellBelow`) is a second host under the tab's terminal: a local
   shell in the tab's folder, or `TabRequest.serverShell`, ssh over the tab's own socket (`SSHUpload.shellArguments`).
