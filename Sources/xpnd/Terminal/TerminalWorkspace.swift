@@ -305,24 +305,27 @@ struct TerminalWorkspace: View {
             if let session = sessions.selectedSession {
                 // Polled, like the drawer: the buttons follow the tab's login, which nothing observes.
                 TimelineView(.periodic(from: .now, by: 2)) { _ in
-                    if session.below != nil || sessions.offersShellBelow(session) {
-                        Button { sessions.toggleShellBelowSelected() } label: {
-                            Image(systemName: session.belowShown ? "rectangle.bottomthird.inset.filled" : "rectangle.split.1x2")
-                                .frame(width: 28, height: 24)
+                    // In a row: bare in a TimelineView they stack, and an SSH tab (which has both) made the bar taller.
+                    HStack(spacing: 0) {
+                        if session.below != nil || sessions.offersShellBelow(session) {
+                            Button { sessions.toggleShellBelowSelected() } label: {
+                                Image(systemName: session.belowShown ? "rectangle.bottomthird.inset.filled" : "rectangle.split.1x2")
+                                    .frame(width: 28, height: 24)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(session.belowShown ? "Hide Shell Below (⌘J)" : "Show Shell Below: a second shell in this tab, in the same place (⌘J)")
+                            .accessibilityLabel(session.belowShown ? "Hide Shell Below" : "Show Shell Below")
                         }
-                        .buttonStyle(.borderless)
-                        .help(session.belowShown ? "Hide Shell Below (⌘J)" : "Show Shell Below: a second shell in this tab, in the same place (⌘J)")
-                        .accessibilityLabel(session.belowShown ? "Hide Shell Below" : "Show Shell Below")
-                    }
-                    if session.offersFiles {
-                        Button { session.filesShown.toggle() } label: {
-                            Image(systemName: session.filesShown ? "folder.fill" : "folder").frame(width: 28, height: 24)
+                        if session.offersFiles {
+                            Button { session.filesShown.toggle() } label: {
+                                Image(systemName: session.filesShown ? "folder.fill" : "folder").frame(width: 28, height: 24)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(session.filesShown ? "Hide Files (⌥⌘F)" : "Show Files: browse and edit this server's files (⌥⌘F)")
+                            .accessibilityLabel(session.filesShown ? "Hide Files" : "Show Files")
                         }
-                        .buttonStyle(.borderless)
-                        .help(session.filesShown ? "Hide Files (⌥⌘F)" : "Show Files: browse and edit this server's files (⌥⌘F)")
-                        .accessibilityLabel(session.filesShown ? "Hide Files" : "Show Files")
-                        .padding(.trailing, 6)
                     }
+                    .padding(.trailing, 6)
                 }
             }
         }
