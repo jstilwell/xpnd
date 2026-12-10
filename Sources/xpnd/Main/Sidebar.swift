@@ -238,6 +238,7 @@ struct Sidebar: View {
     private func heading<Control: View>(_ section: SidebarSection, @ViewBuilder control: () -> Control) -> some View {
         HStack {
             Text(section.title)
+                .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityAction(named: "Move Up") { move(section, by: -1) }
                 .accessibilityAction(named: "Move Down") { move(section, by: 1) }
@@ -245,7 +246,6 @@ struct Sidebar: View {
             control().labelStyle(.iconOnly).buttonStyle(.borderless)
         }
         .font(.subheadline.weight(.semibold))
-        .foregroundStyle(.secondary)
         .contentShape(Rectangle())
         .draggable(section.dragText)
         .dropDestination(for: String.self) { texts, _ in
@@ -274,7 +274,9 @@ struct Sidebar: View {
             }
             Button("New Top-Level Folder") { select(connections.addFolder(in: nil).map(SidebarItem.folder), focus: .name) }
         }
-        .menuIndicator(.hidden).fixedSize()
+        // In a row a borderless menu's icon isn't given the text colour a button's is (a probe: black on the dark
+        // sidebar under every menu and button style); the tint gives it one.
+        .menuIndicator(.hidden).fixedSize().tint(.primary)
         .help("Add a connection or folder")
         .disabled(connections.readOnly)
     }
