@@ -292,7 +292,7 @@ struct TerminalWorkspace: View {
 
     private func tab(_ session: TerminalSession) -> some View {
         let isSelected = session.id == sessions.selected
-        return HStack(spacing: 6) {
+        return HStack(spacing: 0) {
             Button { sessions.selected = session.id } label: {
                 HStack(spacing: 6) {
                     // The colour goes on the icon: as text, yellow or green is unreadable on a light bar.
@@ -303,16 +303,20 @@ struct TerminalWorkspace: View {
                         Text("ended").font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                // The tab's padding is the button's, with a shape: a plain button takes clicks only on its icon and
+                // letters (a probe: 22 pt of a 73 pt "~" tab), not the gaps or the padding around them.
+                .padding(.leading, 10)
+                .padding(.trailing, 6)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
             }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             Button { close(session) } label: { Image(systemName: "xmark").font(.caption).padding(3) }
                 .buttonStyle(HoverButtonStyle())
                 .accessibilityLabel("Close \(session.name)")
+                .padding(.trailing, 7)
         }
         .buttonStyle(.plain)
-        .padding(.leading, 10)
-        .padding(.trailing, 7)
-        .padding(.vertical, 4)
         .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.2))
                         : hoveredTab == session.id ? AnyShapeStyle(.primary.opacity(0.06)) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: 6))

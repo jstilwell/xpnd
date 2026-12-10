@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Fixed
+- Clicking a tab only selected it on its icon or the letters of its name: the space between and around them did nothing, so a short tab such as `~` could take several tries. The whole tab selects now.
+
 ## 0.14.0 - 12-06-2026
 
 ### Added
