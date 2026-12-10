@@ -34,6 +34,8 @@ enum SidebarItem: Hashable {
 /// that list (`dropDestination` on the `ForEach`, which reports the index before the item is taken
 /// out), onto a folder or group to move into it. Drops do nothing while searching, because the rows
 /// shown aren't the stored order.
+/// A section's heading is its first row, not the `Section`'s header: a header gets the system's show/hide toggle on
+/// mouse-over, which pushed the "+" aside. Headings drag too, to put the sections in the user's order.
 struct Sidebar: View {
     let connections: ConnectionEditing
     let editing: SnippetEditing
@@ -51,6 +53,10 @@ struct Sidebar: View {
     let delete: (SidebarItem) -> Void
     /// Goes to a tab: the Agents list's click.
     var showTab: (TerminalSession.ID) -> Void = { _ in }
+    /// A new tab: another local shell (nil), or the same connection again.
+    var duplicate: (Connection.ID?) -> Void = { _ in }
+    /// Closes a tab, asking first when something would be lost.
+    var closeTab: (TerminalSession) -> Void = { _ in }
     /// Over the terminal (mouse-over mode): its search field is its own, not the split view's.
     var floating = false
     @State private var search = ""
@@ -73,9 +79,14 @@ struct Sidebar: View {
 
     private var list: some View {
         List(selection: $selection) {
-            agentsSection
-            connectionsSection
-            snippetsSection
+            ForEach(AppSettings.shared.sidebarSections, id: \.self) { section in
+                switch section {
+                case .terminals: terminalsSection
+                case .agents: agentsSection
+                case .connections: connectionsSection
+                case .snippets: snippetsSection
+                }
+            }
         }
         .contextMenu(forSelectionType: SidebarItem.self) { items in
             menu(for: items)
@@ -116,16 +127,38 @@ struct Sidebar: View {
     /// Every tab with an agent (or watched), on this Mac or a server: where it is, what it says it's working on, and
     /// its state. A click goes to the tab. Gone while searching, which is for connections and snippets.
     @ViewBuilder private var agentsSection: some View {
-        let tabs = sessions.agentTabs
-        if !tabs.isEmpty, !searching {
+        if shows(.agents) {
             Section {
-                ForEach(tabs) { tab in
+                heading(.agents) { EmptyView() }
+                ForEach(sessions.agentTabs) { tab in
                     Button { showTab(tab.id) } label: { AgentRow(tab: tab) }.buttonStyle(.plain)
                 }
-            } header: {
-                Text("Agents")
             }
-            .collapsible(false)
+        }
+    }
+
+    /// The open tabs as a list, in place of the tab bar's chips (Settings → Terminal → Show tabs in the sidebar).
+    @ViewBuilder private var terminalsSection: some View {
+        if shows(.terminals) {
+            Section {
+                heading(.terminals) {
+                    Button("New Terminal Tab", systemImage: "plus") { duplicate(nil) }.help("New Terminal Tab (⌘T)")
+                }
+                ForEach(sessions.sessions) { tab in
+                    TerminalRow(tab: tab, selected: tab.id == sessions.selected, show: { showTab(tab.id) }, close: { closeTab(tab) })
+                        .contextMenu { TabMenu(session: tab, sessions: sessions, duplicate: duplicate) { closeTab(tab) } }
+                }
+            }
+        }
+    }
+
+    /// Terminals and Agents show only with something in them, and not while searching, which is for connections
+    /// and snippets.
+    private func shows(_ section: SidebarSection) -> Bool {
+        switch section {
+        case .terminals: AppSettings.shared.tabsInSidebar && !sessions.sessions.isEmpty && !searching
+        case .agents: !sessions.agentTabs.isEmpty && !searching
+        case .connections, .snippets: true
         }
     }
 
@@ -133,6 +166,7 @@ struct Sidebar: View {
         let namespace = KeywordNamespace(snippets: editing.store.library, connections: connections.library)
         let established = sessions.establishedConnectionIDs
         return Section {
+                heading(.connections) { addConnectionsMenu }
                 if searching {
                     ForEach(ConnectionFilter.filter(ConnectionFilter.entries(connections.library), query: search), id: \.connection.id) { entry in
                         sidebarRow(EditorRules.displayName(entry.connection.name), detail: entry.pathText, symbol: ConnectionNode(connection: entry.connection, inherited: nil).symbol,
@@ -150,15 +184,19 @@ struct Sidebar: View {
                         for item in sidebarItems(texts) { drops.insert(item, nil, index, .folders) }
                     }
                 }
-            } header: {
-                heading("Connections") { addConnectionsMenu }
             }
-            .collapsible(false)
     }
 
     private var snippetsSection: some View {
         let library = editing.store.library
         return Section {
+                heading(.snippets) {
+                    Button("Add Snippet Group", systemImage: "plus") {
+                        if let id = editing.addGroup() { selection = .snippetGroup(id) }
+                    }
+                    .help("Add Snippet Group")
+                    .disabled(editing.readOnly)
+                }
                 if library.groups.isEmpty, !searching, editing.store.loadError == nil {
                     emptyHint("Snippets live in groups: add one with +, then a snippet in it.")
                 }
@@ -186,16 +224,7 @@ struct Sidebar: View {
                         }
                     }
                 }
-            } header: {
-                heading("Snippets") {
-                    Button("Add Snippet Group", systemImage: "plus") {
-                        if let id = editing.addGroup() { selection = .snippetGroup(id) }
-                    }
-                    .help("Add Snippet Group")
-                    .disabled(editing.readOnly)
-                }
             }
-            .collapsible(false)
     }
 
     private func emptyHint(_ text: String) -> some View {
@@ -204,13 +233,33 @@ struct Sidebar: View {
 
     private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
 
-    /// A section heading with its "+" at the right; the sections never collapse, so no hover chevron shifts it.
-    private func heading<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
+    /// A section's heading, with its "+" at the right: the section's first row. Dropping one heading on another
+    /// puts its section there; VoiceOver gets the same as two actions.
+    private func heading<Control: View>(_ section: SidebarSection, @ViewBuilder control: () -> Control) -> some View {
         HStack {
-            Text(title)
+            Text(section.title)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityAction(named: "Move Up") { move(section, by: -1) }
+                .accessibilityAction(named: "Move Down") { move(section, by: 1) }
             Spacer()
             control().labelStyle(.iconOnly).buttonStyle(.borderless)
         }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .contentShape(Rectangle())
+        .draggable(section.dragText)
+        .dropDestination(for: String.self) { texts, _ in
+            guard let dragged = texts.lazy.compactMap(SidebarSection.init(dragText:)).first else { return false }
+            AppSettings.shared.sidebarSections = SidebarSection.moving(dragged, onto: section, in: AppSettings.shared.sidebarSections)
+            return true
+        }
+    }
+
+    /// One step among the sections that show.
+    private func move(_ section: SidebarSection, by step: Int) {
+        let shown = AppSettings.shared.sidebarSections.filter(shows)
+        guard let index = shown.firstIndex(of: section), shown.indices.contains(index + step) else { return }
+        AppSettings.shared.sidebarSections = SidebarSection.moving(section, onto: shown[index + step], in: AppSettings.shared.sidebarSections)
     }
 
     /// Adds into the selected folder (or a selected connection's); a top-level folder is always offered.
@@ -432,6 +481,39 @@ struct Sidebar: View {
 /// The sidebar items a drag carries; any other text is ignored.
 private func sidebarItems(_ texts: [String]) -> [SidebarItem] {
     texts.compactMap(SidebarItem.init(dragText:))
+}
+
+/// One tab in the sidebar's Terminals list, as its chip in the tab bar shows it. The whole row takes the click.
+private struct TerminalRow: View {
+    let tab: TerminalSession
+    let selected: Bool
+    let show: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: show) {
+                HStack(spacing: 6) {
+                    TabIcon(session: tab)
+                    Text(tab.title).lineLimit(1)
+                    if !tab.isLive { Text("ended").font(.caption).foregroundStyle(.secondary) }
+                    Spacer(minLength: 4)
+                    if let state = tab.agentState, state != .idle { AgentGlyph(state: state) }
+                }
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            Button(action: close) { Image(systemName: "xmark").font(.caption).padding(3) }
+                .buttonStyle(HoverButtonStyle())
+                .accessibilityLabel("Close \(tab.title)")
+        }
+        // The highlight reaches past the text on both sides, which stays in line with the rows around it.
+        .padding(.horizontal, 6)
+        .background(selected ? AnyShapeStyle(Color.accentColor.opacity(0.2)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
+        .padding(.horizontal, -6)
+    }
 }
 
 /// One agent's tab in the sidebar. The whole row takes the click (a plain button's label needs the shape).

@@ -394,7 +394,12 @@ private struct MainView: View {
     private var sidebar: some View {
         Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
                 searchPresented: $model.searching, expandedFolders: $model.expandedFolders, expandedGroups: $model.expandedGroups,
-                openSettings: openSettings, delete: askDelete, showTab: showTab)
+                openSettings: openSettings, delete: askDelete, showTab: showTab, duplicate: duplicate, closeTab: closeTab)
+    }
+
+    /// The sidebar's Terminals list closes a tab as the tab bar does.
+    private func closeTab(_ session: TerminalSession) {
+        confirmClose(session, in: sessions, editing: remoteEditing, window: session.host.view.window)
     }
 
     /// The Agents list's click: the tab, over any editor card, with the keyboard.
@@ -408,7 +413,7 @@ private struct MainView: View {
     private var floatingSidebar: some View {
         Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
                 searchPresented: $model.searching, expandedFolders: $model.expandedFolders, expandedGroups: $model.expandedGroups,
-                openSettings: openSettings, delete: askDelete, showTab: showTab, floating: true)
+                openSettings: openSettings, delete: askDelete, showTab: showTab, duplicate: duplicate, closeTab: closeTab, floating: true)
     }
 
     var body: some View {

@@ -98,6 +98,13 @@ struct TerminalSettingsView: View {
                 Text("Built-in terminal")
             }
             Section {
+                Toggle("Show tabs in the sidebar", isOn: $settings.tabsInSidebar)
+            } header: {
+                Text("Tabs")
+            } footer: {
+                Text("Lists the open tabs under Terminals in the sidebar, in place of the row across the top. Drag a heading in the sidebar to put its sections in your order.")
+            }
+            Section {
                 Toggle("Notify me when an agent in another tab needs me", isOn: $settings.agentNotifications)
                 VStack(alignment: .leading) {
                     Toggle("Go to its tab when I've stopped typing", isOn: $settings.agentSwitchesTab)

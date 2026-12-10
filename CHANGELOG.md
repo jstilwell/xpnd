@@ -8,6 +8,8 @@ All notable changes to this project will be documented in this file.
 - **Agents**: a tab running an AI coding agent shows the agent's icon (Claude's, when the Claude app is installed) and the folder it's in, then what it's doing: moving dots while it works, an orange dot when it's waiting for you. The sidebar gets an Agents list of every such tab, on this Mac or a server, with what each says it's working on, its state and for how long; click one to go to its tab. xpnd tells from the tab's own screen (it keeps changing while an agent works), so it needs no setup and works over SSH. Claude Code is recognised here and on servers, Codex and others by name on this Mac; for anything else, right-click the tab and choose Watch This Tab (a long build works too).
 - A notification when an agent in a tab you're not looking at starts waiting for you; click it to go to the tab. Settings → Terminal → Agents turns it off, and can also switch to that tab by itself, but only once you've typed nothing in xpnd for 5 seconds, so it never cuts in on a command.
 - **Shell below** (⌘J, View → Show Shell Below, or the button in the tab bar): a second shell under the tab's terminal, for running a command beside an agent without leaving its tab. It opens in the folder the agent is in; press ⌘J again in it to hide it (it keeps running), and drag its top edge to resize. On an SSH tab it's a second shell on the server over the tab's own login, with no second password, starting in your home folder.
+- **Tabs in the sidebar** (Settings → Terminal → Tabs → Show tabs in the sidebar): the open tabs become a Terminals list at the top of the sidebar, in place of the row across the top. Click a row to go to its tab; the × and the right-click menu work as on a tab, and the heading's + opens a new one. The bar above the terminal keeps the selected tab's name and its buttons.
+- Drag a heading in the sidebar (Terminals, Agents, Connections, Snippets) onto another to put the sections in your order. xpnd remembers it.
 
 ### Changed
 - A shell tab's name follows the folder it's in now, not the one it opened in.
@@ -15,6 +17,7 @@ All notable changes to this project will be documented in this file.
 - A shell tab is named for the program running in it (`vim`, `ssh`, `claude`), and for its folder again at the prompt, as other terminals do. A connection's tab keeps the connection's name.
 
 ### Fixed
+- Moving the mouse over a sidebar heading showed a show/hide arrow that pushed the + aside, so the + moved as you reached for it. The headings have no arrow now, and the + stays put.
 - Clicking a tab only selected it on its icon or the letters of its name: the space between and around them did nothing, so a short tab such as `~` could take several tries. The whole tab selects now.
 
 ## 0.14.0 - 12-06-2026

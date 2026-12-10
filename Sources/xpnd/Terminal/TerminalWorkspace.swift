@@ -292,7 +292,19 @@ struct TerminalWorkspace: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
-                    ForEach(sessions.sessions) { tab($0) }
+                    if AppSettings.shared.tabsInSidebar {
+                        // The tabs are in the sidebar: the bar names the one showing, for when the sidebar is hidden.
+                        if let session = sessions.selectedSession {
+                            HStack(spacing: 6) {
+                                TabIcon(session: session)
+                                Text(session.title).lineLimit(1)
+                            }
+                            .padding(.horizontal, 8)
+                            .accessibilityElement(children: .combine)
+                        }
+                    } else {
+                        ForEach(sessions.sessions) { tab($0) }
+                    }
                     Button { duplicate(nil) } label: {
                         Image(systemName: "plus").frame(width: 24, height: 24)
                     }
@@ -337,17 +349,7 @@ struct TerminalWorkspace: View {
         return HStack(spacing: 0) {
             Button { sessions.selected = session.id } label: {
                 HStack(spacing: 6) {
-                    // The colour goes on the icon: as text, yellow or green is unreadable on a light bar.
-                    // An agent's own icon takes the terminal's place, before the folder it's in.
-                    Group {
-                        if session.agentState != nil {
-                            AgentIcon(agent: session.agentName, color: session.color?.ui ?? Color.secondary)
-                        } else {
-                            Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal")
-                                .foregroundStyle(session.color?.ui ?? Color.secondary)
-                        }
-                    }
-                    .frame(width: 18)
+                    TabIcon(session: session)
                     Text(session.title).lineLimit(1)
                     // Its state after the name, in a slot that is there while idle too, so the tab keeps its width.
                     if let state = session.agentState { AgentGlyph(state: state).frame(width: 16, height: 12) }
@@ -375,20 +377,7 @@ struct TerminalWorkspace: View {
         .onHover { inside in
             if inside { hoveredTab = session.id } else if hoveredTab == session.id { hoveredTab = nil }
         }
-        .contextMenu {
-            Button("Duplicate") { duplicate(session.connectionID) }
-            // For what xpnd doesn't recognise by itself: another agent, a long build.
-            if session.kind == .terminal, session.isLive, session.agentName == nil {
-                Button(session.watched ? "Stop Watching" : "Watch This Tab") { session.watched.toggle() }
-            }
-            if sessions.canUpload(session.id) {
-                Button("Upload File…") {
-                    sessions.selected = session.id
-                    sessions.chooseFilesToUpload(to: session.id)
-                }
-            }
-            Button("Close") { close(session) }
-        }
+        .contextMenu { TabMenu(session: session, sessions: sessions, duplicate: duplicate) { close(session) } }
     }
 
     private func endedBar(_ text: String, _ session: TerminalSession, reconnect: @escaping () -> Void) -> some View {
@@ -483,6 +472,47 @@ extension TerminalSessions {
 
 /// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
 /// asks to be terminated.
+/// A tab's icon: the agent's own when one runs in it, else a terminal or a desktop. The connection's colour goes on
+/// the icon: as text, yellow or green is unreadable on a light bar.
+struct TabIcon: View {
+    let session: TerminalSession
+
+    var body: some View {
+        Group {
+            if session.agentState != nil {
+                AgentIcon(agent: session.agentName, color: session.color?.ui ?? Color.secondary)
+            } else {
+                Image(systemName: session.kind == .remoteDesktop ? "pc" : "terminal")
+                    .foregroundStyle(session.color?.ui ?? Color.secondary)
+            }
+        }
+        .frame(width: 18)
+    }
+}
+
+/// A tab's menu, on its chip in the tab bar and on its row in the sidebar.
+struct TabMenu: View {
+    let session: TerminalSession
+    let sessions: TerminalSessions
+    let duplicate: (Connection.ID?) -> Void
+    let close: () -> Void
+
+    var body: some View {
+        Button("Duplicate") { duplicate(session.connectionID) }
+        // For what xpnd doesn't recognise by itself: another agent, a long build.
+        if session.kind == .terminal, session.isLive, session.agentName == nil {
+            Button(session.watched ? "Stop Watching" : "Watch This Tab") { session.watched.toggle() }
+        }
+        if sessions.canUpload(session.id) {
+            Button("Upload File…") {
+                sessions.selected = session.id
+                sessions.chooseFilesToUpload(to: session.id)
+            }
+        }
+        Button("Close", action: close)
+    }
+}
+
 @MainActor func confirmClose(_ session: TerminalSession, in sessions: TerminalSessions, editing: RemoteEditing, window: NSWindow?) {
     let servers = session.connections
         .filter { TerminalSessions.lastTab(of: $0, closing: session.id, in: sessions.sessions) && editing.hasUnsent($0) }
