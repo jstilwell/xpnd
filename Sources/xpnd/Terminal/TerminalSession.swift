@@ -55,6 +55,8 @@ enum TabRequest: Equatable {
     var onDropFiles: (([URL]) -> Void)? { get set }
     /// The program a local shell is running, for the tab's title; nil at its prompt, and for every other tab.
     var runningProgram: String? { get }
+    /// The folder a local shell, or the program running in it, is in now; nil for every other tab.
+    var workingDirectory: String? { get }
 }
 
 extension TerminalHost {
@@ -78,6 +80,7 @@ extension TerminalHost {
     func sharing(_ command: SSHCommand) -> SSHCommand { command }
     var uploadSocket: String? { nil }
     var runningProgram: String? { nil }
+    var workingDirectory: String? { nil }
 
     var onDropFiles: (([URL]) -> Void)? {
         get { nil }

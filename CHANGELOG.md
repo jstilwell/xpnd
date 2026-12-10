@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Changed
+- A new terminal tab (the +, or ⌘T) opens in the folder the selected shell tab is in, so a second shell beside an agent or an editor starts where that is. With an SSH or desktop tab selected, or no tab, it opens in the Settings → Terminal folder as before.
 - A shell tab is named for the program running in it (`vim`, `ssh`, `claude`), and for its folder again at the prompt, as other terminals do. A connection's tab keeps the connection's name.
 
 ### Fixed

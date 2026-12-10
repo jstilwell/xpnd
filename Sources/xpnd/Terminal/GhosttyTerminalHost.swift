@@ -76,6 +76,19 @@ import GhosttyKit
         isLocal && !exited ? Self.program(foreground: foregroundName, shell: Self.loginShell) : nil
     }
 
+    var workingDirectory: String? {
+        guard isLocal, !exited, let surface = surfaceView?.surface else { return nil }
+        return Self.workingDirectory(of: pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(surface)))
+    }
+
+    /// A process's current folder; nil for one that's gone or another user's (`sudo vim`).
+    static func workingDirectory(of pid: pid_t) -> String? {
+        var info = proc_vnodepathinfo()
+        guard pid > 0, proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, Int32(MemoryLayout<proc_vnodepathinfo>.size)) > 0 else { return nil }
+        let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return path.isEmpty ? nil : path
+    }
+
     /// What a shell tab's title shows in place of its folder: the foreground program, nil at the prompt or when unknown.
     static func program(foreground: String?, shell: String?) -> String? {
         guard let foreground, !isIdleShell(foreground: foreground, shell: shell) else { return nil }

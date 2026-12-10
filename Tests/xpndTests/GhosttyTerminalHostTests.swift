@@ -68,6 +68,13 @@ import Testing
         #expect(!GhosttyTerminalHost.isIdleShell(foreground: "zsh", shell: nil))
     }
 
+    @Test func aProcessesFolderIsRead() {
+        let here = URL(filePath: FileManager.default.currentDirectoryPath).resolvingSymlinksInPath().path
+        #expect(GhosttyTerminalHost.workingDirectory(of: getpid()).map { URL(filePath: $0).resolvingSymlinksInPath().path } == here)
+        #expect(GhosttyTerminalHost.workingDirectory(of: 0) == nil)
+        #expect(GhosttyTerminalHost.workingDirectory(of: 1) == nil) // launchd is root's
+    }
+
     @Test func aTabIsTitledForAProgramNotItsShell() {
         #expect(GhosttyTerminalHost.program(foreground: "vim", shell: "/bin/zsh") == "vim")
         #expect(GhosttyTerminalHost.program(foreground: "-zsh", shell: "/bin/zsh") == nil)

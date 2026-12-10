@@ -230,12 +230,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func toggleSidebar() { model.toggleSidebar(hasTabs: !sessions.sessions.isEmpty, mode: AppSettings.shared.sidebarMode) }
     var sidebarShown: Bool { model.sidebarShowing(hasTabs: !sessions.sessions.isEmpty, mode: AppSettings.shared.sidebarMode) }
 
-    /// A local shell in the folder Settings names (home if it's gone), over any editor card.
+    /// A local shell, over any editor card: in the folder the selected shell tab is in, as other terminals' new
+    /// tabs are, else the one Settings names (home if it's gone).
     func openLocalTab() {
         model.hideEditor()
         show(selecting: nil)
         let home = FileManager.default.homeDirectoryForCurrentUser
-        sessions.openLocal(GhosttyTerminalHost.startDirectory(AppSettings.shared.builtInTerminal.startDirectory, home: home))
+        let start = sessions.selectedSession?.host.workingDirectory ?? AppSettings.shared.builtInTerminal.startDirectory
+        sessions.openLocal(GhosttyTerminalHost.startDirectory(start, home: home))
     }
 
     // The File and Edit menus. On failure the save message shows in the Details of what's selected.
