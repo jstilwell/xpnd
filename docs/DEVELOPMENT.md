@@ -264,7 +264,8 @@ and on the GitHub release, which is what xpnd.dev links to.
 2. Have a Developer ID Application certificate for team `G65RD22S57` (the Makefile and script refuse any
    other team), notary credentials saved with `xcrun notarytool store-credentials notarytool-profile`,
    the GitHub CLI signed in, a public repository, Wrangler signed in, and `CLOUDFLARE_ACCOUNT_ID` set to
-   the account holding the `xpnd-updates` bucket.
+   the account holding the `xpnd-updates` bucket, in the environment or as a line in the gitignored `.env`
+   (`CLOUDFLARE_ACCOUNT_ID=<id>`; the script reads that line, never runs the file).
 
 ### Each release
 
