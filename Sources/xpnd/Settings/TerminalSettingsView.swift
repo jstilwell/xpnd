@@ -98,6 +98,22 @@ struct TerminalSettingsView: View {
                 Text("Built-in terminal")
             }
             Section {
+                Toggle("Notify me when an agent in another tab needs me", isOn: $settings.agentNotifications)
+                VStack(alignment: .leading) {
+                    Toggle("Go to its tab when I've stopped typing", isOn: $settings.agentSwitchesTab)
+                    Text("Waits until nothing has been typed in xpnd for \(TerminalSessions.typingPause.components.seconds) seconds, so it never cuts in on a command.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Agents")
+            } footer: {
+                Text("""
+                    A tab running an agent (Claude Code, Codex and others, here or on a server) shows what it's doing, \
+                    and the sidebar lists them all. For anything xpnd doesn't recognise, choose Watch This Tab from the tab's menu.
+                    """)
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
                 List(settings.terminal.terminalBundleIDs, id: \.self, selection: $selection) { id in
                     VStack(alignment: .leading) {
                         Text(Self.appName(id) ?? id)

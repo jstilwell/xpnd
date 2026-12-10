@@ -341,6 +341,19 @@ extension TerminalHost {
         return directory.standardizedFileURL == home ? "~" : directory.lastPathComponent
     }
 
+    /// How long after a key xpnd waits before it changes tabs by itself.
+    static let typingPause: Duration = .seconds(5)
+
+    /// The tab to go to unasked (Settings → Terminal → Agents): the agent that has waited longest. None while the
+    /// user typed within `typingPause`, so a command is never cut off, or while the selected tab's own agent waits,
+    /// so tabs don't take turns.
+    func tabToSwitchTo(lastTyped: ContinuousClock.Instant?, now: ContinuousClock.Instant = .now) -> TerminalSession.ID? {
+        if let lastTyped, now - lastTyped < Self.typingPause { return nil }
+        let waiting = sessions.filter { $0.agentState == .needsYou }
+        guard !waiting.contains(where: { $0.id == selected }) else { return nil }
+        return waiting.min { ($0.agentSince ?? now) < ($1.agentSince ?? now) }?.id
+    }
+
     /// The tabs with an agent (or watched), in tab order.
     var agentTabs: [TerminalSession] { sessions.filter { $0.agentState != nil } }
 

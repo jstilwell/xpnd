@@ -75,6 +75,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let cancelPasswordPhase: () -> Void
     private let connectionEditing: ConnectionEditing
     private let snippetEditing: SnippetEditing
+    private let agentNotifier = AgentNotifier()
+    /// When a key was last pressed anywhere in xpnd: the time only, never the key.
+    private var lastTyped: ContinuousClock.Instant?
 
     init(store: SnippetStore, connections: ConnectionStore, provider: @escaping @MainActor () -> any CredentialProvider,
          preferredAccount: @escaping @MainActor () -> String?, keysDirectory: URL,
@@ -157,6 +160,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.delegate = self
         followTabs()
+        agentNotifier.showTab = { [weak self] in self?.showTab($0) }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.lastTyped = .now }
+            return event
+        }
         Task { @MainActor [weak self] in
             while let self, !Task.isCancelled {
                 self.followAgents()
@@ -165,11 +173,25 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`).
+    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), and what Settings → Terminal →
+    /// Agents does when one begins to need the user.
     private func followAgents() {
         // Looking at a tab means xpnd in front, this window key, and no editor card over the terminal.
         let looking = NSApp.isActive && window?.isKeyWindow == true && !model.editorShown
-        sessions.follow(seen: looking ? sessions.selected : nil)
+        let needing = sessions.follow(seen: looking ? sessions.selected : nil)
+        let settings = AppSettings.shared
+        // Never under a card or a sheet: the tab's terminal would take the keyboard from it.
+        if settings.agentSwitchesTab, !model.editorShown, window?.attachedSheet == nil,
+           let id = sessions.tabToSwitchTo(lastTyped: lastTyped) {
+            sessions.selected = id
+        }
+        if settings.agentNotifications {
+            // One the switch just put in front of the user needs no banner.
+            for tab in sessions.sessions where needing.contains(tab.id) && !(looking && tab.id == sessions.selected) {
+                agentNotifier.post(for: tab.id, agent: tab.agentName, title: tab.title, topic: tab.agentTopic)
+            }
+        }
+        agentNotifier.withdraw(keeping: Set(sessions.sessions.filter { $0.agentState == .needsYou }.map(\.id)))
     }
 
     /// Goes to a tab, over any editor card, and gives it the keyboard.

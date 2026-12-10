@@ -248,6 +248,44 @@ import Testing
         #expect(tab.agentState == nil)
     }
 
+    @Test func theLongestWaitingAgentIsSwitchedToOnceTypingStops() throws {
+        let start = ContinuousClock.now
+        let first = sessions.openLocal(URL(filePath: "/tmp")), second = sessions.openLocal(URL(filePath: "/tmp"))
+        let third = sessions.openLocal(URL(filePath: "/tmp"))
+        for host in hosts.all.prefix(2) { host.runningProgram = "claude" }
+        // Both work for six seconds; the second then stops, two seconds before the first.
+        for second in 0..<6 {
+            hosts.all[1].redraw()
+            _ = follow(hosts.all[0], seconds: second..<second + 1, working: true, from: start)
+        }
+        _ = follow(hosts.all[0], seconds: 6..<8, working: true, from: start)
+        _ = follow(hosts.all[0], seconds: 8..<13, working: false, from: start)
+        #expect(sessions.sessions.map(\.agentState) == [.needsYou, .needsYou, nil])
+        #expect(sessions.selected == third)
+        let now = start + .seconds(13)
+        #expect(sessions.tabToSwitchTo(lastTyped: nil, now: now) == second)
+        // Mid-command: not yet. Five seconds after the last key, it goes.
+        #expect(sessions.tabToSwitchTo(lastTyped: now - .seconds(4), now: now) == nil)
+        #expect(sessions.tabToSwitchTo(lastTyped: now - .seconds(5), now: now) == second)
+        // Sitting on a tab that itself waits (xpnd isn't in front, so it wasn't seen): no hopping between them.
+        sessions.selected = second
+        #expect(sessions.tabToSwitchTo(lastTyped: nil, now: now) == nil)
+        // Nothing waits: nothing to do.
+        sessions.selected = third
+        _ = sessions.follow(seen: first, now: now)
+        _ = sessions.follow(seen: second, now: now + .seconds(1))
+        #expect(sessions.tabToSwitchTo(lastTyped: nil, now: now + .seconds(1)) == nil)
+    }
+
+    @Test func theNotificationNamesTheAgentAndWhereItIs() {
+        let known = AgentNotifier.text(agent: "claude", tab: "xpnd", topic: "Fix the login")
+        #expect(known.title == "claude in xpnd needs you")
+        #expect(known.body == "Fix the login")
+        let watched = AgentNotifier.text(agent: nil, tab: "make", topic: nil)
+        #expect(watched.title == "make needs you")
+        #expect(watched.body == "")
+    }
+
     @Test func aConnectionNeverRunsInAnSSHTabOrWithNoSelection() {
         #expect(sessions.runInSelectedShell(SSHCommand(arguments: ["ssh", "web"]), for: Connection(name: "web", host: "web").id) == nil)
         open("web")

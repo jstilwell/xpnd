@@ -28,6 +28,8 @@ final class AppSettings {
         static let defaultMatching = "defaultMatching"
         static let excludedApps = "excludedApps"
         static let expansionSound = "expansionSound"
+        static let agentNotifications = "agentNotifications"
+        static let agentSwitchesTab = "agentSwitchesTab"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -98,6 +100,12 @@ final class AppSettings {
     /// Adds `SSHCommandBuilder.connectDefaults` to every ssh command.
     var sshConnectDefaults: Bool { didSet { defaults.set(sshConnectDefaults, forKey: Key.sshConnectDefaults) } }
 
+    /// A notification when an agent in a tab the user isn't looking at begins to need them.
+    var agentNotifications: Bool { didSet { defaults.set(agentNotifications, forKey: Key.agentNotifications) } }
+
+    /// Also go to that tab, once nothing was typed in xpnd for `TerminalSessions.typingPause`.
+    var agentSwitchesTab: Bool { didSet { defaults.set(agentSwitchesTab, forKey: Key.agentSwitchesTab) } }
+
     /// Connection ids, newest first (`ConnectionFilter.recording`). Ids only: this Mac's, so not in the connections file.
     var recentConnections: [Connection.ID] {
         didSet { defaults.set(recentConnections.map(\.uuidString), forKey: Key.recentConnections) }
@@ -105,7 +113,7 @@ final class AppSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        defaults.register(defaults: [Key.expansionEnabled: true, Key.sshConnectDefaults: true])
+        defaults.register(defaults: [Key.expansionEnabled: true, Key.sshConnectDefaults: true, Key.agentNotifications: true])
         expansionEnabled = defaults.bool(forKey: Key.expansionEnabled)
         if let data = defaults.data(forKey: Key.pickerShortcut) {
             pickerShortcut = try? JSONDecoder().decode(Shortcut.self, from: data)
@@ -125,6 +133,8 @@ final class AppSettings {
         onePasswordAccount = defaults.string(forKey: Key.onePasswordAccount)
         typesKeystrokes = defaults.bool(forKey: Key.typesKeystrokes)
         sshConnectDefaults = defaults.bool(forKey: Key.sshConnectDefaults)
+        agentNotifications = defaults.bool(forKey: Key.agentNotifications)
+        agentSwitchesTab = defaults.bool(forKey: Key.agentSwitchesTab)
         recentConnections = (defaults.stringArray(forKey: Key.recentConnections) ?? []).compactMap(UUID.init(uuidString:))
         usesKeychain = defaults.bool(forKey: Key.usesKeychain)
         tabPasswords = defaults.string(forKey: Key.tabPasswords).flatMap(TabPasswordMode.init) ?? .clipboard
