@@ -214,7 +214,8 @@ extension XPRDPSession: RDPSessionControlling {}
     private func ended(_ errorName: String?) {
         lastError = errorName
         clearDropFolderPerPolicy()
-        onDisconnect?(RDPErrorText.isClean(errorName) ? nil : RDPErrorText.reason(forErrorName: errorName, afterConnect: hadConnected))
+        // nil is a clean end: the session reports logoffs and disconnects from Windows as nil.
+        onDisconnect?(errorName.map { RDPErrorText.reason(forErrorName: $0, afterConnect: hadConnected) })
     }
 
     private func ensureDropFolder() {

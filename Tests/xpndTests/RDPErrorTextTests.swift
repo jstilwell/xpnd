@@ -70,14 +70,6 @@ struct RDPErrorTextTests {
             #expect(RDPErrorText.reason(forErrorName: name) == reason, "\(name)")
         }
     }
-
-    @Test func logoffsAreClean() {
-        for name in [nil, "ERRINFO_LOGOFF_BY_USER", "ERRINFO_RPC_INITIATED_LOGOFF", "ERRINFO_RPC_INITIATED_DISCONNECT_BY_USER"] {
-            #expect(RDPErrorText.isClean(name), "\(name ?? "nil")")
-        }
-        #expect(!RDPErrorText.isClean("ERRINFO_IDLE_TIMEOUT"))
-        #expect(!RDPErrorText.isClean("ERRCONNECT_LOGON_FAILURE"))
-    }
 }
 
 struct RDPReconnectPolicyTests {

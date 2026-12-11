@@ -202,8 +202,16 @@ struct XPRDPSessionTests {
         let otherConnection = s.disconnectErrorName(forCode: 1 << 16 | 0x05)
         #expect(otherConnection == "ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION")
         #expect(RDPErrorText.reason(forErrorName: otherConnection) == "another client took over the session")
-        let rpcLogoff = s.disconnectErrorName(forCode: 1 << 16 | 0x02)
-        #expect(rpcLogoff == "ERRINFO_RPC_INITIATED_LOGOFF" && RDPErrorText.isClean(rpcLogoff))
+    }
+
+    /// Logging off or disconnecting from Windows closes the tab as closing it would: no name, so no reason.
+    @MainActor @Test func logoffsAreClean() {
+        let s = XPRDPSession(settings: [], password: "p", gatewayPassword: nil, delegate: FakeDelegate())
+        let codes: [UInt32] = [Self.logoffByUser, 1 << 16 | 0x02, 1 << 16 | 0x0B] // and RPC_INITIATED_LOGOFF, _DISCONNECT_BY_USER
+        for code in codes {
+            #expect(s.disconnectErrorName(forCode: code) == nil, "\(code)")
+        }
+        #expect(s.disconnectErrorName(forCode: 1 << 16 | 0x03) == "ERRINFO_IDLE_TIMEOUT")
     }
 
     @MainActor @Test func sessionMessagesAreNotLogonFailures() {

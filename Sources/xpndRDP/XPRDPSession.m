@@ -616,7 +616,8 @@ static XPRDPConnectionInfo *XPConnectionFrom(rdpSettings *settings) {
     if (logonFailed && (code == FREERDP_ERROR_SUCCESS || code == FREERDP_ERROR_CONNECT_FAILED))
         code = FREERDP_ERROR_CONNECT_LOGON_FAILURE;
     // Logging off or disconnecting from Windows ends the session as the user asked, like closing the tab.
-    if (code == FREERDP_ERROR_SUCCESS || code == FREERDP_ERROR_LOGOFF_BY_USER || code == FREERDP_ERROR_RPC_INITIATED_DISCONNECT_BY_USER)
+    if (code == FREERDP_ERROR_SUCCESS || code == FREERDP_ERROR_LOGOFF_BY_USER || code == FREERDP_ERROR_RPC_INITIATED_LOGOFF ||
+        code == FREERDP_ERROR_RPC_INITIATED_DISCONNECT_BY_USER)
         return nil;
     return XPString(freerdp_get_last_error_name(code));
 }

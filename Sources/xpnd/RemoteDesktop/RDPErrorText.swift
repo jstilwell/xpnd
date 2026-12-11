@@ -5,8 +5,6 @@ import xpndRDP
 enum RDPErrorText {
     /// Failures to reach the server, which a dropped session also ends with.
     static let transportErrors: Set = ["ERRCONNECT_CONNECT_TRANSPORT_FAILED", "ERRCONNECT_CONNECT_FAILED", "ERRCONNECT_DNS_NAME_NOT_FOUND"]
-    /// Ends the user asked for, from Windows: the tab closes as if they had closed it.
-    private static let cleanEnds: Set = ["ERRINFO_LOGOFF_BY_USER", "ERRINFO_RPC_INITIATED_LOGOFF", "ERRINFO_RPC_INITIATED_DISCONNECT_BY_USER"]
     /// `XPRDPSession.start` failed before connecting (the context or a setting).
     static let startFailed = "the session could not start"
     private static let reasons = [
@@ -41,10 +39,6 @@ enum RDPErrorText {
         "ERRCONNECT_DNS_NAME_NOT_FOUND": "the host name could not be resolved",
         "ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION": "another client took over the session",
     ]
-
-    static func isClean(_ name: String?) -> Bool {
-        name.map(cleanEnds.contains) ?? true
-    }
 
     /// The server rejected the login, so the sheet asks again instead of the password being resent.
     /// An expired, locked or disabled account isn't one: another try can't fix it.
