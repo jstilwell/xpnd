@@ -315,7 +315,7 @@ struct XPRDPSessionTests {
         s.stop()
     }
 
-    /// `reconnect` is `stop`'s teardown then `start`'s `prepare`: a new context each time, never a second device on one.
+    /// `reconnectWithSettings:` is `stop`'s teardown then `start`'s `prepare`: a new context each time, never a second device on one.
     @MainActor @Test func theDriveIsAddedOncePerContext() {
         let s = XPRDPSession(settings: [], password: "p", gatewayPassword: nil, driveName: "xpnd", drivePath: "/tmp/x", delegate: FakeDelegate())
         #expect(s.prepare())

@@ -371,18 +371,13 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     XPZeroSecret(_gatewayPassword);
 }
 
-- (void)reconnect {
+- (void)reconnectWithSettings:(NSArray<NSArray<NSString *> *> *)settings {
     [self tearDown];
+    _settings = [settings copy];
     if (![self start]) {
         id<XPRDPSessionDelegate> delegate = _delegate;
         [delegate session:self didDisconnectWithErrorName:XPString(freerdp_get_last_error_name(FREERDP_ERROR_CONNECT_FAILED))];
     }
-}
-
-- (void)reconnectWithSettings:(NSArray<NSArray<NSString *> *> *)settings {
-    [self tearDown];
-    _settings = [settings copy];
-    [self reconnect];
 }
 
 /// Main thread: the settings, while no client thread can free them. FreeRDP's thread never takes `_lock`, and a
