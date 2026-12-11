@@ -24,6 +24,8 @@ struct TerminalWorkspace: View {
     /// A `.system` scheme is read when `apply` runs, so an appearance change re-applies too.
     @Environment(\.colorScheme) private var colorScheme
     @State private var hoveredTab: TerminalSession.ID?
+    /// The tab a dragged tab would land on.
+    @State private var targetedTab: TerminalSession.ID?
     @AppStorage("filesDrawerWidth") private var drawerWidth = 280.0
     /// The width when a resize drag began.
     @State private var dragStartWidth: Double?
@@ -365,6 +367,8 @@ struct TerminalWorkspace: View {
                 .contentShape(Rectangle())
             }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityAction(named: "Move Left") { sessions.move(session.id, by: -1) }
+            .accessibilityAction(named: "Move Right") { sessions.move(session.id, by: 1) }
             Button { close(session) } label: { Image(systemName: "xmark").font(.caption).padding(3) }
                 .buttonStyle(HoverButtonStyle())
                 .accessibilityLabel("Close \(session.title)")
@@ -374,10 +378,17 @@ struct TerminalWorkspace: View {
         .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.2))
                         : hoveredTab == session.id ? AnyShapeStyle(.primary.opacity(0.06)) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: 6))
+        .overlay { if targetedTab == session.id { RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor) } }
         .onHover { inside in
             if inside { hoveredTab = session.id } else if hoveredTab == session.id { hoveredTab = nil }
         }
         .contextMenu { TabMenu(session: session, sessions: sessions, duplicate: duplicate) { close(session) } }
+        .draggable(TabDrag(id: session.id))
+        .dropDestination(for: TabDrag.self) { dragged, _ in
+            guard let dragged = dragged.first else { return false }
+            sessions.move(dragged.id, onto: session.id)
+            return true
+        } isTargeted: { targetedTab = $0 ? session.id : targetedTab == session.id ? nil : targetedTab }
     }
 
     private func endedBar(_ text: String, _ session: TerminalSession, reconnect: @escaping () -> Void) -> some View {
@@ -472,6 +483,14 @@ extension TerminalSessions {
 
 /// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
 /// asks to be terminated.
+/// A tab being dragged to a new place, in the tab bar or the sidebar. Not text, which the sidebar's connection and
+/// snippet lists take between their rows (see `SidebarSection`).
+struct TabDrag: Codable, Transferable {
+    let id: TerminalSession.ID
+    // shortcut: borrows the JSON type, as SidebarSection does; declare one in Info.plist if a JSON drop ever means something here
+    static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: .json) }
+}
+
 /// A tab's icon: the agent's own when one runs in it, else a terminal or a desktop. The connection's colour goes on
 /// the icon: as text, yellow or green is unreadable on a light bar.
 struct TabIcon: View {
