@@ -221,6 +221,13 @@ extension TerminalHost {
     var uploadTask: Task<Void, Never>?
     /// Images pasted or dropped into this tab or its shell below, oldest first, for the previews over its terminal.
     var pastedImages: [PastedImage] = []
+
+    /// The last `maxPastedImages` are kept: each holds a thumbnail of up to 768 px, about 1.5 MB.
+    func addPastedImage(_ url: URL) {
+        pastedImages = (pastedImages + [PastedImage(url: url)]).suffix(Self.maxPastedImages)
+    }
+
+    static let maxPastedImages = 30
     /// Where the last upload went, for the next one to start from.
     var lastUploadFolder = "~"
     /// This tab's Files drawer, made when it is first shown.
@@ -389,7 +396,7 @@ extension TerminalHost {
                     session.host.workingDirectory, home: FileManager.default.homeDirectoryForCurrentUser))
             }
             let host = makeHost(request)
-            host.onImage = { [weak session] in session?.pastedImages.append(PastedImage(url: $0)) }
+            host.onImage = { [weak session] in session?.addPastedImage($0) }
             // Its own `exit`, or the server's end of it, closes the pane.
             host.onExit = { [weak self, weak session] _ in
                 guard let self, let session else { return }
@@ -444,7 +451,7 @@ extension TerminalHost {
         session.host.onDisconnect = { [weak self] reason in self?.disconnected(id, reason) }
         session.host.onReconnecting = { [weak self] in self?.reconnecting(id) }
         session.host.onDropFiles = { [weak self] urls in self?.upload(urls, to: id) }
-        session.host.onImage = { [weak session] in session?.pastedImages.append(PastedImage(url: $0)) }
+        session.host.onImage = { [weak session] in session?.addPastedImage($0) }
         if let index = sessions.firstIndex(where: { $0.id == old }), case .ended = sessions[index].state {
             sessions[index] = session // an ended host has nothing left to terminate
         } else {

@@ -7,7 +7,8 @@ struct PastedImage: Identifiable {
     let url: URL
     /// Big enough for the largest preview on a Retina screen, made once: the previews never decode the whole picture again.
     let thumbnail: NSImage?
-    var id: URL { url }
+    /// Not the path: the same file dropped twice is two previews.
+    let id = UUID()
 
     init(url: URL) {
         self.url = url

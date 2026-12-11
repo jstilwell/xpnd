@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - The previews of a tab's pasted images are larger, and the grip at their lower left resizes them (drag down and to the left to grow them); xpnd remembers the size.
+- The sidebar's Agents rows give the name the row's width, with just the state's dots and its time at the end, and show what the agent is working on on up to two lines. Pointing at a row shows all of it.
 
 ## 0.17.0 - 12-11-2026
 
