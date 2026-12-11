@@ -134,9 +134,10 @@ struct Sidebar: View {
                 heading(.agents) { EmptyView() }
                 // With the tabs in the sidebar these rows are the agents' tabs, so they close and highlight as one.
                 let asTabs = AppSettings.shared.tabsInSidebar
-                ForEach(sessions.agentTabs) { tab in
-                    TabRow(tab: tab, selected: asTabs && tab.id == sessions.selected, show: { showTab(tab.id) },
-                           close: asTabs ? { closeTab(tab) } : nil) { AgentRow(tab: tab) }
+                let shown = sessions.agentTabs
+                ForEach(shown) { tab in
+                    TabRow(tab: tab, selected: asTabs && tab.id == sessions.selected, sessions: sessions, shown: shown,
+                           show: { showTab(tab.id) }, close: asTabs ? { closeTab(tab) } : nil) { AgentRow(tab: tab) }
                         .contextMenu { TabMenu(session: tab, sessions: sessions, duplicate: duplicate) { closeTab(tab) } }
                 }
             }
@@ -151,8 +152,10 @@ struct Sidebar: View {
                 heading(.terminals) {
                     Button("New Terminal Tab", systemImage: "plus") { duplicate(nil) }.help("New Terminal Tab (⌘T)")
                 }
-                ForEach(sessions.sessions.filter { $0.agentState == nil }) { tab in
-                    TabRow(tab: tab, selected: tab.id == sessions.selected, show: { showTab(tab.id) }, close: { closeTab(tab) }) {
+                let shown = sessions.sessions.filter { $0.agentState == nil }
+                ForEach(shown) { tab in
+                    TabRow(tab: tab, selected: tab.id == sessions.selected, sessions: sessions, shown: shown,
+                           show: { showTab(tab.id) }, close: { closeTab(tab) }) {
                         HStack(spacing: 6) {
                             TabIcon(session: tab)
                             Text(tab.title).lineLimit(1)
@@ -505,10 +508,15 @@ private func sidebarItems(_ texts: [String]) -> [SidebarItem] {
 private struct TabRow<Label: View>: View {
     let tab: TerminalSession
     let selected: Bool
+    let sessions: TerminalSessions
+    /// The section's tabs, which a step moves among.
+    let shown: [TerminalSession]
     let show: () -> Void
     /// nil: no × (an agent's row while the tabs are across the top).
     let close: (() -> Void)?
     @ViewBuilder let label: Label
+    /// A dragged tab would land on this one.
+    @State private var targeted = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -517,6 +525,8 @@ private struct TabRow<Label: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityAction(named: "Move Up") { sessions.move(tab.id, by: -1, among: shown) }
+            .accessibilityAction(named: "Move Down") { sessions.move(tab.id, by: 1, among: shown) }
             if let close {
                 Button(action: close) { Image(systemName: "xmark").font(.caption).padding(3) }
                     .buttonStyle(HoverButtonStyle())
@@ -526,7 +536,15 @@ private struct TabRow<Label: View>: View {
         // The highlight reaches past the text on both sides, which stays in line with the rows around it.
         .padding(.horizontal, 6)
         .background(selected ? AnyShapeStyle(Color.accentColor.opacity(0.2)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
+        .overlay { if targeted { RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor) } }
         .padding(.horizontal, -6)
+        // Its own type, not text: the connection and snippet lists would offer it a place between their rows.
+        .draggable(TabDrag(id: tab.id))
+        .dropDestination(for: TabDrag.self) { dragged, _ in
+            guard let dragged = dragged.first else { return false }
+            sessions.move(dragged.id, onto: tab.id)
+            return true
+        } isTargeted: { targeted = $0 }
     }
 }
 

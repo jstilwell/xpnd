@@ -363,6 +363,30 @@ import Testing
         #expect(hosts.all[0].lines.isEmpty)
     }
 
+    @Test func aTabDroppedOnAnotherTakesItsPlace() {
+        let (a, b, c) = (open("a"), open("b"), open("c"))
+        sessions.move(a, onto: c)
+        #expect(sessions.sessions.map(\.id) == [b, c, a])
+        sessions.move(a, onto: b)
+        #expect(sessions.sessions.map(\.id) == [a, b, c])
+        sessions.move(b, onto: b)
+        #expect(sessions.sessions.map(\.id) == [a, b, c])
+        sessions.move(UUID(), onto: a) // a tab closed mid-drag
+        #expect(sessions.sessions.map(\.id) == [a, b, c])
+        #expect(sessions.selected == c) // moving selects nothing
+    }
+
+    @Test func aStepMovesPastTheNeighbourInTheListShown() {
+        let (a, b, c) = (open("a"), open("b"), open("c"))
+        sessions.move(a, by: 1)
+        #expect(sessions.sessions.map(\.id) == [b, a, c])
+        sessions.move(b, by: -1) // already first
+        #expect(sessions.sessions.map(\.id) == [b, a, c])
+        let shown = sessions.sessions.filter { $0.id != a } // a sidebar section without a
+        sessions.move(b, by: 1, among: shown)
+        #expect(sessions.sessions.map(\.id) == [a, c, b])
+    }
+
     @Test func onlyTabsDoingSomethingAskBeforeTheyEnd() {
         open("web")
         sessions.openLocal(URL(filePath: "/tmp"))

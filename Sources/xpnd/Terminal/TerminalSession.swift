@@ -540,6 +540,20 @@ extension TerminalHost {
         session.state = .running
     }
 
+    /// A tab dropped on another takes its place, and the ones between shift toward where it came from.
+    func move(_ id: TerminalSession.ID, onto target: TerminalSession.ID) {
+        guard id != target, let from = sessions.firstIndex(where: { $0.id == id }),
+              let to = sessions.firstIndex(where: { $0.id == target }) else { return }
+        sessions.insert(sessions.remove(at: from), at: to)
+    }
+
+    /// One step past its neighbour in `tabs` (a sidebar section shows only some), for keyboard and VoiceOver users.
+    func move(_ id: TerminalSession.ID, by step: Int, among tabs: [TerminalSession]? = nil) {
+        let tabs = tabs ?? sessions
+        guard let index = tabs.firstIndex(where: { $0.id == id }), tabs.indices.contains(index + step) else { return }
+        move(id, onto: tabs[index + step].id)
+    }
+
     /// Removes a tab; if it was selected, the tab after it (else before it) takes over.
     private func remove(_ id: TerminalSession.ID) {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }

@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.16.0 - 12-10-2026
+
+### Added
+- Drag a tab onto another to reorder them, in the tab bar or the sidebar's Terminals and Agents lists: the tab you're over gets an outline, and the dragged tab takes its place. ⌘1 to ⌘9 follow the new order. VoiceOver offers Move Left and Move Right on a tab (Move Up and Move Down in the sidebar).
+
 ## 0.15.0 - 12-10-2026
 
 ### Added
