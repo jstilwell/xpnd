@@ -33,6 +33,17 @@ import Testing
         #expect(watch.since == start + .seconds(8))
     }
 
+    @Test func soundsFollowStartingAndStopping() {
+        #expect(AgentWatch.change(from: .idle, to: .working) == .started)
+        #expect(AgentWatch.change(from: .needsYou, to: .working) == .started)
+        #expect(AgentWatch.change(from: .working, to: .needsYou) == .stopped)
+        #expect(AgentWatch.change(from: .working, to: .idle) == .stopped) // stopped in the tab being looked at
+        #expect(AgentWatch.change(from: .working, to: .working) == nil)
+        #expect(AgentWatch.change(from: .needsYou, to: .idle) == nil) // only seen
+        #expect(AgentWatch.change(from: .working, to: nil) == nil) // quit, or the tab closed
+        #expect(AgentWatch.change(from: nil, to: .idle) == nil)
+    }
+
     @Test func oneRedrawIsNotWork() {
         var watch = AgentWatch(now: start)
         // A clock in a status line: one change, then still, again and again.

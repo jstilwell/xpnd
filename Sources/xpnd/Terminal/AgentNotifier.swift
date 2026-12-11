@@ -15,7 +15,8 @@ import UserNotifications
         ((agent.map { "\($0) in \(tab)" } ?? tab) + " needs you", topic ?? "")
     }
 
-    func post(for tab: TerminalSession.ID, agent: String?, title: String, topic: String?) {
+    /// `sound`: false when xpnd plays the agent's own sound (Settings → Agents), so it isn't heard twice.
+    func post(for tab: TerminalSession.ID, agent: String?, title: String, topic: String?, sound: Bool = true) {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         let text = Self.text(agent: agent, tab: title, topic: topic)
@@ -27,7 +28,7 @@ import UserNotifications
             let content = UNMutableNotificationContent()
             content.title = text.title
             content.body = text.body
-            content.sound = .default
+            content.sound = sound ? .default : nil
             try? await center.add(UNNotificationRequest(identifier: tab.uuidString, content: content, trigger: nil))
         }
     }

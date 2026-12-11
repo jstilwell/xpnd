@@ -28,6 +28,8 @@ final class AppSettings {
         static let defaultMatching = "defaultMatching"
         static let excludedApps = "excludedApps"
         static let expansionSound = "expansionSound"
+        static let agentStartedSound = "agentStartedSound"
+        static let agentStoppedSound = "agentStoppedSound"
         static let agentNotifications = "agentNotifications"
         static let agentSwitchesTab = "agentSwitchesTab"
         static let tabsInSidebar = "tabsInSidebar"
@@ -49,6 +51,16 @@ final class AppSettings {
     /// Played after a snippet expands.
     var expansionSound: ExpansionSound {
         didSet { defaults.set(try? JSONEncoder().encode(expansionSound), forKey: Key.expansionSound) }
+    }
+
+    /// Played when an agent in any tab starts working (Settings → Agents).
+    var agentStartedSound: ExpansionSound {
+        didSet { defaults.set(try? JSONEncoder().encode(agentStartedSound), forKey: Key.agentStartedSound) }
+    }
+
+    /// Played when an agent in any tab stops working: it finished, or it's asking something.
+    var agentStoppedSound: ExpansionSound {
+        didSet { defaults.set(try? JSONEncoder().encode(agentStoppedSound), forKey: Key.agentStoppedSound) }
     }
 
     /// Control+Option+Command+Space unless changed; nil turns the picker hotkey off.
@@ -152,5 +164,7 @@ final class AppSettings {
         defaultMatching = defaults.string(forKey: Key.defaultMatching).flatMap(MatchingMode.init) ?? .loose
         excludedApps = defaults.stringArray(forKey: Key.excludedApps) ?? []
         expansionSound = defaults.data(forKey: Key.expansionSound).flatMap { try? JSONDecoder().decode(ExpansionSound.self, from: $0) } ?? .none
+        agentStartedSound = defaults.data(forKey: Key.agentStartedSound).flatMap { try? JSONDecoder().decode(ExpansionSound.self, from: $0) } ?? .none
+        agentStoppedSound = defaults.data(forKey: Key.agentStoppedSound).flatMap { try? JSONDecoder().decode(ExpansionSound.self, from: $0) } ?? .none
     }
 }

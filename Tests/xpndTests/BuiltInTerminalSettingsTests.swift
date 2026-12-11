@@ -52,5 +52,10 @@ struct BuiltInTerminalSettingsTests {
         #expect(settings.builtInTerminal == .standard)
         settings.builtInTerminal.fontSize = 15
         #expect(AppSettings(defaults: defaults).builtInTerminal.fontSize == 15)
+        #expect(settings.agentStoppedSound == .none && settings.agentStartedSound == .none)
+        settings.agentStoppedSound = .system("Glass")
+        settings.agentStartedSound = .file("/tmp/start.aiff")
+        let reread = AppSettings(defaults: defaults)
+        #expect(reread.agentStoppedSound == .system("Glass") && reread.agentStartedSound == .file("/tmp/start.aiff"))
     }
 }

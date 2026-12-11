@@ -1,6 +1,6 @@
 import AppKit
 
-/// The sound played after a snippet expands (Settings → Text Expansion).
+/// A sound setting: after a snippet expands (Settings → Text Expansion), or when an agent starts or stops (Settings → Agents).
 enum ExpansionSound: Codable, Hashable, Sendable {
     case none
     /// A sound in /System/Library/Sounds, by name ("Pop").

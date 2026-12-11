@@ -82,7 +82,8 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
 - `PickerPanel` is the search panel opened by the `GlobalShortcut` hotkey (Carbon); `PickerFilter`
   filters it. `AppSettings` keeps preferences in UserDefaults.
 - Settings (`SettingsWindowController`, a `SettingsRootView` sidebar over `SettingsSection`s): `GeneralSettingsView`,
-  `TextExpansionSettingsView` (the default matching mode and excluded apps), `TerminalSettingsView`, `TerminalAppearanceSettingsView` (preview and theme browser), `RemoteDesktopSettingsView`
+  `TextExpansionSettingsView` (the default matching mode and excluded apps), `TerminalSettingsView`, `AgentsSettingsView` (notifications, tab switching and the sounds `MainWindowController.followAgents`
+  plays on an `AgentWatch.change`), `TerminalAppearanceSettingsView` (preview and theme browser), `RemoteDesktopSettingsView`
   (with `RDPFields`), `PasswordManagerSettingsView`, `FilesSettingsView`, and `ImportExportView`. `ShortcutRecorder` records the picker and
   launcher hotkeys.
 - The main window (`MainWindowController`): `Sidebar` (with a search that filters snippets through
