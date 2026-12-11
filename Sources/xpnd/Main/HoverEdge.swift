@@ -6,6 +6,8 @@ import SwiftUI
 struct HoverEdge<Content: View>: View {
     let edge: HorizontalEdge
     let width: Double
+    /// Room left between the strip and the edge: the terminal's scroller, at the trailing edge, keeps its own.
+    var inset = 0.0
     @Binding var shown: Bool
     @ViewBuilder let content: () -> Content
     @State private var pending: Task<Void, Never>?
@@ -26,6 +28,8 @@ struct HoverEdge<Content: View>: View {
                         if !Task.isCancelled { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { shown = true } }
                     }
                 }
+                // After onHover, so the inset itself never counts as the strip.
+                .padding(edge == .leading ? .leading : .trailing, inset)
             if shown {
                 content()
                     .edgePanel(edge, width: width)

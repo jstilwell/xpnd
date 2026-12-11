@@ -50,10 +50,13 @@ extension TerminalSessions {
         }
     }
 
-    /// Shows or hides the selected tab's panel (its button), noting when, so a later key hides it again.
+    /// Shows or hides the selected tab's panel (its button, the pointer), noting when, so a later key hides it again.
+    /// Showing reads the folder again, so a session opened since then shows as Open before it can be picked.
     func showPastSessions(_ shown: Bool, in session: TerminalSession) {
         session.pastSessionsShown = shown
-        if shown { session.pastSessionsShownAt = .now }
+        guard shown else { return }
+        session.pastSessionsShownAt = .now
+        if let folder = session.pastSessionsFolder { loadPastSessions(session, folder: folder) { _ in false } }
     }
 
     /// Types `claude --resume <id>` (or `--continue` for nil) into the tab's shell at its prompt; false if it's busy.
@@ -68,7 +71,7 @@ extension TerminalSessions {
     func trashPastSession(_ id: UUID, in session: TerminalSession) {
         guard let folder = session.pastSessionsFolder,
               session.pastSessions.contains(where: { $0.id == id && !$0.isOpen }) else { return }
-        try? ClaudeSessions.trash(id, folder: folder, root: claudeRoot, using: trashItem)
+        try? ClaudeSessions.trash(id, folder: folder, root: claudeRoot, isAlive: ClaudeSessions.isAlive, using: trashItem)
         loadPastSessions(session, folder: folder) { _ in false }
     }
 
@@ -91,7 +94,10 @@ extension TerminalSessions {
             let list = await Task.detached { ClaudeSessions.list(folder: folder, root: root, isAlive: ClaudeSessions.isAlive) }.value
             guard let self, let session, !Task.isCancelled, session.pastSessionsFolder == folder else { return }
             session.pastSessions = list
-            if opens(list.count) { showPastSessions(true, in: session) }
+            if opens(list.count) {
+                session.pastSessionsShown = true
+                session.pastSessionsShownAt = .now
+            }
         }
     }
 }

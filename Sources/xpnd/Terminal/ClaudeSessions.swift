@@ -85,23 +85,24 @@ enum ClaudeSessions {
         })
     }
 
-    /// Hands the session's file, and its folder of the same name if there is one, to `trash`.
-    static func trash(_ id: UUID, folder: String, root: URL, using trash: (URL) throws -> Void) throws {
+    /// Hands the session's file, and its folder of the same name if there is one, to `trash`: never a symbolic link,
+    /// and nothing while the session is running, checked now rather than when the list was read.
+    static func trash(_ id: UUID, folder: String, root: URL, isAlive: (pid_t) -> Bool, using trash: (URL) throws -> Void) throws {
+        guard !openIDs(root: root, isAlive: isAlive).contains(id) else { return }
         let projects = projectFolder(for: folder, root: root)
         let name = id.uuidString.lowercased()
-        let file = projects.appending(path: "\(name).jsonl")
-        let directory = projects.appending(path: name, directoryHint: .isDirectory)
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: file.path) { try trash(file) }
-        if FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue {
-            try trash(directory)
-        }
+        let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]
+        // Resource values describe a link itself, not what it points to.
+        let file = projects.appending(path: "\(name).jsonl", directoryHint: .notDirectory)
+        if let v = try? file.resourceValues(forKeys: keys), v.isSymbolicLink != true, v.isRegularFile == true { try trash(file) }
+        let directory = projects.appending(path: name, directoryHint: .notDirectory)
+        if let v = try? directory.resourceValues(forKeys: keys), v.isSymbolicLink != true, v.isDirectory == true { try trash(directory) }
     }
 
     /// Trashes every listed session that isn't open; returns how many.
     static func trashAll(folder: String, root: URL, isAlive: (pid_t) -> Bool, using trash: (URL) throws -> Void) throws -> Int {
         let closed = list(folder: folder, root: root, isAlive: isAlive).filter { !$0.isOpen }
-        for session in closed { try self.trash(session.id, folder: folder, root: root, using: trash) }
+        for session in closed { try self.trash(session.id, folder: folder, root: root, isAlive: isAlive, using: trash) }
         return closed.count
     }
 

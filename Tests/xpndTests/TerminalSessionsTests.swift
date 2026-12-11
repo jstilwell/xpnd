@@ -898,6 +898,28 @@ import Testing
         #expect(sessions.selectedSession?.pastSessionsLoad == nil)
     }
 
+    @Test func openingThePanelReadsTheFolderAgain() async throws {
+        let root = try claudeRoot(folder: "/b")
+        sessions.claudeRoot = root
+        sessions.openLocal(URL(filePath: "/b"))
+        let session = try #require(sessions.selectedSession)
+        hosts.all[0].workingDirectory = "/b"
+        sessions.followPastSessions(mode: .button)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.count == 1)
+        let projects = ClaudeSessions.projectFolder(for: "/b", root: root)
+        try Data(#"{"type":"user"}"#.utf8).write(to: projects.appending(path: "\(UUID().uuidString.lowercased()).jsonl"))
+        sessions.showPastSessions(true, in: session)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.count == 2 && session.pastSessionsShown)
+    }
+
+    @Test func closeQuestionOffersDontAskAgain() {
+        let alert = terminateAlert(count: 1, suppressible: true)
+        #expect(alert.showsSuppressionButton && alert.suppressionButton?.title == "Don't ask again")
+        #expect(!terminateAlert(count: 2, suppressible: false).showsSuppressionButton)
+    }
+
     @Test func resumeTypesTheCommandWithoutASocket() throws {
         sessions.openLocal(URL(filePath: "/a"))
         let session = try #require(sessions.selectedSession)

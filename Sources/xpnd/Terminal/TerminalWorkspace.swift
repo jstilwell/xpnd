@@ -116,6 +116,7 @@ struct TerminalWorkspace: View {
         let panel = { PastSessionsPanel(session: session, sessions: sessions) }
         if mode == .hover, !session.pastSessions.isEmpty {
             HoverEdge(edge: .trailing, width: PastSessionsPanel.width,
+                      inset: NSScroller.scrollerWidth(for: .regular, scrollerStyle: .overlay),
                       shown: Binding(get: { session.pastSessionsShown }, set: { sessions.showPastSessions($0, in: session) }),
                       content: panel)
         } else if mode != .off, session.pastSessionsShown, !session.pastSessions.isEmpty {
@@ -649,11 +650,7 @@ struct TabMenu: View {
 /// one tab) adds "Don't ask again", which a Terminate turns into Settings → Terminal's "Ask before closing" off.
 @MainActor func confirmTerminate(count: Int, in window: NSWindow?, suppressible: Bool = false,
                                  then terminate: @escaping @MainActor () -> Void) {
-    let alert = NSAlert()
-    alert.messageText = TerminalSessions.terminateQuestion(count: count)
-    alert.addButton(withTitle: "Terminate").hasDestructiveAction = true
-    alert.addButton(withTitle: "Cancel")
-    alert.showsSuppressionButton = suppressible
+    let alert = terminateAlert(count: count, suppressible: suppressible)
     let answered = { (response: NSApplication.ModalResponse) in
         guard response == .alertFirstButtonReturn else { return }
         if suppressible, alert.suppressionButton?.state == .on { AppSettings.shared.builtInTerminal.confirmsClose = false }
@@ -661,6 +658,16 @@ struct TabMenu: View {
     }
     guard let window else { return answered(alert.runModal()) }
     alert.beginSheetModal(for: window) { answered($0) }
+}
+
+@MainActor func terminateAlert(count: Int, suppressible: Bool) -> NSAlert {
+    let alert = NSAlert()
+    alert.messageText = TerminalSessions.terminateQuestion(count: count)
+    alert.addButton(withTitle: "Terminate").hasDestructiveAction = true
+    alert.addButton(withTitle: "Cancel")
+    alert.showsSuppressionButton = suppressible
+    alert.suppressionButton?.title = "Don't ask again"
+    return alert
 }
 
 /// Hosts a session's terminal view, and makes it first responder when it joins the window, which

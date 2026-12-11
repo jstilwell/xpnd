@@ -111,17 +111,42 @@ struct ClaudeSessionsTests {
         let name = id.uuidString.lowercased()
         try FileManager.default.createDirectory(at: projects.appending(path: name), withIntermediateDirectories: true)
         var trashed: [String] = []
-        try ClaudeSessions.trash(id, folder: folder, root: root) { trashed.append($0.lastPathComponent) }
+        try ClaudeSessions.trash(id, folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0.lastPathComponent) }
         #expect(trashed.sorted() == [name, "\(name).jsonl"])
         trashed = []
-        try ClaudeSessions.trash(other, folder: folder, root: root) { trashed.append($0.lastPathComponent) }
+        try ClaudeSessions.trash(other, folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0.lastPathComponent) }
         #expect(trashed == ["\(other.uuidString.lowercased()).jsonl"])
     }
 
     @Test func trashOfMissingFileDoesNothing() throws {
         var trashed: [URL] = []
-        try ClaudeSessions.trash(UUID(), folder: folder, root: root) { trashed.append($0) }
+        try ClaudeSessions.trash(UUID(), folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0) }
         #expect(trashed.isEmpty)
+    }
+
+    @Test func trashRefusesASessionOpenedSinceTheList() throws {
+        let id = try session([Self.userLine])
+        #expect(list().map(\.isOpen) == [false])
+        try running(id, pid: 5)
+        var trashed: [URL] = []
+        try ClaudeSessions.trash(id, folder: folder, root: root, isAlive: { $0 == 5 }) { trashed.append($0) }
+        #expect(trashed.isEmpty)
+    }
+
+    @Test func trashSkipsSymlinks() throws {
+        let id = UUID()
+        let name = id.uuidString.lowercased()
+        let elsewhere = root.appending(path: "elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try Data((Self.userLine + "\n").utf8).write(to: elsewhere.appending(path: "file.jsonl"))
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: projects.appending(path: "\(name).jsonl"),
+                                                   withDestinationURL: elsewhere.appending(path: "file.jsonl"))
+        try FileManager.default.createSymbolicLink(at: projects.appending(path: name), withDestinationURL: elsewhere)
+        var trashed: [URL] = []
+        try ClaudeSessions.trash(id, folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0) }
+        #expect(trashed.isEmpty)
+        #expect(list().isEmpty)
     }
 
     @Test func trashAllSparesOpen() throws {
