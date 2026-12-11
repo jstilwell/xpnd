@@ -325,12 +325,12 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     _connection = nil;
     [_lock unlock];
     atomic_store(&_gfxCodec, -1);
-    [_view prepareForConnection];
     if (freerdp_client_start(_context) != 0) {  // MRDPView's rdpStart: returns -1 when no thread started
         [self tearDown];
         return NO;
     }
     _started = YES;
+    [_view prepareForConnection];  // after rdpStart:, which adds a tracking area of its own
     return YES;
 }
 

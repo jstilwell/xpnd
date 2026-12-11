@@ -36,6 +36,12 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
         _commandAsWindowsKey = YES;
         self.clipsToBounds = YES;  // otherwise drawRect:'s rect reaches the top of the window, over the tab bar
         [self registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
+        _tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                 options:NSTrackingMouseMoved | NSTrackingActiveInKeyWindow |
+                                                         NSTrackingInVisibleRect | NSTrackingEnabledDuringMouseDrag
+                                                   owner:self
+                                                userInfo:nil];
+        [self addTrackingArea:_tracking];
         __weak XPRDPView *weakSelf = self;
         _coalescer = [[XPRDPResizeCoalescer alloc] initWithIdleInterval:0.2 handler:^(CGSize size) {
             [weakSelf.session viewSizeSettled:size];
@@ -215,23 +221,14 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
 
 - (void)prepareForConnection {
     _command = XPCommandUp;
-    [self updateTrackingAreas];
+    // rdpStart: adds MRDPView's own area (a fixed rect, never removed since `pause` is replaced). Overlapping
+    // `_tracking`, it made AppKit call mouseMoved: twice per move, so every move went to the server twice.
+    for (NSTrackingArea *area in [self.trackingAreas copy])
+        if (area != _tracking && area.owner == self)
+            [self removeTrackingArea:area];
 }
 
 #pragma mark Mouse
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    // MRDPView's own areas have a fixed rect and its `pause` removes every area, so keep one that follows the view.
-    if (_tracking && [self.trackingAreas containsObject:_tracking])
-        return;
-    _tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
-                                             options:NSTrackingMouseMoved | NSTrackingActiveInKeyWindow |
-                                                     NSTrackingInVisibleRect | NSTrackingEnabledDuringMouseDrag
-                                               owner:self
-                                            userInfo:nil];
-    [self addTrackingArea:_tracking];
-}
 
 /// MRDPView takes `locationInWindow` as view coordinates and the view's points as desktop pixels;
 /// in a tab neither holds. Map proportionally within the drawn image; the letterbox clamps to its edge.

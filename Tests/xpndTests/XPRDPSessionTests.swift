@@ -26,6 +26,18 @@ struct XPRDPSessionTests {
         s.stop()
     }
 
+    /// MRDPView's rdpStart: adds a tracking area of its own; overlapping xpnd's, AppKit calls mouseMoved: once
+    /// per area, and each move went to the server twice. With no host the client thread fails in PreConnect,
+    /// before any network.
+    @MainActor @Test func oneTrackingAreaDeliversMouseMoves() {
+        let s = XPRDPSession(settings: [], password: "", gatewayPassword: nil, delegate: FakeDelegate())
+        #expect(s.start())
+        let mine = s.view.trackingAreas.filter { $0.owner === s.view }
+        #expect(mine.count == 1)
+        #expect(mine.first?.options.contains(.mouseMoved) == true)
+        s.stop()
+    }
+
     @MainActor @Test func settingsAreAppliedByName() {
         let s = XPRDPSession(settings: [["FreeRDP_ServerHostname", "win.example"], ["FreeRDP_NlaSecurity", "FALSE"]],
                              password: "p", gatewayPassword: nil, delegate: FakeDelegate())
