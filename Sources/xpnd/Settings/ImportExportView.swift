@@ -25,6 +25,47 @@ struct ImportExportView: View {
     }
 }
 
+/// Writes `text` to a YAML file the user names: what to tell them, or nil if they cancelled.
+@MainActor private func exportYAML(named name: String, _ text: @autoclosure () -> String) -> String? {
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.yaml]
+    panel.nameFieldStringValue = name
+    guard panel.runModal() == .OK, let url = panel.url else { return nil }
+    do {
+        try Data(text().utf8).write(to: url, options: .atomic)
+        return "Exported to \(url.lastPathComponent)."
+    } catch {
+        return "Couldn't export: \(error.localizedDescription)"
+    }
+}
+
+/// Decodes a YAML file the user picks, with its name; nil if they cancelled, or after `fail` got why it couldn't be read.
+@MainActor private func openYAML<Value>(_ decode: (String) throws -> Value, fail: (String) -> Void) -> (Value, String)? {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.yaml]
+    guard panel.runModal() == .OK, let url = panel.url else { return nil }
+    do {
+        guard let text = String(data: try Data(contentsOf: url), encoding: .utf8) else {
+            fail("\(url.lastPathComponent) isn't UTF-8 text.")
+            return nil
+        }
+        return (try decode(text), url.lastPathComponent)
+    } catch {
+        fail("Couldn't import \(url.lastPathComponent): \(error)")
+        return nil
+    }
+}
+
+/// Makes ⌘Z "Import" put back what an import changed, as `undo` works it out from the store's value then.
+@MainActor private func registerImportUndo<Value>(
+    _ undoManager: UndoManager?, on store: YAMLFileStore<Value>, _ undo: @escaping @Sendable (Value) -> Value
+) {
+    undoManager?.registerUndo(withTarget: store) { store in
+        MainActor.assumeIsolated { try? store.update { $0 = undo($0) } }
+    }
+    undoManager?.setActionName("Import")
+}
+
 /// Exports chosen groups to YAML, and imports YAML after showing every snippet it adds and what any can run.
 private struct SnippetImportExport: View {
     let store: SnippetStore
@@ -85,37 +126,15 @@ private struct SnippetImportExport: View {
     }
 
     private func export() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.yaml]
-        panel.nameFieldStringValue = "snippets.yaml"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
         let groups = Set(store.library.groups.map(\.id)).subtracting(excluded)
-        do {
-            try Data(LibraryImport.export(store.library, groups: groups).utf8).write(to: url, options: .atomic)
-            message = "Exported to \(url.lastPathComponent)."
-        } catch {
-            message = "Couldn't export: \(error.localizedDescription)"
-        }
+        if let done = exportYAML(named: "snippets.yaml", LibraryImport.export(store.library, groups: groups)) { message = done }
     }
 
     private func chooseImport() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.yaml]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let library: SnippetLibrary
-        do {
-            guard let text = String(data: try Data(contentsOf: url), encoding: .utf8) else {
-                message = "\(url.lastPathComponent) isn't UTF-8 text."
-                return
-            }
-            library = try SnippetYAML.decode(text)
-        } catch {
-            message = "Couldn't import \(url.lastPathComponent): \(error)"
-            return
-        }
+        guard case let (library, name)? = openYAML(SnippetYAML.decode, fail: { message = $0 }) else { return }
         // A connections file, or any other YAML, decodes to nothing: every key is optional.
         guard library.groups.contains(where: { !$0.snippets.isEmpty }) else {
-            message = "No snippets were found in \(url.lastPathComponent)."
+            message = "No snippets were found in \(name)."
             return
         }
         let reserved = KeywordNamespace(snippets: store.library, connections: connections.library).connectionStrings
@@ -148,10 +167,7 @@ private struct SnippetImportExport: View {
             let before = store.library
             try store.update { $0 = LibraryImport.merge(incoming, into: $0, choice: choice) }
             let after = store.library
-            undoManager?.registerUndo(withTarget: store) { store in
-                MainActor.assumeIsolated { try? store.update { $0 = LibraryImport.undo(before: before, after: after, in: $0) } }
-            }
-            undoManager?.setActionName("Import")
+            registerImportUndo(undoManager, on: store) { LibraryImport.undo(before: before, after: after, in: $0) }
             message = taken.isEmpty ? outcome
                 : outcome + " Skipped \(EditorRules.count(taken.count, "snippet")) whose keyword a connection or folder uses."
         } catch {
@@ -287,38 +303,16 @@ private struct ConnectionImportExport: View {
     }
 
     private func export() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.yaml]
-        panel.nameFieldStringValue = "connections.yaml"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
         // Everything chosen: the whole file, global credentials included.
         let folders = excluded.isEmpty ? nil : Set(store.library.folders.map(\.id)).subtracting(excluded)
-        do {
-            try Data(ConnectionImport.export(store.library, folders: folders).utf8).write(to: url, options: .atomic)
-            message = "Exported to \(url.lastPathComponent)."
-        } catch {
-            message = "Couldn't export: \(error.localizedDescription)"
-        }
+        if let done = exportYAML(named: "connections.yaml", ConnectionImport.export(store.library, folders: folders)) { message = done }
     }
 
     private func chooseImport() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.yaml]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let library: ConnectionLibrary
-        do {
-            guard let text = String(data: try Data(contentsOf: url), encoding: .utf8) else {
-                message = "\(url.lastPathComponent) isn't UTF-8 text."
-                return
-            }
-            library = try ConnectionYAML.decode(text)
-        } catch {
-            message = "Couldn't import \(url.lastPathComponent): \(error)"
-            return
-        }
+        guard case let (library, name)? = openYAML(ConnectionYAML.decode, fail: { message = $0 }) else { return }
         // A snippets file, or any other YAML, decodes to nothing: every key is optional.
         guard !library.folders.isEmpty else {
-            message = "No connections or folders were found in \(url.lastPathComponent)."
+            message = "No connections or folders were found in \(name)."
             return
         }
         stage(library, notes: [])
@@ -365,10 +359,7 @@ private struct ConnectionImportExport: View {
             let before = store.library
             try store.update { $0 = ConnectionImport.merge(incoming, into: $0, choice: choice) }
             let after = store.library
-            undoManager?.registerUndo(withTarget: store) { store in
-                MainActor.assumeIsolated { try? store.update { $0 = ConnectionImport.undo(before: before, after: after, in: $0) } }
-            }
-            undoManager?.setActionName("Import")
+            registerImportUndo(undoManager, on: store) { ConnectionImport.undo(before: before, after: after, in: $0) }
             message = added == 0 ? "Imported the folders; no connections were added." : "Imported \(EditorRules.count(added, "connection"))."
             if !taken.isEmpty { message! += " Snippets use \(taken.joined(separator: ", ")), so those came without their string." }
         } catch {
