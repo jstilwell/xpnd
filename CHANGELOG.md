@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- Past sessions: `cd` into a folder where you've used Claude Code, in a shell tab, and a panel slides in from the right with that folder's sessions. Click one to resume it (`claude --resume`), or Continue latest (`claude --continue`); the trash moves a session to the Trash, and a session that's open right now is left alone. Typing puts the panel away, and the tab bar's button brings it back. Settings → Agents → Past sessions opens it by itself (the default), shows only the button, shows it on mouse-over at the terminal's right edge, or turns it off.
 - Closing a running tab's question has a "Don't ask again" box. Settings → Terminal → "Ask before closing a running tab" turns the question back on. Quitting, or closing the window, still asks.
 
 ### Changed
