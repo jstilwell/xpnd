@@ -5,9 +5,10 @@ import ImageIO
 /// goes in as the paste. Claude Code and other agents take a pasted image path as the image.
 struct PastedImage: Identifiable {
     let url: URL
-    /// Small, made once: the tab's previews never decode the whole picture again.
+    /// Big enough for the largest preview on a Retina screen, made once: the previews never decode the whole picture again.
     let thumbnail: NSImage?
-    var id: URL { url }
+    /// Not the path: the same file dropped twice is two previews.
+    let id = UUID()
 
     init(url: URL) {
         self.url = url
@@ -28,7 +29,7 @@ struct PastedImage: Identifiable {
     }
 
     private static func thumbnail(of url: URL) -> NSImage? {
-        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 256] as CFDictionary
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 768] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
         return NSImage(cgImage: image, size: .zero)

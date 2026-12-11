@@ -50,6 +50,14 @@ private struct TwoAccountProvider: CredentialProvider {
 }
 
 @Suite struct MainWindowLogicTests {
+    @MainActor @Test func pastedImagesKeepTheLastThirtyEachItsOwn() {
+        let tab = TerminalSession(connection: nil, name: "~", kind: .terminal, color: nil, host: StubHost())
+        let shot = URL(filePath: "/tmp/xpnd-test-missing.png")
+        for _ in 0...TerminalSession.maxPastedImages { tab.addPastedImage(shot) }
+        #expect(tab.pastedImages.count == TerminalSession.maxPastedImages)
+        #expect(Set(tab.pastedImages.map(\.id)).count == TerminalSession.maxPastedImages) // one file dropped twice is two
+    }
+
     @MainActor @Test func lastTabOfConnection() {
         let a = Connection(name: "a", host: "a"), b = Connection(name: "b", host: "b")
         func tab(_ connection: Connection?) -> TerminalSession {

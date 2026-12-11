@@ -30,6 +30,9 @@ struct TerminalWorkspace: View {
     /// The width when a resize drag began.
     @State private var dragStartWidth: Double?
     @AppStorage("shellBelowHeight") private var belowHeight = 220.0
+    /// The pasted images' thumbnail height, set with the grip at the row's corner.
+    @AppStorage("pastedImageHeight") private var imageHeight = 80.0
+    @State private var dragStartImageHeight: Double?
     @State private var dragStartHeight: Double?
 
     var body: some View {
@@ -142,10 +145,12 @@ struct TerminalWorkspace: View {
         }
     }
 
-    /// The images pasted into the tab, newest first: four in view, the rest a scroll away. Clear empties the row.
+    /// The images pasted into the tab, newest first: up to four in view (narrower at large sizes), the rest a scroll
+    /// away. The grip at the lower left resizes them; × empties the row.
     @ViewBuilder private func pastedImages(_ session: TerminalSession) -> some View {
         if !session.pastedImages.isEmpty {
-            HStack(spacing: 4) {
+            let width = (imageHeight * 1.45).rounded()
+            HStack(alignment: .top, spacing: 4) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(session.pastedImages.reversed()) { image in
@@ -156,14 +161,14 @@ struct TerminalWorkspace: View {
                                     Image(systemName: "photo").foregroundStyle(.secondary)
                                 }
                             }
-                            .frame(width: 64, height: 44)
+                            .frame(width: width, height: imageHeight)
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                             .help(image.url.lastPathComponent)
                             .accessibilityLabel("Pasted image")
                         }
                     }
                 }
-                .frame(width: CGFloat(min(session.pastedImages.count, 4)) * 70 - 6, height: 44)
+                .frame(width: min(640, CGFloat(min(session.pastedImages.count, 4)) * (width + 6) - 6), height: imageHeight)
                 Button { session.pastedImages.removeAll() } label: {
                     Image(systemName: "xmark").padding(4).contentShape(Rectangle())
                 }
@@ -172,11 +177,43 @@ struct TerminalWorkspace: View {
                 .accessibilityLabel("Clear pasted images")
             }
             .padding(6)
+            .overlay(alignment: .bottomLeading) { imageGrip }
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
             .shadow(radius: 2)
             .padding(.top, 8)
             .padding(.trailing, 18) // clear of the scroller
         }
+    }
+
+    /// The previews' resize grip: the row hangs from the top right, so dragging down and to the left grows it.
+    private var imageGrip: some View {
+        Image(systemName: "arrow.down.left")
+            .font(.system(size: 8, weight: .bold))
+            .foregroundStyle(.secondary)
+            .frame(width: 14, height: 14)
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if !inside { return NSCursor.pop() }
+                if #available(macOS 15, *) {
+                    NSCursor.frameResize(position: .bottomLeft, directions: .all).push()
+                } else {
+                    NSCursor.resizeUpDown.push()
+                }
+            }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { drag in
+                    let start = dragStartImageHeight ?? imageHeight
+                    dragStartImageHeight = start
+                    imageHeight = min(240, max(44, start + (drag.translation.height - drag.translation.width) / 2))
+                }
+                .onEnded { _ in dragStartImageHeight = nil })
+            .help("Drag to resize the previews")
+            .accessibilityElement()
+            .accessibilityLabel("Preview size")
+            .accessibilityValue("\(Int(imageHeight)) points")
+            .accessibilityAdjustableAction { direction in
+                imageHeight = min(240, max(44, imageHeight + (direction == .increment ? 20 : -20)))
+            }
     }
 
     /// An upload under way (with Cancel) or its outcome, which a finished upload clears after a few seconds.
