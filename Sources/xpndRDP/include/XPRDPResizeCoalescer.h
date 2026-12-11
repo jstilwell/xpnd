@@ -3,7 +3,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Collapses a burst of sizes (a live window resize) into one call with the last size.
+/// Collapses a burst of sizes (a live window resize) into one call with the last size. Main thread only.
 @interface XPRDPResizeCoalescer : NSObject
 /// `handler` runs on the main queue.
 - (instancetype)initWithIdleInterval:(NSTimeInterval)seconds handler:(void (^)(CGSize size))handler NS_DESIGNATED_INITIALIZER;
