@@ -95,6 +95,8 @@ final class YAMLFileStore<Value: Sendable & Equatable> {
         guard loadError == nil else { throw .fileUnreadable }
         var next = value
         change(&next)
+        // Nothing to save: rewriting would only wake the watcher and a synced folder's upload. With no file yet, write.
+        if next == value, lastText != nil { return }
         if let dup = duplicate(next) { throw .duplicateKeyword(dup) }
         let text = encode(next)
         if text.isEmpty && next != empty { throw .encodingFailed }
