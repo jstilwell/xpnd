@@ -85,7 +85,7 @@ private func lib(_ groups: (String, [Snippet])...) -> SnippetLibrary {
     let yaml = LibraryImport.export(l, groups: [l.groups[0].id])
     let back = try SnippetYAML.decode(yaml)
     #expect(back.groups.map(\.name) == ["Work"])
-    #expect(LibraryImport.export(l, groups: nil) == SnippetYAML.encode(l))
+    #expect(LibraryImport.export(l, groups: Set(l.groups.map(\.id))) == SnippetYAML.encode(l))
 }
 
 /// A keyword a connection already answers to would leave both doing nothing.
