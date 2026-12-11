@@ -70,6 +70,7 @@ struct XPRDPCursorTests {
 
         let ivar = try #require(class_getInstanceVariable(viewClass, "currentCursor"))
         let current = Unmanaged.passUnretained(view).toOpaque().load(fromByteOffset: ivar_getOffset(ivar), as: UnsafeRawPointer?.self)
-        #expect(malloc_size(try #require(current)) > 0)
+        let pointer = try #require(current)
+        #expect(malloc_size(pointer) > 0)
     }
 }

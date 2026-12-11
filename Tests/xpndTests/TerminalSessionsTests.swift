@@ -441,7 +441,7 @@ import Testing
 
     @Test func liveConnectionIDsFollowSessions() {
         let a = open(connectionX)
-        open(connectionY)
+        _ = open(connectionY)
         #expect(sessions.liveConnectionIDs == [connectionX.id, connectionY.id])
         hosts.all[1].exit(1)
         #expect(sessions.liveConnectionIDs == [connectionX.id])

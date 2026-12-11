@@ -187,7 +187,8 @@ import UniformTypeIdentifiers
     private var foregroundName: String? {
         let pid = foregroundPID
         var name = [CChar](repeating: 0, count: 256)
-        return pid > 0 && proc_name(pid, &name, UInt32(name.count)) > 0 ? String(cString: name) : nil
+        let length = pid > 0 ? Int(proc_name(pid, &name, UInt32(name.count))) : 0
+        return length > 0 ? String(decoding: name.prefix(length).map { UInt8(bitPattern: $0) }, as: UTF8.self) : nil
     }
 
     /// The terminal's foreground process is the user's shell itself (a login shell's name starts with "-").
