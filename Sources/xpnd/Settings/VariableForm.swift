@@ -233,6 +233,7 @@ struct VariableForm: View {
         case .date, .time:
             shiftField
         case .snippet:
+            let keywords = keywords // sorts the whole library: once per update, not per use
             TextField("Search", text: $keywordSearch)
             Picker("Snippet", selection: $draft.keyword) {
                 ForEach(keywords, id: \.self) { Text($0).tag($0) }
