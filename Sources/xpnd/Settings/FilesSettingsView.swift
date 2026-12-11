@@ -72,13 +72,18 @@ struct FilesSettingsView: View {
 
     /// The bundle id of an app picked from /Applications, or nil.
     static func chooseApp() -> String? {
+        chooseApps().first.flatMap { Bundle(url: $0)?.bundleIdentifier }
+    }
+
+    /// Apps picked from /Applications (one unless `several`); empty if cancelled.
+    static func chooseApps(several: Bool = false, prompt: String? = nil) -> [URL] {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        return Bundle(url: url)?.bundleIdentifier
+        panel.allowsMultipleSelection = several
+        if let prompt { panel.prompt = prompt }
+        return panel.runModal() == .OK ? panel.urls : []
     }
 }
 

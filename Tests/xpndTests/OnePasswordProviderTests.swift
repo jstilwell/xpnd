@@ -73,16 +73,16 @@ private final class Calls: @unchecked Sendable {
         #expect(await p.status(account: nil) == .notInstalled)
     }
 
-    @Test func searchFiltersLocally() async throws {
+    @Test func itemsComeFromOneList() async throws {
         let calls = Calls()
         let p = provider(calls, path: "/bin/sh") { _ in self.out(Self.items) }
-        let all = try await p.search("", account: "ACC1")
+        let all = try await p.items(account: "ACC1")
         #expect(all.map(\.title) == ["Web Box", "Wifi", "Deploy Key", "DB Server"])
         #expect(all.map(\.category) == [.login, .password, .sshKey, .server])
         #expect(all.map(\.username) == ["root", nil, nil, nil])
-        #expect(try await p.search("ROOT", account: "ACC1").map(\.id) == ["i1"])
-        #expect(try await p.search("keys", account: "ACC1").map(\.id) == ["i3", "i4"])
-        #expect(try await p.search("wif", account: "ACC1").map(\.id) == ["i2"])
+        #expect(all.filter { $0.matches("ROOT") }.map(\.id) == ["i1"])
+        #expect(all.filter { $0.matches("keys") }.map(\.id) == ["i3", "i4"])
+        #expect(all.filter { $0.matches("wif") }.map(\.id) == ["i2"])
         #expect(calls.all[0] == ["item", "list", "--account", "ACC1", "--categories", "Login,Password,SSH Key,Server", "--format", "json"])
         #expect(all[0].ref(account: "ACC1") == CredentialRef(account: "ACC1", vault: "v1", item: "i1", title: "Web Box", category: .login, username: "root"))
     }
@@ -145,7 +145,7 @@ private final class Calls: @unchecked Sendable {
             await #expect(throws: CredentialError.invalidRef) { try await p.password(for: r) }
             await #expect(throws: CredentialError.invalidRef) { try await p.publicKey(for: r) }
         }
-        await #expect(throws: CredentialError.invalidRef) { try await p.search("", account: bad) }
+        await #expect(throws: CredentialError.invalidRef) { try await p.items(account: bad) }
         #expect(calls.all.isEmpty)
     }
 

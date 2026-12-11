@@ -325,12 +325,12 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     _connection = nil;
     [_lock unlock];
     atomic_store(&_gfxCodec, -1);
-    [_view prepareForConnection];
     if (freerdp_client_start(_context) != 0) {  // MRDPView's rdpStart: returns -1 when no thread started
         [self tearDown];
         return NO;
     }
     _started = YES;
+    [_view prepareForConnection];  // after rdpStart:, which adds a tracking area of its own
     return YES;
 }
 
@@ -371,18 +371,13 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     XPZeroSecret(_gatewayPassword);
 }
 
-- (void)reconnect {
+- (void)reconnectWithSettings:(NSArray<NSArray<NSString *> *> *)settings {
     [self tearDown];
+    _settings = [settings copy];
     if (![self start]) {
         id<XPRDPSessionDelegate> delegate = _delegate;
         [delegate session:self didDisconnectWithErrorName:XPString(freerdp_get_last_error_name(FREERDP_ERROR_CONNECT_FAILED))];
     }
-}
-
-- (void)reconnectWithSettings:(NSArray<NSArray<NSString *> *> *)settings {
-    [self tearDown];
-    _settings = [settings copy];
-    [self reconnect];
 }
 
 /// Main thread: the settings, while no client thread can free them. FreeRDP's thread never takes `_lock`, and a
@@ -616,7 +611,8 @@ static XPRDPConnectionInfo *XPConnectionFrom(rdpSettings *settings) {
     if (logonFailed && (code == FREERDP_ERROR_SUCCESS || code == FREERDP_ERROR_CONNECT_FAILED))
         code = FREERDP_ERROR_CONNECT_LOGON_FAILURE;
     // Logging off or disconnecting from Windows ends the session as the user asked, like closing the tab.
-    if (code == FREERDP_ERROR_SUCCESS || code == FREERDP_ERROR_LOGOFF_BY_USER || code == FREERDP_ERROR_RPC_INITIATED_DISCONNECT_BY_USER)
+    if (code == FREERDP_ERROR_SUCCESS || code == FREERDP_ERROR_LOGOFF_BY_USER || code == FREERDP_ERROR_RPC_INITIATED_LOGOFF ||
+        code == FREERDP_ERROR_RPC_INITIATED_DISCONNECT_BY_USER)
         return nil;
     return XPString(freerdp_get_last_error_name(code));
 }

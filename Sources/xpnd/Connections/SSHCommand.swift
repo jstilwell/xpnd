@@ -36,12 +36,20 @@ enum SSHCommandBuilder {
         keysDirectory.appendingPathComponent("\(ref.item).pub")
     }
 
-    /// Public keys aren't secret, so 0644 like `~/.ssh/*.pub`. The caller checks `ref.item` is safe.
-    static func writeKeyFile(_ key: String, for ref: CredentialRef, in keysDirectory: URL) throws {
+    /// Fetches an SSH key item's public key into `keysDirectory/<item>.pub`. Public keys aren't secret, so 0644 like
+    /// `~/.ssh/*.pub`.
+    static func savePublicKey(for ref: CredentialRef, from provider: any CredentialProvider, in keysDirectory: URL) async throws(CredentialError) {
+        // The item comes from a hand-editable file and names a path, for us and for ssh's -i.
+        guard CredentialRef.isSafe(ref.item) else { throw .invalidRef }
+        let key = try await provider.publicKey(for: ref)
         let file = keyFile(ref, in: keysDirectory)
-        try FileManager.default.createDirectory(at: keysDirectory, withIntermediateDirectories: true)
-        try Data(key.utf8).write(to: file, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        do {
+            try FileManager.default.createDirectory(at: keysDirectory, withIntermediateDirectories: true)
+            try Data(key.utf8).write(to: file, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        } catch {
+            throw .failed("xpnd couldn't save the public key for “\(ref.title)”.")
+        }
     }
 
     /// A connection that no longer exists also throws `.notSSH`: the error set has no closer case.

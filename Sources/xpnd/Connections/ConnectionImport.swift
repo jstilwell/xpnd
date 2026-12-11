@@ -3,9 +3,7 @@ import Foundation
 enum ConnectionImport {
     private static func custom(_ s: String?) -> String? { s.flatMap { $0.isEmpty ? nil : $0 } }
 
-    private static func activations(_ library: ConnectionLibrary) -> Set<String> {
-        Set(library.allFolders.flatMap { [$0.activation] + $0.connections.map(\.activation) }.compactMap(custom))
-    }
+    private static func activations(_ library: ConnectionLibrary) -> Set<String> { Set(library.customActivations) }
 
     /// `library` with its custom strings that are in `reserved` (snippet keywords: a string owned in both files
     /// triggers neither) taken off, and those strings, sorted. A connection keeps no string; a folder goes back to

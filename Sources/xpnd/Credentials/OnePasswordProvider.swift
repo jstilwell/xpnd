@@ -64,12 +64,12 @@ struct OnePasswordProvider: CredentialProvider {
         return .ready(accounts)
     }
 
-    func search(_ query: String, account: String) async throws(CredentialError) -> [CredentialItem] {
+    func items(account: String) async throws(CredentialError) -> [CredentialItem] {
         guard CredentialRef.isSafe(account) else { throw CredentialError.invalidRef }
         let out = try await check(Self.listArguments(account: account), title: "")
         guard let data = out.stdout.data(using: .utf8),
               let rows = try? JSONDecoder().decode([Row].self, from: data) else { throw .failed("1Password returned an unexpected response.") }
-        return rows.compactMap { $0.item }.filter { $0.matches(query) }
+        return rows.compactMap { $0.item }
     }
 
     func password(for ref: CredentialRef) async throws(CredentialError) -> String {

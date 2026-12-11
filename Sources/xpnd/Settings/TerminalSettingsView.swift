@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Which apps count as a terminal, and what connecting does when none is in front. Saves at once.
 struct TerminalSettingsView: View {
@@ -112,7 +111,7 @@ struct TerminalSettingsView: View {
             Section {
                 List(settings.terminal.terminalBundleIDs, id: \.self, selection: $selection) { id in
                     VStack(alignment: .leading) {
-                        Text(Self.appName(id) ?? id)
+                        AppLabel(bundleID: id, fallback: id)
                         Text(id).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -195,20 +194,11 @@ struct TerminalSettingsView: View {
         }
     }
 
-    private static func appName(_ bundleID: String) -> String? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map {
-            FileManager.default.displayName(atPath: $0.path)
-        }
-    }
-
     private func addApp() {
-        let panel = NSOpenPanel()
-        panel.directoryURL = URL(filePath: "/Applications")
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = true
-        guard panel.runModal() == .OK else { return }
+        let urls = FilesSettingsView.chooseApps(several: true)
+        guard !urls.isEmpty else { return }
         addProblem = nil
-        for url in panel.urls {
+        for url in urls {
             guard let id = Bundle(url: url)?.bundleIdentifier else {
                 addProblem = "\(url.lastPathComponent) has no bundle ID, so xpnd can't recognize it."
                 continue

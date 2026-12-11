@@ -147,7 +147,7 @@ import Observation
         await act { files in
             // A link to a folder is removed as a file.
             if row.entry.attributes.isDirectory, !row.entry.attributes.isSymlink {
-                guard try await files.list(row.id).isEmpty else { return "“\(name)” isn't empty." }
+                guard try await files.isEmpty(row.id) else { return "“\(name)” isn't empty." }
                 try await files.removeFolder(row.id)
             } else {
                 try await files.remove(row.id)

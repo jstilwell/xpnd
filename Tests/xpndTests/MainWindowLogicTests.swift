@@ -13,7 +13,7 @@ private func ref(_ item: String, _ category: CredentialCategory = .login) -> Cre
     func release() { gate?.resume(); gate = nil }
 
     func status(account: String?) async -> ProviderStatus { .notInstalled }
-    func search(_ query: String, account: String) async throws(CredentialError) -> [CredentialItem] { [] }
+    func items(account: String) async throws(CredentialError) -> [CredentialItem] { [] }
     func password(for ref: CredentialRef) async throws(CredentialError) -> String { throw .locked }
     func publicKey(for ref: CredentialRef) async throws(CredentialError) -> String {
         await withCheckedContinuation { gate = $0 }
@@ -27,7 +27,7 @@ private struct TwoAccountProvider: CredentialProvider {
         let accounts = [ProviderAccount(id: "A1", email: "a@x", url: "x"), ProviderAccount(id: "A2", email: "b@x", url: "x")]
         return accounts.contains { $0.id == account } ? .ready(accounts) : .chooseAccount(accounts)
     }
-    func search(_ query: String, account: String) async throws(CredentialError) -> [CredentialItem] { [] }
+    func items(account: String) async throws(CredentialError) -> [CredentialItem] { [] }
     func password(for ref: CredentialRef) async throws(CredentialError) -> String { throw .locked }
     func publicKey(for ref: CredentialRef) async throws(CredentialError) -> String { throw .locked }
 }

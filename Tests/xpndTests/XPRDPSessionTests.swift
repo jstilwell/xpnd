@@ -23,6 +23,19 @@ struct XPRDPSessionTests {
     @MainActor @Test func theDesktopNeverDrawsOutsideItsTab() {
         let s = XPRDPSession(settings: [], password: "", gatewayPassword: nil, delegate: FakeDelegate())
         #expect(s.view.clipsToBounds)
+        #expect(s.view.isOpaque) // true only because drawRect: paints all of a rect the clip keeps in the bounds
+        s.stop()
+    }
+
+    /// MRDPView's rdpStart: adds a tracking area of its own; overlapping xpnd's, AppKit calls mouseMoved: once
+    /// per area, and each move went to the server twice. With no host the client thread fails in PreConnect,
+    /// before any network.
+    @MainActor @Test func oneTrackingAreaDeliversMouseMoves() {
+        let s = XPRDPSession(settings: [], password: "", gatewayPassword: nil, delegate: FakeDelegate())
+        #expect(s.start())
+        let mine = s.view.trackingAreas.filter { $0.owner === s.view }
+        #expect(mine.count == 1)
+        #expect(mine.first?.options.contains(.mouseMoved) == true)
         s.stop()
     }
 
@@ -190,8 +203,16 @@ struct XPRDPSessionTests {
         let otherConnection = s.disconnectErrorName(forCode: 1 << 16 | 0x05)
         #expect(otherConnection == "ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION")
         #expect(RDPErrorText.reason(forErrorName: otherConnection) == "another client took over the session")
-        let rpcLogoff = s.disconnectErrorName(forCode: 1 << 16 | 0x02)
-        #expect(rpcLogoff == "ERRINFO_RPC_INITIATED_LOGOFF" && RDPErrorText.isClean(rpcLogoff))
+    }
+
+    /// Logging off or disconnecting from Windows closes the tab as closing it would: no name, so no reason.
+    @MainActor @Test func logoffsAreClean() {
+        let s = XPRDPSession(settings: [], password: "p", gatewayPassword: nil, delegate: FakeDelegate())
+        let codes: [UInt32] = [Self.logoffByUser, 1 << 16 | 0x02, 1 << 16 | 0x0B] // and RPC_INITIATED_LOGOFF, _DISCONNECT_BY_USER
+        for code in codes {
+            #expect(s.disconnectErrorName(forCode: code) == nil, "\(code)")
+        }
+        #expect(s.disconnectErrorName(forCode: 1 << 16 | 0x03) == "ERRINFO_IDLE_TIMEOUT")
     }
 
     @MainActor @Test func sessionMessagesAreNotLogonFailures() {
@@ -294,7 +315,7 @@ struct XPRDPSessionTests {
         s.stop()
     }
 
-    /// `reconnect` is `stop`'s teardown then `start`'s `prepare`: a new context each time, never a second device on one.
+    /// `reconnectWithSettings:` is `stop`'s teardown then `start`'s `prepare`: a new context each time, never a second device on one.
     @MainActor @Test func theDriveIsAddedOncePerContext() {
         let s = XPRDPSession(settings: [], password: "p", gatewayPassword: nil, driveName: "xpnd", drivePath: "/tmp/x", delegate: FakeDelegate())
         #expect(s.prepare())
@@ -324,10 +345,8 @@ struct XPRDPSessionTests {
         let c = XPRDPClipboard()
         c.offerText("before", fileURIList: nil)
         #expect(c.lastAnnouncedFormats == .text)
-        #expect(c.formatsToAnnounceNow(forPasteboardTypes: ["public.utf8-plain-text"]) == .text)
         c.enabled = false
         #expect(c.lastAnnouncedFormats.isEmpty)  // what was on offer goes too
-        #expect(c.formatsToAnnounceNow(forPasteboardTypes: ["public.utf8-plain-text"]).isEmpty)
         c.offerText("after", fileURIList: Data("file:///a\r\n".utf8))
         #expect(c.lastAnnouncedFormats.isEmpty)
         c.enabled = true

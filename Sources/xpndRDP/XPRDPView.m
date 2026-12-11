@@ -36,6 +36,12 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
         _commandAsWindowsKey = YES;
         self.clipsToBounds = YES;  // otherwise drawRect:'s rect reaches the top of the window, over the tab bar
         [self registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
+        _tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                 options:NSTrackingMouseMoved | NSTrackingActiveInKeyWindow |
+                                                         NSTrackingInVisibleRect | NSTrackingEnabledDuringMouseDrag
+                                                   owner:self
+                                                userInfo:nil];
+        [self addTrackingArea:_tracking];
         __weak XPRDPView *weakSelf = self;
         _coalescer = [[XPRDPResizeCoalescer alloc] initWithIdleInterval:0.2 handler:^(CGSize size) {
             [weakSelf.session viewSizeSettled:size];
@@ -72,14 +78,25 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
     return _letterbox ? XPRDPFitRect(desktop, self.bounds) : self.bounds;
 }
 
+/// drawRect: paints every pixel of its rect (which `clipsToBounds` keeps inside the bounds), so nothing under the view
+/// needs clearing or blending.
+- (BOOL)isOpaque {
+    return YES;
+}
+
 /// MRDPView's, drawn into `desktopRectForSize:` instead of the bounds.
 - (void)drawRect:(NSRect)rect {
     [_drawLock lock];
-    [NSColor.blackColor setFill];
-    NSRectFill(rect);
     CGImageRef image = context && bitmap_context ? CGBitmapContextCreateImage(bitmap_context) : NULL;
+    const NSRect target = image ? [self desktopRectForSize:NSMakeSize(CGImageGetWidth(image), CGImageGetHeight(image))] : NSZeroRect;
+    // The image is opaque: black is needed only before the first frame, in letterbox bars, and under an edge that
+    // covers part of a pixel. A full-desktop frame in Fit was otherwise filled and then painted over in full.
+    if (!image || !NSEqualRects(target, self.bounds) ||
+        !NSEqualRects(target, [self backingAlignedRect:target options:NSAlignAllEdgesNearest])) {
+        [NSColor.blackColor setFill];
+        NSRectFill(rect);
+    }
     if (image) {
-        const NSRect target = [self desktopRectForSize:NSMakeSize(CGImageGetWidth(image), CGImageGetHeight(image))];
         CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
         CGContextSaveGState(cg);
         CGContextClipToRect(cg, rect);
@@ -215,23 +232,14 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
 
 - (void)prepareForConnection {
     _command = XPCommandUp;
-    [self updateTrackingAreas];
+    // rdpStart: adds MRDPView's own area (a fixed rect, never removed since `pause` is replaced). Overlapping
+    // `_tracking`, it made AppKit call mouseMoved: twice per move, so every move went to the server twice.
+    for (NSTrackingArea *area in [self.trackingAreas copy])
+        if (area != _tracking && area.owner == self)
+            [self removeTrackingArea:area];
 }
 
 #pragma mark Mouse
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    // MRDPView's own areas have a fixed rect and its `pause` removes every area, so keep one that follows the view.
-    if (_tracking && [self.trackingAreas containsObject:_tracking])
-        return;
-    _tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
-                                             options:NSTrackingMouseMoved | NSTrackingActiveInKeyWindow |
-                                                     NSTrackingInVisibleRect | NSTrackingEnabledDuringMouseDrag
-                                               owner:self
-                                            userInfo:nil];
-    [self addTrackingArea:_tracking];
-}
 
 /// MRDPView takes `locationInWindow` as view coordinates and the view's points as desktop pixels;
 /// in a tab neither holds. Map proportionally within the drawn image; the letterbox clamps to its edge.
@@ -430,7 +438,7 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
         [types addObjectsFromArray:item.types];
     if ([XPRDPClipboardFilter shouldIgnorePasteboardTypes:types])
         return;  // a snippet's paste, gone within a moment: a later tick reads what is put back
-    const XPRDPClipboardFormats formats = [_clipboard formatsToAnnounceNowForPasteboardTypes:types];
+    const XPRDPClipboardFormats formats = [XPRDPClipboard formatsToAnnounceForPasteboardTypes:types];
     NSString *text = (formats & XPRDPClipboardFormatsText) ? [items.firstObject stringForType:NSPasteboardTypeString] : nil;
     NSData *files = (formats & XPRDPClipboardFormatsFiles) ? [_clipboard localFileURIList] : nil;
     if (pasteboard.changeCount != changeCount)

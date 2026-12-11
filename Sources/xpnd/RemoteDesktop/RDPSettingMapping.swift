@@ -78,7 +78,6 @@ extension RDPSessionConfig {
         let login = RDPLogin.split(username: username ?? "", domain: domain)
         if !login.username.isEmpty { out.append(s("Username", login.username)) }
         if let domain = login.domain { out.append(s("Domain", domain)) }
-        if driveDevice() != nil { out.append(s("DeviceRedirection", true)) }
         if !alternateShell.isEmpty { out.append(s("AlternateShell", alternateShell)) }
         if let gateway {
             out += [s("GatewayHostname", gateway.host), s("GatewayPort", gateway.port), s("GatewayUseSameCredentials", sameCredentials)]

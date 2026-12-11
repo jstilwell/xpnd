@@ -3,7 +3,7 @@
 @implementation XPRDPResizeCoalescer {
     NSTimeInterval _idle;
     void (^_handler)(CGSize);
-    NSUInteger _generation;  // guarded by @synchronized(self)
+    NSUInteger _generation;
     CGSize _size;
 }
 
@@ -16,21 +16,14 @@
 }
 
 - (void)noteSize:(CGSize)size {
-    NSUInteger generation;
-    @synchronized(self) {
-        generation = ++_generation;
-        _size = size;
-    }
+    const NSUInteger generation = ++_generation;
+    _size = size;
     __weak XPRDPResizeCoalescer *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(_idle * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         XPRDPResizeCoalescer *s = weakSelf;
-        if (!s) return;
-        CGSize last;
-        @synchronized(s) {
-            if (s->_generation != generation) return;  // a newer size restarted the wait
-            last = s->_size;
-        }
-        s->_handler(last);
+        if (!s || s->_generation != generation)
+            return;  // gone, or a newer size restarted the wait
+        s->_handler(s->_size);
     });
 }
 

@@ -29,7 +29,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)detachContext;
 /// Main thread: `rect` is in desktop pixels with a top-left origin.
 - (void)invalidateDesktopRect:(NSRect)rect desktopSize:(NSSize)desktopSize;
-/// Main thread, before the client thread starts: clears the ⌘ state and restores mouse tracking.
+/// Main thread, once `rdpStart:` has run: clears the ⌘ state and leaves `mouseMoved:` one tracking area.
 - (void)prepareForConnection;
 /// Main thread: `scancode` in FreeRDP's encoding (KBDEXT for extended keys). Nothing without a connection.
 - (void)sendScancode:(DWORD)scancode down:(BOOL)down;

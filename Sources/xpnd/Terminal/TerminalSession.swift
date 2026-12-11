@@ -1,14 +1,14 @@
 import AppKit
 import Observation
 
-/// What a tab opens: an SSH command in a terminal, or a Windows desktop. The passwords are handed to
-/// the desktop's session and kept nowhere else.
 /// How a built-in tab gets its login and sudo passwords: the clipboard, or written straight into
 /// the session at a password prompt, on a click or as soon as the prompt shows.
 enum TabPasswordMode: String, CaseIterable, Sendable {
     case clipboard, sendOnClick, sendAutomatically
 }
 
+/// What a tab opens: an SSH command in a terminal, or a Windows desktop. The passwords are handed to
+/// the desktop's session and kept nowhere else.
 enum TabRequest: Equatable {
     case terminal(SSHCommand)
     case remoteDesktop(RDPSessionConfig, password: String, gatewayPassword: String?)
@@ -262,7 +262,6 @@ extension TerminalHost {
     private(set) var sessions: [TerminalSession] = []
     var selected: TerminalSession.ID?
 
-    var liveCount: Int { sessions.filter(\.isLive).count }
     /// The live tabs closing the window or quitting asks about; a shell at its prompt goes quietly.
     var confirmCount: Int {
         sessions.filter { $0.isLive && ($0.host.needsCloseConfirmation || $0.below?.needsCloseConfirmation == true) }.count
@@ -311,11 +310,11 @@ extension TerminalHost {
         sessions.filter { $0.connections.contains(connection) }.map(\.id) == [closing]
     }
 
-    /// A live socket for `connection`: the preferred tab's when it matches, else any tab's.
     /// Shows each tab's drawer once when its login comes up (an ssh tab's, or a shell tab's next run), when Settings
     /// says so. Polled: a login coming up isn't observable.
     func openFilesOnLogin(_ settings: FilesSettings) {
-        for session in sessions where session.filesConnectionID != nil {
+        // `filesConnectionID`'s test, with the socket (a stat, and a process lookup in a shell tab) read once.
+        for session in sessions where session.kind == .terminal && (session.connectionID ?? session.runConnectionID) != nil {
             guard let socket = session.host.uploadSocket, session.filesOpenedFor != socket else { continue }
             session.filesOpenedFor = socket
             if settings.enabled, settings.openOnConnect { session.filesShown = true }
@@ -433,6 +432,7 @@ extension TerminalHost {
     /// The tabs with an agent (or watched), in tab order.
     var agentTabs: [TerminalSession] { sessions.filter { $0.agentState != nil } }
 
+    /// A live socket for `connection`: the preferred tab's when it matches, else any tab's.
     func fileSocket(for connection: Connection.ID, preferring: TerminalSession.ID?) -> String? {
         let mine = sessions.filter { $0.filesConnectionID == connection }
         return (mine.first { $0.id == preferring } ?? mine.first)?.host.uploadSocket
@@ -479,9 +479,18 @@ extension TerminalHost {
 
     /// Over the tab `id` (the one the connect opened), for as long as the clipboard keeps the password. Another tab of
     /// the same connection may sit at a shell prompt, where a paste would run the password and keep it in the history.
-    func showCopied(_ text: String, in id: TerminalSession.ID) {
+    /// With no tab (an external terminal's connect) it only takes the other banners down.
+    func showCopied(_ text: String, in id: TerminalSession.ID?) {
+        // The clipboard holds one secret: an older tab's banner would offer this one as its own.
+        for other in sessions where other.id != id { other.copiedNotice = nil }
         guard let session = sessions.first(where: { $0.id == id }), session.isLive else { return }
-        session.copiedNotice = (text, .now + TimeInterval(SecretClipboard.clearAfter.components.seconds))
+        let until = Date.now + TimeInterval(SecretClipboard.clearAfter.components.seconds)
+        session.copiedNotice = (text, until)
+        // Gone with the countdown, or its timeline would keep reading the pasteboard every second.
+        Task { [weak session] in
+            try? await Task.sleep(for: SecretClipboard.clearAfter)
+            if let session, session.copiedNotice?.until == until { session.copiedNotice = nil }
+        }
     }
 
     /// Offers `password` over the tab `id` and returns whether it went in: the tab the connect opened, since a

@@ -178,8 +178,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// The last agent sound, held so it plays to the end.
     private var agentSound: NSSound?
 
-    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), and what Settings → Agents does
-    /// when one starts working or begins to need the user.
+    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), what Settings → Agents does
+    /// when one starts working or begins to need the user, and the Files drawer of a login that just came up.
     private func followAgents() {
         // Looking at a tab means xpnd in front, this window key, and no editor card over the terminal.
         let looking = NSApp.isActive && window?.isKeyWindow == true && !model.editorShown
@@ -210,6 +210,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             if tab.keyboardBelow != isBelow { tab.keyboardBelow = isBelow }
         }
         agentNotifier.withdraw(keeping: Set(sessions.sessions.filter { $0.agentState == .needsYou }.map(\.id)))
+        // A login coming up isn't observable, so the Files drawer's open-on-connect rides this tick.
+        sessions.openFilesOnLogin(settings.files)
     }
 
     /// Goes to a tab, over any editor card, and gives it the keyboard.
@@ -560,9 +562,6 @@ private struct MainView: View {
     }
 }
 
-/// Mouse-over mode: a thin strip at the terminal's left edge that, after a pause, slides the sidebar out over the
-/// terminal (no column, so the shell never reflows); it goes when the pointer leaves it. The pause keeps a text
-/// selection started at the edge from opening it.
 /// Pointing at the window's left edge, with the sidebar column hidden, slides out a tab that shows it again.
 /// The hover zone widens to the tab while it shows, so moving onto the tab doesn't end the hover.
 private struct SidebarEdgeTab: View {
@@ -592,6 +591,9 @@ private struct SidebarEdgeTab: View {
     }
 }
 
+/// Mouse-over mode: a thin strip at the terminal's left edge that, after a pause, slides the sidebar out over the
+/// terminal (no column, so the shell never reflows); it goes when the pointer leaves it. The pause keeps a text
+/// selection started at the edge from opening it.
 private struct HoverSidebar<Content: View>: View {
     @Binding var shown: Bool
     @ViewBuilder let content: () -> Content

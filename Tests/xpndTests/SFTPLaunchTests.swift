@@ -8,8 +8,9 @@ import Testing
             "-F", "/dev/null", "-o", "ControlMaster=no", "-o", "ControlPath=/tmp/s", "-o", "BatchMode=yes", "-T",
             "-s", "xpnd", "sftp",
         ])
-        #expect(Array(SFTPLaunch.rootArguments(socket: "/tmp/s").suffix(3)) == ["--", "xpnd", SFTPLaunch.rootCommand])
-        #expect(Array(SFTPLaunch.shellFolderArguments(socket: "/tmp/s").suffix(3)) == ["--", "xpnd", SFTPLaunch.shellFolderCommand])
+        let base = ["-F", "/dev/null", "-o", "ControlMaster=no", "-o", "ControlPath=/tmp/s", "-o", "BatchMode=yes", "-T"]
+        #expect(SFTPLaunch.rootArguments(socket: "/tmp/s") == base + ["--", "xpnd", SFTPLaunch.rootCommand])
+        #expect(SFTPLaunch.shellFolderArguments(socket: "/tmp/s") == base + ["--", "xpnd", SFTPLaunch.shellFolderCommand])
     }
 
     @Test func fixedCommandsHoldNoInput() {

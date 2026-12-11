@@ -22,7 +22,7 @@ import Foundation
     private let frontmost: @MainActor () -> (pid: pid_t, bundleID: String?)?
     private let notify: @MainActor (String) -> Void
     /// A password was copied for a connection that opened in a built-in tab, so the tab can say so too.
-    private let showCopied: @MainActor (String, TerminalSession.ID) -> Void
+    private let showCopied: @MainActor (String, TerminalSession.ID?) -> Void
     private let tabPasswords: @MainActor () -> TabPasswordMode
     /// Offers a password over a built-in tab; true once it went in.
     /// `onlyFor`: send by itself only at a prompt naming this host (`PasswordOffer.onlyFor`).
@@ -47,7 +47,7 @@ import Foundation
         connections: ConnectionStore, provider: @escaping @MainActor () -> any CredentialProvider, executor: any LaunchExecuting,
         openTab: @escaping @MainActor (TabRequest, Connection, Bool) -> TerminalSession.ID?, sender: any KeystrokeSending, terminal: @escaping @MainActor () -> TerminalSettings,
         remoteDesktop: @escaping @MainActor () -> RDPSettings, frontmost: @escaping @MainActor () -> (pid: pid_t, bundleID: String?)?,
-        notify: @escaping @MainActor (String) -> Void, showCopied: @escaping @MainActor (String, TerminalSession.ID) -> Void = { _, _ in },
+        notify: @escaping @MainActor (String) -> Void, showCopied: @escaping @MainActor (String, TerminalSession.ID?) -> Void = { _, _ in },
         tabPasswords: @escaping @MainActor () -> TabPasswordMode = { .clipboard },
         offerInTab: @escaping @MainActor (String, String, TerminalSession.ID, Bool, String?) async -> Bool = { _, _, _, _, _ in false },
         copySecret: @escaping @MainActor (String) async -> Void, prompt: any PasswordPrompting, keysDirectory: URL,
@@ -207,24 +207,16 @@ import Foundation
         while case .connection(let id)? = hops.last?.jumpHost, let next = library.connection(id) { hops.append(next) }
         for hop in hops {
             guard let ref = library.loginCredential(for: hop.id)?.ref, ref.category == .sshKey else { continue }
-            // The item comes from a hand-editable file and names a path, for us and for ssh's -i.
+            // Checked before the path is used: the item comes from a hand-editable file.
             guard CredentialRef.isSafe(ref.item) else {
                 notify(CredentialError.invalidRef.message)
                 return false
             }
-            let file = SSHCommandBuilder.keyFile(ref, in: keysDirectory)
-            if FileManager.default.fileExists(atPath: file.path) { continue }
-            let key: String
+            if FileManager.default.fileExists(atPath: SSHCommandBuilder.keyFile(ref, in: keysDirectory).path) { continue }
             do throws(CredentialError) {
-                key = try await provider().publicKey(for: ref)
+                try await SSHCommandBuilder.savePublicKey(for: ref, from: provider(), in: keysDirectory)
             } catch {
                 notify(error.message)
-                return false
-            }
-            do {
-                try SSHCommandBuilder.writeKeyFile(key, for: ref, in: keysDirectory)
-            } catch {
-                notify("xpnd couldn't save the public key for “\(ref.title)”.")
                 return false
             }
         }
@@ -274,7 +266,7 @@ import Foundation
         if needsLogin, let login {
             guard await copyPassword(login) else { return }
             notify("Password copied for \(name)")
-            if let tab { showCopied("Password copied", tab) }
+            showCopied("Password copied", tab)
         }
         // Screen Sharing always asks for a password; an SSH login may well need none.
         if connection.type == .vnc, !needsLogin { return notify("No password set for \(name)") }
@@ -286,7 +278,7 @@ import Foundation
         if needsLogin, !(await prompt.offerSudo(for: name)) { return }
         if await copyPassword(sudo) {
             notify("Sudo password copied")
-            if let tab { showCopied("Sudo password copied", tab) }
+            showCopied("Sudo password copied", tab)
         }
     }
 

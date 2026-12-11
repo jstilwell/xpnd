@@ -2,11 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.18.0 - 12-11-2026
 
 ### Changed
 - The previews of a tab's pasted images are larger, and the grip at their lower left resizes them (drag down and to the left to grow them); xpnd remembers the size.
 - The sidebar's Agents rows give the name the row's width, with just the state's dots and its time at the end, and show what the agent is working on on up to two lines. Pointing at a row shows all of it.
+- Settings → Terminal's list of terminal apps shows each app's icon, and marks one that's no longer installed.
+- The Files drawer lists folders full of symbolic links much faster, downloads and opens files with fewer round trips, and checks a folder is empty without listing all of it before deleting it.
+- A remote desktop sends each mouse move once (it went twice), and draws a full-window desktop without filling it black first.
+
+### Fixed
+- The "Password copied" banner shows only over the tab whose password is on the clipboard: connecting to a second server, in a tab or an external terminal, takes the first tab's banner down, and a banner goes when its 30 seconds are up.
+- An import's list of snippets that can run things no longer includes ones it isn't importing.
+- Saving snippets or connections with nothing changed no longer rewrites the file (or makes a synced folder upload it again).
 
 ## 0.17.0 - 12-11-2026
 

@@ -12,7 +12,7 @@ enum SFTPLaunch {
     static let shellFolderCommand = #"/bin/sh -c 'p=$$; while [ "$p" -gt 1 ]; do case "$(cat /proc/$p/comm 2>/dev/null)" in sshd*) break;; esac; p=$(ps -o ppid= -p "$p" | tr -d " "); [ -n "$p" ] || exit 0; done; [ "$p" -gt 1 ] || exit 0; for s in $(ps -o pid=,tty= --ppid "$p" | awk "\$2 != \"?\" {print \$1}"); do best=$(readlink "/proc/$s/cwd" 2>/dev/null); c=$s; while c=$(ps -o pid= --ppid "$c" | head -n 1 | tr -d " "); [ -n "$c" ]; do d=$(readlink "/proc/$c/cwd" 2>/dev/null) && best=$d; done; [ -n "$best" ] && printf "%s\0" "$best"; done'"#
 
     static func base(socket: String) -> [String] {
-        ["-F", "/dev/null", "-o", "ControlMaster=no", "-o", "ControlPath=" + socket, "-o", "BatchMode=yes", "-T"]
+        SSHUpload.socketOptions(socket: socket) + ["-T"]
     }
 
     static func userArguments(socket: String) -> [String] { base(socket: socket) + ["-s", "xpnd", "sftp"] }
@@ -122,7 +122,7 @@ enum SFTPConnector {
         }
         return try await withTaskCancellationHandler { () async throws(SFTPError) -> Data in
             while true {
-                let bytes = await process.readStdout()
+                let bytes = try await process.read()
                 if bytes.isEmpty {
                     if let failure = state.failure { throw .closed(failure) }
                     await process.stderrEnd(within: .milliseconds(500))
@@ -203,7 +203,6 @@ private final class HandshakeState: @unchecked Sendable {
             return true
         }
         guard first else { return }
-        process.close()
-        process.stopReadingStdout() // sticky, so a read that hasn't started yet ends too
+        process.close() // stops stdout for good, so a read that hasn't started yet ends too
     }
 }

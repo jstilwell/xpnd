@@ -146,15 +146,14 @@ private func snippets(_ list: Snippet...) -> SnippetLibrary {
     let short = Snippet(name: "Date", keyword: ";d", matching: .strict, text: "x")
     let long = Snippet(name: "Debug", keyword: ";db", text: "y")
     let connection = Connection(name: "DB", host: "h", activation: ";dbx")
-    let namespace = KeywordNamespace(
-        snippets: SnippetLibrary(groups: [SnippetGroup(name: "g", snippets: [short, long])]),
-        connections: ConnectionLibrary(folders: [ConnectionFolder(name: "f", activation: "", connections: [connection])]),
-        defaultMatching: .strict)
+    let snippets = SnippetLibrary(groups: [SnippetGroup(name: "g", snippets: [short, long])])
+    let connections = ConnectionLibrary(folders: [ConnectionFolder(name: "f", activation: "", connections: [connection])])
+    let namespace = KeywordNamespace(snippets: snippets, connections: connections, defaultMatching: .strict)
     #expect(namespace.hidingNote(";d", for: .snippet(short.id)) == nil)
     #expect(namespace.hidingNote(";db", for: .snippet(long.id)) == nil)
     #expect(namespace.hidingNote(";dbx", for: .connection(connection.id)) == nil)
     // With a loose default, `;db` (no mode of its own) fires before `;dbx` is typed.
-    let loose = KeywordNamespace(snippets: namespace.snippets, connections: namespace.connections)
+    let loose = KeywordNamespace(snippets: snippets, connections: connections)
     #expect(loose.hidingNote(";dbx", for: .connection(connection.id)) == "“;db” (the snippet “Debug”) fires first, so typing “;dbx” won't work.")
 }
 

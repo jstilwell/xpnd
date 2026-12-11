@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// One snippet's fields. `edit` saves at once and returns false if the store refused the change.
 struct SnippetEditorView: View {
@@ -139,11 +138,7 @@ struct SnippetEditorView: View {
     }
 
     private func chooseApp() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "Choose"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = FilesSettingsView.chooseApps(prompt: "Choose").first else { return }
         template.insert(Variable.openApp(url.path(percentEncoded: false)).template)
     }
 }

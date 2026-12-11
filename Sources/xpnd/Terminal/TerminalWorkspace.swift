@@ -32,6 +32,7 @@ struct TerminalWorkspace: View {
     @AppStorage("shellBelowHeight") private var belowHeight = 220.0
     /// The pasted images' thumbnail height, set with the grip at the row's corner.
     @AppStorage("pastedImageHeight") private var imageHeight = 80.0
+    private static let imageHeights = 44.0...240.0
     @State private var dragStartImageHeight: Double?
     @State private var dragStartHeight: Double?
 
@@ -102,13 +103,6 @@ struct TerminalWorkspace: View {
         .background { if !sessions.sessions.isEmpty { shortcuts } }
         .onChange(of: settings) { applySettings() }
         .onChange(of: colorScheme) { applySettings() }
-        .task {
-            // A login coming up isn't observable, so the drawer's open-on-connect is polled, like its button.
-            while !Task.isCancelled {
-                sessions.openFilesOnLogin(AppSettings.shared.files)
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
     }
 
     @ViewBuilder private func notch(_ session: TerminalSession) -> some View {
@@ -200,19 +194,14 @@ struct TerminalWorkspace: View {
                     NSCursor.resizeUpDown.push()
                 }
             }
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { drag in
-                    let start = dragStartImageHeight ?? imageHeight
-                    dragStartImageHeight = start
-                    imageHeight = min(240, max(44, start + (drag.translation.height - drag.translation.width) / 2))
-                }
-                .onEnded { _ in dragStartImageHeight = nil })
+            .gesture(resizeDrag($imageHeight, start: $dragStartImageHeight, in: Self.imageHeights) { ($0.height - $0.width) / 2 })
             .help("Drag to resize the previews")
             .accessibilityElement()
             .accessibilityLabel("Preview size")
             .accessibilityValue("\(Int(imageHeight)) points")
             .accessibilityAdjustableAction { direction in
-                imageHeight = min(240, max(44, imageHeight + (direction == .increment ? 20 : -20)))
+                let range = Self.imageHeights
+                imageHeight = min(range.upperBound, max(range.lowerBound, imageHeight + (direction == .increment ? 20 : -20)))
             }
     }
 
@@ -294,40 +283,37 @@ struct TerminalWorkspace: View {
 
     /// The drawer's left edge: drag to resize it.
     private var drawerHandle: some View {
-        Divider()
-            .overlay {
-                Color.clear
-                    .frame(width: 8)
-                    .contentShape(Rectangle())
-                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { drag in
-                            let start = dragStartWidth ?? drawerWidth
-                            dragStartWidth = start
-                            drawerWidth = min(600, max(220, start - drag.translation.width))
-                        }
-                        .onEnded { _ in dragStartWidth = nil })
-            }
-            .accessibilityHidden(true)
+        edgeHandle(vertical: true, resizeDrag($drawerWidth, start: $dragStartWidth, in: 220...600) { -$0.width })
     }
 
     /// The top edge of the shell below: drag to resize it.
     private var belowHandle: some View {
+        edgeHandle(vertical: false, resizeDrag($belowHeight, start: $dragStartHeight, in: 100...600) { -$0.height })
+    }
+
+    /// A divider with an 8-point strip over it that takes the drag.
+    private func edgeHandle(vertical: Bool, _ drag: some Gesture) -> some View {
         Divider()
             .overlay {
                 Color.clear
-                    .frame(height: 8)
+                    .frame(width: vertical ? 8 : nil, height: vertical ? nil : 8)
                     .contentShape(Rectangle())
-                    .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { drag in
-                            let start = dragStartHeight ?? belowHeight
-                            dragStartHeight = start
-                            belowHeight = min(600, max(100, start - drag.translation.height))
-                        }
-                        .onEnded { _ in dragStartHeight = nil })
+                    .onHover { inside in if inside { (vertical ? NSCursor.resizeLeftRight : .resizeUpDown).push() } else { NSCursor.pop() } }
+                    .gesture(drag)
             }
             .accessibilityHidden(true)
+    }
+
+    /// Sets `value` from what it was when the drag began, since a drag's translation counts from there.
+    private func resizeDrag(_ value: Binding<Double>, start: Binding<Double?>, in range: ClosedRange<Double>,
+                            by change: @escaping (CGSize) -> Double) -> some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { drag in
+                let begin = start.wrappedValue ?? value.wrappedValue
+                start.wrappedValue = begin
+                value.wrappedValue = min(range.upperBound, max(range.lowerBound, begin + change(drag.translation)))
+            }
+            .onEnded { _ in start.wrappedValue = nil }
     }
 
     /// Send Password (⌘⇧P), or for an automatic offer a note that it goes in at the prompt.
@@ -553,8 +539,6 @@ extension TerminalSessions {
     }
 }
 
-/// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
-/// asks to be terminated.
 /// A tab being dragged to a new place, in the tab bar or the sidebar. Not text, which the sidebar's connection and
 /// snippet lists take between their rows (see `SidebarSection`).
 struct TabDrag: Codable, Transferable {
@@ -617,6 +601,8 @@ struct TabMenu: View {
     }
 }
 
+/// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
+/// asks to be terminated.
 @MainActor func confirmClose(_ session: TerminalSession, in sessions: TerminalSessions, editing: RemoteEditing, window: NSWindow?) {
     let servers = session.connections
         .filter { TerminalSessions.lastTab(of: $0, closing: session.id, in: sessions.sessions) && editing.hasUnsent($0) }

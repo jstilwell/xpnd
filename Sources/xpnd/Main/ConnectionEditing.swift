@@ -10,7 +10,6 @@ extension StoreError {
     var connectionsMessage: String { message(file: "connections", owner: "connection or folder") }
 }
 
-/// The editors' rules that don't need a view.
 /// Why New Snippet from Clipboard made nothing.
 enum ClipboardRefusal: Error, Equatable {
     case concealed, noText
@@ -23,6 +22,7 @@ enum ClipboardRefusal: Error, Equatable {
     }
 }
 
+/// The editors' rules that don't need a view.
 enum EditorRules {
     /// The clipboard's text for a new snippet. A concealed item (a password manager's, or xpnd's own) is refused: it
     /// would be saved in snippets.yaml.
@@ -580,30 +580,18 @@ final class ConnectionEditing {
         // Refs end up in argv and, for keys, a file name.
         guard CredentialRef.isSafe(item.id), CredentialRef.isSafe(item.vaultID) else { throw .invalidRef }
         let ref = item.ref(account: account)
-        if ref.category == .sshKey { try await savePublicKey(for: ref) }
+        if ref.category == .sshKey { try await SSHCommandBuilder.savePublicKey(for: ref, from: provider, in: keysDirectory) }
         return Task.isCancelled ? nil : ref
-    }
-
-    /// Fetches an SSH key item's public key into `keys/<item>.pub`.
-    func savePublicKey(for ref: CredentialRef) async throws(CredentialError) {
-        // The item id names a file, so it must not leave the keys directory.
-        guard CredentialRef.isSafe(ref.item) else { throw .invalidRef }
-        let key = try await provider.publicKey(for: ref)
-        do {
-            try SSHCommandBuilder.writeKeyFile(key, for: ref, in: keysDirectory)
-        } catch {
-            throw .failed("xpnd couldn't save the public key for “\(ref.title)”.")
-        }
     }
 
     /// Re-reads the item's title, category and username (and an SSH key's public key) and updates
     /// every stored copy. `op item list` has no lookup by id, so this lists the account and matches it.
     func refresh(_ ref: CredentialRef) async throws(CredentialError) {
-        guard let item = try await provider.search("", account: ref.account).first(where: { $0.id == ref.item }) else {
+        guard let item = try await provider.items(account: ref.account).first(where: { $0.id == ref.item }) else {
             throw .notFound(ref.title)
         }
         let fresh = item.ref(account: ref.account)
-        if fresh.category == .sshKey { try await savePublicKey(for: fresh) }
+        if fresh.category == .sshKey { try await SSHCommandBuilder.savePublicKey(for: fresh, from: provider, in: keysDirectory) }
         if !save({ $0.refreshRefs(fresh); return true }) { throw .failed(saveProblem ?? "Couldn't save connections.yaml.") }
     }
 }

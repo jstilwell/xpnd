@@ -11,7 +11,6 @@ struct KeywordNamespace {
     }
 
     let snippets: SnippetLibrary
-    let connections: ConnectionLibrary
     /// The trees flattened once: the sidebar asks about every folder on each pass, and each answer walks them all.
     private let allSnippets: [Snippet]
     private let allConnections: [Connection]
@@ -22,7 +21,6 @@ struct KeywordNamespace {
     init(snippets: SnippetLibrary, connections: ConnectionLibrary, defaultMatching: MatchingMode = .loose) {
         self.snippets = snippets
         self.defaultMatching = defaultMatching
-        self.connections = connections
         allSnippets = snippets.groups.flatMap(\.snippets)
         allConnections = connections.allConnections
         allFolders = connections.allFolders

@@ -392,7 +392,7 @@ import Testing
         sessions.openLocal(URL(filePath: "/tmp"))
         sessions.openLocal(URL(filePath: "/tmp"))
         hosts.all[1].needsCloseConfirmation = false // a shell at its prompt
-        #expect(sessions.liveCount == 3 && sessions.confirmCount == 2)
+        #expect(sessions.sessions.filter(\.isLive).count == 3 && sessions.confirmCount == 2)
         hosts.all[0].exit(1) // an ended tab asks nothing
         #expect(sessions.confirmCount == 1)
     }
@@ -500,7 +500,7 @@ import Testing
         let b = open("b")
         #expect(sessions.sessions.count == 2)
         #expect(sessions.selected == b)
-        #expect(sessions.liveCount == 2)
+        #expect(sessions.sessions.filter(\.isLive).count == 2)
     }
 
     @Test func cleanExitClosesAndSelectsNeighbour() {
@@ -541,7 +541,7 @@ import Testing
         open("a")
         hosts.all[0].exit(255)
         #expect(sessions.sessions.first?.state == .ended(255))
-        #expect(sessions.liveCount == 0)
+        #expect(sessions.sessions.filter(\.isLive).count == 0)
     }
 
     @Test func signalExitIsEndedNil() {
@@ -590,7 +590,7 @@ import Testing
         hosts.all[1].disconnect("logon failed")
         #expect(sessions.sessions.count == 2)
         #expect(sessions.sessions[1].state == .disconnected("logon failed"))
-        #expect(sessions.liveCount == 1)
+        #expect(sessions.sessions.filter(\.isLive).count == 1)
     }
 
     @Test func cleanDisconnectClosesTheTab() {
@@ -607,7 +607,7 @@ import Testing
         sessions.reconnect(b)
         #expect(hosts.all[0].reconnects == 1)
         #expect(sessions.sessions[0].state == .running)
-        #expect(sessions.liveCount == 1)
+        #expect(sessions.sessions.filter(\.isLive).count == 1)
         // Only a disconnected tab reconnects.
         sessions.reconnect(b)
         #expect(hosts.all[0].reconnects == 1)
@@ -690,6 +690,19 @@ import Testing
         sessions.showCopied("Password copied", in: newer)
         #expect(sessions.sessions[0].copiedNotice == nil)
         #expect(sessions.sessions[1].copiedNotice?.0 == "Password copied")
+    }
+
+    /// The first tab's banner would offer the second server's password, which is what the clipboard holds now.
+    @Test func aSecondCopyTakesTheFirstTabsNoticeDown() {
+        let first = sessions.open(.terminal(SSHCommand(arguments: ["ssh", "a"])), for: Connection(name: "a", host: "a"), color: nil)
+        let second = sessions.open(.terminal(SSHCommand(arguments: ["ssh", "b"])), for: Connection(name: "b", host: "b"), color: nil)
+        sessions.showCopied("Password copied", in: first)
+        sessions.showCopied("Password copied", in: second)
+        #expect(sessions.sessions[0].copiedNotice == nil)
+        #expect(sessions.sessions[1].copiedNotice?.text == "Password copied")
+        // A connect in an external terminal copies too: no banner may offer its password.
+        sessions.showCopied("Password copied", in: nil)
+        #expect(sessions.sessions[1].copiedNotice == nil)
     }
 
     /// Otherwise the password waits in memory, and the watcher keeps trying the dead tab, for a minute.
@@ -777,7 +790,7 @@ import Testing
         let new = sessions.open(.terminal(SSHCommand(arguments: ["ssh", "a"])), for: Connection(name: "a", host: "a"), color: nil,
                                 replacing: a)
         #expect(sessions.sessions.map(\.id) == [a, new])
-        #expect(sessions.liveCount == 2)
+        #expect(sessions.sessions.filter(\.isLive).count == 2)
     }
 
     @Test func endedTextNamesWhatHappened() {

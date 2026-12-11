@@ -68,10 +68,9 @@ enum LibraryImport {
             b.id = a.id
             return a == b
         }
-        func find(_ keyword: String, in library: SnippetLibrary) -> Snippet? { library.groups.lazy.flatMap(\.snippets).first { $0.keyword == keyword } }
         var result = current
         func removeUnedited(_ imported: Snippet) -> Bool {
-            guard let now = find(imported.keyword, in: result), same(now, imported) else { return false }
+            guard let now = result.snippet(keyword: imported.keyword), same(now, imported) else { return false }
             for gi in result.groups.indices { result.groups[gi].snippets.removeAll { $0.id == now.id } }
             return true
         }
@@ -139,9 +138,7 @@ enum LibraryImport {
         return summary + " \(one ? "The group" : "The groups") \(off.joined(separator: ", ")) \(one ? "is" : "are") turned off, so turn \(one ? "it" : "them") on to use them."
     }
 
-    /// `groups == nil` exports every group.
-    static func export(_ library: SnippetLibrary, groups: Set<SnippetGroup.ID>?) -> String {
-        guard let groups else { return SnippetYAML.encode(library) }
-        return SnippetYAML.encode(SnippetLibrary(groups: library.groups.filter { groups.contains($0.id) }))
+    static func export(_ library: SnippetLibrary, groups: Set<SnippetGroup.ID>) -> String {
+        SnippetYAML.encode(SnippetLibrary(groups: library.groups.filter { groups.contains($0.id) }))
     }
 }

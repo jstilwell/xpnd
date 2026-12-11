@@ -33,6 +33,8 @@ import Testing
         let entries = try await client.list(tmp.path)
         #expect(entries.map(\.name).sorted() == ["a.txt", "d"])
         #expect(entries.first { $0.name == "d" }?.attributes.isDirectory == true)
+        #expect(try await !client.isEmpty(tmp.path))
+        #expect(try await client.isEmpty(tmp.appending(path: "d").path))
         await client.close()
     }
 
@@ -229,6 +231,11 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
     private var out = Data()
     private var seen: [UInt8: Int] = [:]
     private(set) var types: [UInt8] = []
+    /// Every request as written.
+    private(set) var packets: [Data] = []
+    /// The most requests written with no read in between: how many the client had in flight at once.
+    private(set) var mostInFlight = 0
+    private var inFlight = 0
     private let respond: @Sendable (UInt8, UInt32, Int) -> Data
 
     init(_ respond: @escaping @Sendable (UInt8, UInt32, Int) -> Data) { self.respond = respond }
@@ -239,13 +246,16 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
         let id = bytes[5 ..< 9].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         lock.withLock {
             types.append(type)
+            packets.append(data)
+            inFlight += 1
+            mostInFlight = max(mostInFlight, inFlight)
             let count = seen[type, default: 0]
             seen[type] = count + 1
             out += type == 1 ? Self.packet([2] + Self.u32(3)) : respond(type, id, count)
         }
     }
 
-    func read() async throws(SFTPError) -> Data { lock.withLock { defer { out = Data() }; return out } }
+    func read() async throws(SFTPError) -> Data { lock.withLock { defer { out = Data(); inFlight = 0 }; return out } }
     func close() {}
 
     static func u32(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24), UInt8(v >> 16 & 0xff), UInt8(v >> 8 & 0xff), UInt8(v & 0xff)] }
@@ -256,6 +266,12 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
     static func attrs(_ id: UInt32) -> Data { packet([105] + u32(id) + u32(0)) }
     /// ATTRS carrying only permissions (flag 0x4): `mode` holds the file type bits.
     static func attrs(_ id: UInt32, mode: UInt32) -> Data { packet([105] + u32(id) + u32(4) + u32(mode)) }
+    /// NAME with each entry's permissions (flag 0x4) only, and an empty long name.
+    static func names(_ id: UInt32, _ entries: [(String, UInt32)]) -> Data {
+        packet([104] + u32(id) + u32(UInt32(entries.count)) + entries.flatMap { name, mode in
+            u32(UInt32(name.utf8.count)) + Array(name.utf8) + u32(0) + u32(4) + u32(mode)
+        })
+    }
 }
 
 /// A server that answers the handshake, then never again: its read waits until `close`.
@@ -328,6 +344,27 @@ private final class SilentServer: SFTPTransport, @unchecked Sendable {
         #expect(server.types == [1, 3, 8, 5, 5, 4])
     }
 
+    /// READs ask for `readLength`, whose reply fits a packet, and a short answer carries on from where it ended.
+    @Test func downloadReadsLargeChunksAndAcceptsShortOnes() async throws {
+        #expect(9 + SFTPClient.readLength <= SFTPFramer.maxPacket)
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 5: count < 2 ? ScriptedServer.data(id, [UInt8](repeating: UInt8(count), count: 1000)) : ScriptedServer.status(id, SFTPStatus.eof)
+            case 8: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let (_, url) = try await download(server)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try Data(contentsOf: url) == Data(repeating: 0, count: 1000) + Data(repeating: 1, count: 1000))
+        // A READ's body ends with the 8-byte offset and the 4-byte length.
+        let reads = server.packets.filter { $0[$0.startIndex + 4] == 5 }.map { [UInt8]($0.suffix(12)) }
+        let offsets = reads.map { $0[0 ..< 8].reduce(UInt64(0)) { $0 << 8 | UInt64($1) } }
+        #expect(offsets == [0, 1000, 2000])
+        #expect(reads.allSatisfy { $0[8 ..< 12].reduce(0) { $0 << 8 | Int($1) } == SFTPClient.readLength })
+    }
+
     @Test func listRefusesAnUnexpectedReply() async throws {
         let server = ScriptedServer { type, id, _ in
             switch type {
@@ -338,6 +375,52 @@ private final class SilentServer: SFTPTransport, @unchecked Sendable {
         }
         let client = try await SFTPClient(transport: server)
         await #expect(throws: SFTPError.protocolError("expected NAME")) { _ = try await client.list("/") }
+    }
+
+    /// Symlink targets are asked for in windows, not one round trip each; a dangling link keeps its own attributes
+    /// and leaves the others and the session alone.
+    @Test func symlinkTargetsArePipelined() async throws {
+        let links = (0 ..< 150).map { ("l\($0)", UInt32(0o120777)) }
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 11: ScriptedServer.handle(id)
+            case 12: count == 0 ? ScriptedServer.names(id, [(".", 0o040755)] + links) : ScriptedServer.status(id, SFTPStatus.eof)
+            case 17: count == 70 ? ScriptedServer.status(id, SFTPStatus.noSuchFile) : ScriptedServer.attrs(id, mode: 0o040755)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let client = try await SFTPClient(transport: server)
+        let entries = try await client.list("/d")
+        #expect(entries.map(\.name) == links.map(\.0))
+        #expect(entries.filter { $0.attributes.isDirectory && $0.attributes.isSymlink }.count == 149)
+        #expect(entries[70].attributes == SFTPAttributes(permissions: 0o120777))
+        #expect(server.types.filter { $0 == 17 }.count == 150)
+        #expect(server.mostInFlight == SFTPClient.statWindow)
+        #expect(await !client.isBroken)
+        // The session still answers in step after the windows.
+        #expect(try await client.stat("/d").isDirectory)
+    }
+
+    /// Stops at the first READDIR batch with a real name, and always closes the folder.
+    @Test func isEmptyReadsOnlyWhatItNeeds() async throws {
+        let full = ScriptedServer { type, id, count in
+            switch type {
+            case 11: ScriptedServer.handle(id)
+            case 12: ScriptedServer.names(id, count == 0 ? [(".", 0o040755), ("..", 0o040755)] : [("f\(count)", 0o100644)])
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        #expect(try await !SFTPClient(transport: full).isEmpty("/d"))
+        #expect(full.types == [1, 11, 12, 12, 4])
+        let empty = ScriptedServer { type, id, count in
+            switch type {
+            case 11: ScriptedServer.handle(id)
+            case 12: count == 0 ? ScriptedServer.names(id, [(".", 0o040755), ("..", 0o040755)]) : ScriptedServer.status(id, SFTPStatus.eof)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        #expect(try await SFTPClient(transport: empty).isEmpty("/d"))
+        #expect(empty.types == [1, 11, 12, 12, 4])
     }
 }
 

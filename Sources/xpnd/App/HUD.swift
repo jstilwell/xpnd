@@ -4,59 +4,24 @@ import AppKit
 /// keys or snippet text in it.
 @MainActor
 final class HUD {
-    private let panel = NSPanel(
-        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true
-    )
-    private let background = NSVisualEffectView()
     private let label = NSTextField(wrappingLabelWithString: "")
+    private let panel: NSPanel
     private var hideTask: Task<Void, Never>?
 
     init() {
-        panel.level = .statusBar
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.ignoresMouseEvents = true
-        panel.hidesOnDeactivate = false
-        panel.animationBehavior = .none
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-
-        background.material = .hudWindow
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 10
-        background.layer?.masksToBounds = true
-
         label.font = .systemFont(ofSize: 13)
         label.isSelectable = false
         label.lineBreakMode = .byWordWrapping
         label.preferredMaxLayoutWidth = 420
-        label.translatesAutoresizingMaskIntoConstraints = false
-        background.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 12),
-            label.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -12),
-            label.topAnchor.constraint(equalTo: background.topAnchor, constant: 10),
-            label.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -10),
-        ])
-        panel.contentView = background
+        panel = CornerPanel.make(label, insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12), level: .statusBar,
+                                 behavior: [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle])
+        panel.ignoresMouseEvents = true
     }
 
     func show(_ text: String) {
         hideTask?.cancel()
         label.stringValue = text
-        background.layoutSubtreeIfNeeded()
-        let size = background.fittingSize
-
-        // Bottom-right of whichever screen the cursor is on, clear of the Dock.
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
-        else { return }
-        let visible = screen.visibleFrame
-        let origin = NSPoint(x: visible.maxX - size.width - 16, y: visible.minY + 16)
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
-        panel.orderFrontRegardless()
+        CornerPanel.show(panel, above: 16)
     }
 
     /// Seconds a message stays up: 3, or longer for one that takes longer to read (about 15 characters a
@@ -86,5 +51,58 @@ final class HUD {
     func hide() {
         hideTask?.cancel()
         panel.orderOut(nil)
+    }
+}
+
+/// The look and place `HUD` and `PasswordPrompt` share: a borderless panel that never activates, in rounded HUD
+/// material, shown in the bottom-right corner.
+@MainActor enum CornerPanel {
+    /// A panel holding `content`, `insets` in from its edges.
+    static func make(_ content: NSView, insets: NSEdgeInsets, level: NSWindow.Level, behavior: NSWindow.CollectionBehavior) -> NSPanel {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.level = level
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.animationBehavior = .none
+        panel.collectionBehavior = behavior
+
+        let background = NSVisualEffectView()
+        background.material = .hudWindow
+        background.blendingMode = .behindWindow
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 10
+        background.layer?.masksToBounds = true
+
+        content.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: insets.left),
+            content.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -insets.right),
+            content.topAnchor.constraint(equalTo: background.topAnchor, constant: insets.top),
+            content.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -insets.bottom),
+        ])
+        panel.contentView = background
+        return panel
+    }
+
+    /// Sizes `panel` to its content and shows it at the bottom right of whichever screen the cursor is on, clear of
+    /// the Dock, `bottom` points up. False when there's no screen to show it on.
+    @discardableResult
+    static func show(_ panel: NSPanel, above bottom: CGFloat) -> Bool {
+        guard let background = panel.contentView else { return false }
+        background.layoutSubtreeIfNeeded()
+        let size = background.fittingSize
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
+        else { return false }
+        let visible = screen.visibleFrame
+        let origin = NSPoint(x: visible.maxX - size.width - 16, y: visible.minY + bottom)
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        panel.orderFrontRegardless()
+        return true
     }
 }

@@ -65,6 +65,28 @@ struct SnippetStoreTests {
         }
     }
 
+    @Test func unchangedUpdateLeavesTheFileAlone() async throws {
+        try await withTempDir { dir in
+            let url = dir.appending(path: "snippets.yaml")
+            // A comment: any rewrite re-encodes and drops it.
+            let text = "# mine\nversion: 2\ngroups:\n- name: G\n  snippets:\n  - name: a\n    keyword: ;a\n    text: x\n"
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            let before = try FileManager.default.attributesOfItem(atPath: url.path)
+            let store = SnippetStore(fileURL: url)
+            store.load()
+            try store.update { _ in }
+            try store.update { $0.groups[0].snippets[0].text = "x" }
+            let after = try FileManager.default.attributesOfItem(atPath: url.path)
+            #expect(try String(contentsOf: url, encoding: .utf8) == text)
+            #expect(after[.systemFileNumber] as? Int == before[.systemFileNumber] as? Int)
+            #expect(after[.modificationDate] as? Date == before[.modificationDate] as? Date)
+            // With the file deleted, an unchanged save still writes it, as it always has.
+            try FileManager.default.removeItem(at: url)
+            try store.update { _ in }
+            #expect(FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
     @Test func saveLeavesNoTempFiles() async throws {
         try await withTempDir { dir in
             let store = SnippetStore(fileURL: dir.appending(path: "snippets.yaml"))

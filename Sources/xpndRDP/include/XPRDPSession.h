@@ -94,13 +94,11 @@ NS_SWIFT_UI_ACTOR
 /// Aborts and joins the client thread, zeroes the passwords, frees the context. No delegate call
 /// arrives after it returns. Blocks while FreeRDP finishes a DNS lookup in progress.
 - (void)stop;
-/// Tears down the connection and starts again with the same settings and the latest password.
-- (void)reconnect;
-/// `reconnect` with `settings` (as at init) in place of the old ones; the passwords and drive stay.
+/// Tears down the connection and starts again with `settings` (as at init) and the latest password; the drive stays.
 - (void)reconnectWithSettings:(NSArray<NSArray<NSString *> *> *)settings;
-/// Zeroes and drops the login password, and with `gateway` the gateway's, so the next `start` / `reconnect` asks
+/// Zeroes and drops the login password, and with `gateway` the gateway's, so the next `start` / reconnect asks
 /// the delegate for them. Call it while disconnected. With a client thread, FreeRDP's copy goes at the following
-/// `reconnect` or `stop`.
+/// reconnect or `stop`.
 - (void)forgetPasswordIncludingGateway:(BOOL)gateway;
 
 /// Scancodes, text and pauses, in order, behind any sequence still pausing. Nothing unless connected; what is
@@ -127,7 +125,7 @@ NS_SWIFT_UI_ACTOR
 @property (copy, nullable) void (^dropHandler)(NSArray<NSURL *> *urls, NSPoint viewPoint);
 
 /// Asks the server for the view's size, and to follow it from now on. NO without Display Control, for this
-/// connection only: `reconnect` goes back to the settings.
+/// connection only: `reconnectWithSettings:` goes back to the settings.
 - (BOOL)requestDesktopFit;
 /// Asks the server for a size in desktop pixels, letterboxed from now on. As `requestDesktopFit`.
 - (BOOL)requestDesktopWidth:(NSInteger)width height:(NSInteger)height;

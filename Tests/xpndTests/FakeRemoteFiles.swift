@@ -70,6 +70,15 @@ import Foundation
     func list(_ path: String) async throws(SFTPError) -> [SFTPEntry] {
         try check("list", path)
         try? await Task.sleep(for: listDelay)
+        return try entries(path)
+    }
+
+    func isEmpty(_ path: String) async throws(SFTPError) -> Bool {
+        try check("isEmpty", path)
+        return try entries(path).isEmpty
+    }
+
+    private func entries(_ path: String) throws(SFTPError) -> [SFTPEntry] {
         if path != "/", files[path]?.1.isDirectory != true { throw .status(code: SFTPStatus.noSuchFile, message: "No such file") }
         let prefix = path.hasSuffix("/") ? path : path + "/"
         return files.filter { $0.key.hasPrefix(prefix) && !$0.key.dropFirst(prefix.count).contains("/") }

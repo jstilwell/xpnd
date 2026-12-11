@@ -163,7 +163,7 @@ struct CredentialPickerSheet: View {
                 account = try await editing.account()
                 self.account = account
             }
-            let found = try await editing.provider.search("", account: account)
+            let found = try await editing.provider.items(account: account)
             guard !Task.isCancelled else { return }
             all = found
         } catch {

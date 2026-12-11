@@ -13,6 +13,8 @@ protocol RemoteFiles: AnyObject, Sendable {
     func realpath(_ path: String) async throws(SFTPError) -> String
     /// Without `.` and `..`. A symlink entry carries its target's attributes and keeps `isSymlink`.
     func list(_ path: String) async throws(SFTPError) -> [SFTPEntry]
+    /// Whether the folder holds anything but `.` and `..`, without reading all of a full one.
+    func isEmpty(_ path: String) async throws(SFTPError) -> Bool
     func stat(_ path: String) async throws(SFTPError) -> SFTPAttributes
     /// `to` must not exist; it is created 0600.
     func download(_ path: String, to: URL) async throws(SFTPError) -> SFTPAttributes
@@ -188,13 +190,7 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
 
     func read() async throws(SFTPError) -> Data { await stdout.next() }
 
-    /// The raw stdout, before framing.
-    func readStdout() async -> Data { await stdout.next() }
-
     func readStderr() async -> Data { await stderr.next() }
-
-    /// Wakes a pending `readStdout()` with empty `Data`, and every later one; only for a process being given up.
-    func stopReadingStdout() { stdout.stop() }
 
     /// Wakes a pending `readStderr()` with empty `Data`, and every later one. `stderrTail` keeps updating.
     func stopReadingStderr() { stderr.stop() }
@@ -219,7 +215,11 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
 }
 
 actor SFTPClient: RemoteFiles {
+    /// Bytes per WRITE: 32 KiB is what every server must accept.
     private static let chunk = 32768
+    /// Bytes asked for per READ. A server may send fewer (OpenSSH caps at 255 KiB, 64 KiB before 8.x), and the reply
+    /// stays well under `SFTPFramer.maxPacket`; larger would risk one reply outlasting `replyTimeout` on a slow link.
+    static let readLength = 131_072
     private let transport: any SFTPTransport
     private var framer = SFTPFramer()
     private var queue: [SFTPReply] = []
@@ -353,9 +353,27 @@ actor SFTPClient: RemoteFiles {
     }
 
     func list(_ path: String) async throws(SFTPError) -> [SFTPEntry] {
+        var entries = try await names(in: path)
+        let links = entries.indices.filter { entries[$0].attributes.isSymlink }
+        let targets = (try? await stats(links.map { path.hasSuffix("/") ? path + entries[$0].name : path + "/" + entries[$0].name })) ?? []
+        // A dangling link keeps its own attributes.
+        for (i, target) in zip(links, targets) {
+            if var target {
+                target.viaSymlink = true
+                entries[i] = SFTPEntry(name: entries[i].name, attributes: target)
+            }
+        }
+        return entries
+    }
+
+    func isEmpty(_ path: String) async throws(SFTPError) -> Bool { try await names(in: path, untilOne: true).isEmpty }
+
+    /// The folder's entries but `.` and `..`, as READDIR gives them. `untilOne` stops after the batch that brings the
+    /// first one, so a full folder isn't read to the end.
+    private func names(in path: String, untilOne: Bool = false) async throws(SFTPError) -> [SFTPEntry] {
         var entries: [SFTPEntry] = []
         try await withHandle(.opendir(path)) { (h) throws(SFTPError) in
-            while true {
+            while !(untilOne && !entries.isEmpty) {
                 switch try await self.request(.readdir(h)) {
                 case .name(_, let batch): entries += batch.filter { $0.name != "." && $0.name != ".." }
                 case .status(_, SFTPStatus.eof, _): return
@@ -363,14 +381,45 @@ actor SFTPClient: RemoteFiles {
                 }
             }
         }
-        for i in entries.indices where entries[i].attributes.isSymlink {
-            // A dangling link keeps its own attributes.
-            if var target = try? await attributes(.stat(path.hasSuffix("/") ? path + entries[i].name : path + "/" + entries[i].name)) {
-                target.viaSymlink = true
-                entries[i] = SFTPEntry(name: entries[i].name, attributes: target)
-            }
-        }
         return entries
+    }
+
+    /// STATs in flight at once. Bounded so the replies can never fill the stdout buffer while requests are still
+    /// being written, which would stall the server and with it the write.
+    static let statWindow = 64
+
+    /// The attributes of each path, nil where the server answered with a status (a dangling link). Sent in windows of
+    /// `statWindow` in one turn: one round trip per window instead of per path.
+    private func stats(_ paths: [String]) async throws(SFTPError) -> [SFTPAttributes?] {
+        await acquire()
+        defer { lastUsed = .now; release() }
+        var results: [SFTPAttributes?] = []
+        do throws(SFTPError) {
+            for start in stride(from: 0, to: paths.count, by: Self.statWindow) {
+                let window = paths[start ..< min(start + Self.statWindow, paths.count)]
+                let first = nextID + 1
+                for path in window {
+                    nextID += 1
+                    try await transport.write(SFTPRequest.stat(path).encoded(id: nextID))
+                }
+                var byID: [UInt32: SFTPAttributes?] = [:]
+                for _ in window {
+                    let id: UInt32, attributes: SFTPAttributes?
+                    switch try await nextReply() {
+                    case .attrs(let i, let a): (id, attributes) = (i, a)
+                    case .status(let i, _, _): (id, attributes) = (i, nil)
+                    default: throw .protocolError("expected ATTRS")
+                    }
+                    guard (first ... nextID).contains(id), byID[id] == nil else { throw .protocolError("unexpected reply id \(id)") }
+                    byID[id] = attributes
+                }
+                results += (first ... nextID).map { byID[$0] ?? nil }
+            }
+        } catch {
+            isBroken = true
+            throw error
+        }
+        return results
     }
 
     func stat(_ path: String) async throws(SFTPError) -> SFTPAttributes { try await attributes(.stat(path)) }
@@ -386,7 +435,7 @@ actor SFTPClient: RemoteFiles {
                 guard baseline.isFile else { throw .status(code: SFTPStatus.failure, message: "only regular files can be opened") }
                 var offset: UInt64 = 0
                 while true {
-                    switch try await self.request(.read(h, offset: offset, length: UInt32(Self.chunk))) {
+                    switch try await self.request(.read(h, offset: offset, length: UInt32(Self.readLength))) {
                     case .data(_, let bytes) where !bytes.isEmpty:
                         do { try local.write(contentsOf: bytes) } catch {
                             throw .status(code: SFTPStatus.failure, message: "cannot write local file")

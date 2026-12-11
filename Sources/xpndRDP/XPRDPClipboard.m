@@ -429,10 +429,6 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
     }
 }
 
-- (XPRDPClipboardFormats)formatsToAnnounceNowForPasteboardTypes:(NSArray<NSString *> *)types {
-    return self.enabled ? [XPRDPClipboard formatsToAnnounceForPasteboardTypes:types] : 0;
-}
-
 - (XPRDPClipboardFormats)lastAnnouncedFormats {
     [_lock lock];
     const XPRDPClipboardFormats formats = (_text ? XPRDPClipboardFormatsText : 0) | (_uriList ? XPRDPClipboardFormatsFiles : 0);
