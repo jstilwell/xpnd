@@ -207,24 +207,16 @@ import Foundation
         while case .connection(let id)? = hops.last?.jumpHost, let next = library.connection(id) { hops.append(next) }
         for hop in hops {
             guard let ref = library.loginCredential(for: hop.id)?.ref, ref.category == .sshKey else { continue }
-            // The item comes from a hand-editable file and names a path, for us and for ssh's -i.
+            // Checked before the path is used: the item comes from a hand-editable file.
             guard CredentialRef.isSafe(ref.item) else {
                 notify(CredentialError.invalidRef.message)
                 return false
             }
-            let file = SSHCommandBuilder.keyFile(ref, in: keysDirectory)
-            if FileManager.default.fileExists(atPath: file.path) { continue }
-            let key: String
+            if FileManager.default.fileExists(atPath: SSHCommandBuilder.keyFile(ref, in: keysDirectory).path) { continue }
             do throws(CredentialError) {
-                key = try await provider().publicKey(for: ref)
+                try await SSHCommandBuilder.savePublicKey(for: ref, from: provider(), in: keysDirectory)
             } catch {
                 notify(error.message)
-                return false
-            }
-            do {
-                try SSHCommandBuilder.writeKeyFile(key, for: ref, in: keysDirectory)
-            } catch {
-                notify("xpnd couldn't save the public key for “\(ref.title)”.")
                 return false
             }
         }
