@@ -551,28 +551,35 @@ private struct TabRow<Label: View>: View {
     }
 }
 
-/// One agent's tab in the sidebar. The whole row takes the click (a plain button's label needs the shape).
+/// One agent's tab in the sidebar: its name across the row, with the state's glyph and how long it has lasted at the
+/// end, and what the agent says it's working on under it, on up to two lines. The whole row takes the click (a plain
+/// button's label needs the shape); the pointer over it shows all of it.
 private struct AgentRow: View {
     let tab: TerminalSession
 
     var body: some View {
         if let state = tab.agentState {
-            HStack(spacing: 6) {
-                AgentIcon(agent: tab.agentName, color: tab.color?.ui ?? Color.secondary).frame(width: 18)
+            let topic = tab.agentTopic ?? tab.agentName ?? "watched"
+            HStack(alignment: .top, spacing: 6) {
+                AgentIcon(agent: tab.agentName, color: tab.color?.ui ?? Color.secondary).frame(width: 18).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(tab.title).lineLimit(1)
-                    Text(tab.agentTopic ?? tab.agentName ?? "watched").font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                if state != .idle { AgentGlyph(state: state) }
-                // The time is read from the clock, so it needs its own tick.
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text(Self.stateText(state, since: tab.agentSince, now: .now))
-                        .font(.callout).monospacedDigit()
-                        .foregroundStyle(state == .needsYou ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    HStack(spacing: 4) {
+                        Text(tab.title).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if state != .idle { AgentGlyph(state: state) }
+                        // The time is read from the clock, so it needs its own tick.
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            Text(tab.agentSince.map { AgentWatch.elapsedText(.now - $0) } ?? "")
+                                .font(.caption).monospacedDigit()
+                                .foregroundStyle(state == .needsYou ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                                .accessibilityLabel(Self.stateText(state, since: tab.agentSince, now: .now))
+                        }
+                    }
+                    Text(topic).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
             .contentShape(Rectangle())
+            .help("\(tab.title)\n\(topic)\n\(AgentGlyph.text(state))")
             .accessibilityElement(children: .combine)
         }
     }
