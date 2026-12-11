@@ -517,16 +517,14 @@ private struct TabRow<Label: View>: View {
     @ViewBuilder let label: Label
     /// A dragged tab would land on this one.
     @State private var targeted = false
+    @State private var hovered = false
 
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: show) {
-                label.padding(.vertical, 4).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityAction(named: "Move Up") { sessions.move(tab.id, by: -1, among: shown) }
-            .accessibilityAction(named: "Move Down") { sessions.move(tab.id, by: 1, among: shown) }
+            label.padding(.vertical, 4)
+                .selectsTab(isSelected: selected, show)
+                .accessibilityAction(named: "Move Up") { sessions.move(tab.id, by: -1, among: shown) }
+                .accessibilityAction(named: "Move Down") { sessions.move(tab.id, by: 1, among: shown) }
             if let close {
                 Button(action: close) { Image(systemName: "xmark").font(.caption).padding(3) }
                     .buttonStyle(HoverButtonStyle())
@@ -535,7 +533,12 @@ private struct TabRow<Label: View>: View {
         }
         // The highlight reaches past the text on both sides, which stays in line with the rows around it.
         .padding(.horizontal, 6)
-        .background(selected ? AnyShapeStyle(Color.accentColor.opacity(0.2)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
+        // A faint fill under the pointer, as on the tab bar's tabs: an agent's row isn't selected while the tabs are across
+        // the top, so without it nothing showed the row could be clicked.
+        .background(selected ? AnyShapeStyle(Color.accentColor.opacity(0.2))
+                        : hovered ? AnyShapeStyle(.primary.opacity(0.06)) : AnyShapeStyle(.clear),
+                    in: RoundedRectangle(cornerRadius: 6))
+        .onHover { hovered = $0 }
         .overlay { if targeted { RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor) } }
         .padding(.horizontal, -6)
         // Its own type, not text: the connection and snippet lists would offer it a place between their rows.
