@@ -126,7 +126,7 @@ private struct SnippetImportExport: View {
         }
         self.taken = taken
         incoming = kept
-        risky = LibraryImport.riskyActions(in: library)
+        risky = LibraryImport.riskyActions(in: kept)
         // Nothing is merged until the preview is confirmed: a snippet needs no script to do harm once typed.
         preview = kept
     }
