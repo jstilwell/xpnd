@@ -4,7 +4,7 @@ typealias ConnectionStore = YAMLFileStore<ConnectionLibrary>
 
 extension ConnectionLibrary {
     /// Custom (non-empty) activation strings, connections and folders together, in tree order.
-    fileprivate var customActivations: [String] {
+    var customActivations: [String] {
         allFolders.flatMap { f in [f.activation] + f.connections.map(\.activation) }
             .compactMap { $0 }.filter { !$0.isEmpty }
     }
