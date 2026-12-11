@@ -23,7 +23,12 @@ enum SSHUpload {
     /// below, ⌘J). As with scp: no config, no login of its own, a placeholder host, and no command, so nothing of the
     /// user's is in it and the server starts its login shell.
     static func shellArguments(socket: String) -> [String] {
-        ["-F", "/dev/null", "-o", "ControlMaster=no", "-o", "ControlPath=" + socket, "-o", "BatchMode=yes", "--", "xpnd"]
+        socketOptions(socket: socket) + ["--", "xpnd"]
+    }
+
+    /// What every ssh or scp riding a tab's `socket` starts with: no config, never a master, never a login of its own.
+    static func socketOptions(socket: String) -> [String] {
+        ["-F", "/dev/null", "-o", "ControlMaster=no", "-o", "ControlPath=" + socket, "-o", "BatchMode=yes"]
     }
 
     enum Problem: Error, Equatable { case controlCharacter, notFiles }
@@ -33,8 +38,7 @@ enum SSHUpload {
         // Absolute paths: after `--`, one with a colon before any slash would be taken for a remote one.
         let paths = files.filter(\.isFileURL).map(\.path)
         guard !paths.isEmpty, paths.count == files.count, paths.allSatisfy({ $0.hasPrefix("/") }) else { throw .notFiles }
-        return ["-s", "-r", "-F", "/dev/null", "-o", "ControlMaster=no", "-o", "ControlPath=" + socket, "-o", "BatchMode=yes", "--"]
-            + paths + ["xpnd:" + remote(directory)]
+        return ["-s", "-r"] + socketOptions(socket: socket) + ["--"] + paths + ["xpnd:" + remote(directory)]
     }
 
     /// scp's remote path for a folder as typed. "~" is the home folder (scp's empty path) and "~/x" is relative to it,
