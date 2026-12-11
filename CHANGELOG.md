@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Changed
+- Connections open in a new tab by default. Turn off Settings → Terminal → "Open connections in a new tab" to have one picked while you're at a shell's prompt run in that shell, as before.
+
 ## 0.18.0 - 12-11-2026
 
 ### Changed
