@@ -167,7 +167,7 @@ private let sudo = ref("sudo", .password)
             remoteDesktop: { [unowned self] in rdpSettings },
             frontmost: { [unowned self] in front },
             notify: { [log] in log.events.append("notify \($0)") },
-            showCopied: { [log] text, _ in log.events.append("banner \(text)") },
+            showCopied: { [log] text, id in if id != nil { log.events.append("banner \(text)") } },
             tabPasswords: { [unowned self] in tabPasswords },
             offerInTab: { [unowned self] label, password, tab, automatic, onlyFor in
                 offeredIn.append(tab)

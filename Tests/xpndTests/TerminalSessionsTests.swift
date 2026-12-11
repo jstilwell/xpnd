@@ -700,6 +700,9 @@ import Testing
         sessions.showCopied("Password copied", in: second)
         #expect(sessions.sessions[0].copiedNotice == nil)
         #expect(sessions.sessions[1].copiedNotice?.text == "Password copied")
+        // A connect in an external terminal copies too: no banner may offer its password.
+        sessions.showCopied("Password copied", in: nil)
+        #expect(sessions.sessions[1].copiedNotice == nil)
     }
 
     /// Otherwise the password waits in memory, and the watcher keeps trying the dead tab, for a minute.

@@ -479,7 +479,8 @@ extension TerminalHost {
 
     /// Over the tab `id` (the one the connect opened), for as long as the clipboard keeps the password. Another tab of
     /// the same connection may sit at a shell prompt, where a paste would run the password and keep it in the history.
-    func showCopied(_ text: String, in id: TerminalSession.ID) {
+    /// With no tab (an external terminal's connect) it only takes the other banners down.
+    func showCopied(_ text: String, in id: TerminalSession.ID?) {
         // The clipboard holds one secret: an older tab's banner would offer this one as its own.
         for other in sessions where other.id != id { other.copiedNotice = nil }
         guard let session = sessions.first(where: { $0.id == id }), session.isLive else { return }
