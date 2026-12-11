@@ -78,14 +78,25 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
     return _letterbox ? XPRDPFitRect(desktop, self.bounds) : self.bounds;
 }
 
+/// drawRect: paints every pixel of its rect (which `clipsToBounds` keeps inside the bounds), so nothing under the view
+/// needs clearing or blending.
+- (BOOL)isOpaque {
+    return YES;
+}
+
 /// MRDPView's, drawn into `desktopRectForSize:` instead of the bounds.
 - (void)drawRect:(NSRect)rect {
     [_drawLock lock];
-    [NSColor.blackColor setFill];
-    NSRectFill(rect);
     CGImageRef image = context && bitmap_context ? CGBitmapContextCreateImage(bitmap_context) : NULL;
+    const NSRect target = image ? [self desktopRectForSize:NSMakeSize(CGImageGetWidth(image), CGImageGetHeight(image))] : NSZeroRect;
+    // The image is opaque: black is needed only before the first frame, in letterbox bars, and under an edge that
+    // covers part of a pixel. A full-desktop frame in Fit was otherwise filled and then painted over in full.
+    if (!image || !NSEqualRects(target, self.bounds) ||
+        !NSEqualRects(target, [self backingAlignedRect:target options:NSAlignAllEdgesNearest])) {
+        [NSColor.blackColor setFill];
+        NSRectFill(rect);
+    }
     if (image) {
-        const NSRect target = [self desktopRectForSize:NSMakeSize(CGImageGetWidth(image), CGImageGetHeight(image))];
         CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
         CGContextSaveGState(cg);
         CGContextClipToRect(cg, rect);

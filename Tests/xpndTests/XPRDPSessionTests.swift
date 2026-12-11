@@ -23,6 +23,7 @@ struct XPRDPSessionTests {
     @MainActor @Test func theDesktopNeverDrawsOutsideItsTab() {
         let s = XPRDPSession(settings: [], password: "", gatewayPassword: nil, delegate: FakeDelegate())
         #expect(s.view.clipsToBounds)
+        #expect(s.view.isOpaque) // true only because drawRect: paints all of a rect the clip keeps in the bounds
         s.stop()
     }
 
