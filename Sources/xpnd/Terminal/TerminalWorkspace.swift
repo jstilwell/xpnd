@@ -539,8 +539,6 @@ extension TerminalSessions {
     }
 }
 
-/// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
-/// asks to be terminated.
 /// A tab being dragged to a new place, in the tab bar or the sidebar. Not text, which the sidebar's connection and
 /// snippet lists take between their rows (see `SidebarSection`).
 struct TabDrag: Codable, Transferable {
@@ -603,6 +601,8 @@ struct TabMenu: View {
     }
 }
 
+/// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
+/// asks to be terminated.
 @MainActor func confirmClose(_ session: TerminalSession, in sessions: TerminalSessions, editing: RemoteEditing, window: NSWindow?) {
     let servers = session.connections
         .filter { TerminalSessions.lastTab(of: $0, closing: session.id, in: sessions.sessions) && editing.hasUnsent($0) }

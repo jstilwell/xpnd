@@ -1,14 +1,14 @@
 import AppKit
 import Observation
 
-/// What a tab opens: an SSH command in a terminal, or a Windows desktop. The passwords are handed to
-/// the desktop's session and kept nowhere else.
 /// How a built-in tab gets its login and sudo passwords: the clipboard, or written straight into
 /// the session at a password prompt, on a click or as soon as the prompt shows.
 enum TabPasswordMode: String, CaseIterable, Sendable {
     case clipboard, sendOnClick, sendAutomatically
 }
 
+/// What a tab opens: an SSH command in a terminal, or a Windows desktop. The passwords are handed to
+/// the desktop's session and kept nowhere else.
 enum TabRequest: Equatable {
     case terminal(SSHCommand)
     case remoteDesktop(RDPSessionConfig, password: String, gatewayPassword: String?)
@@ -311,7 +311,6 @@ extension TerminalHost {
         sessions.filter { $0.connections.contains(connection) }.map(\.id) == [closing]
     }
 
-    /// A live socket for `connection`: the preferred tab's when it matches, else any tab's.
     /// Shows each tab's drawer once when its login comes up (an ssh tab's, or a shell tab's next run), when Settings
     /// says so. Polled: a login coming up isn't observable.
     func openFilesOnLogin(_ settings: FilesSettings) {
@@ -434,6 +433,7 @@ extension TerminalHost {
     /// The tabs with an agent (or watched), in tab order.
     var agentTabs: [TerminalSession] { sessions.filter { $0.agentState != nil } }
 
+    /// A live socket for `connection`: the preferred tab's when it matches, else any tab's.
     func fileSocket(for connection: Connection.ID, preferring: TerminalSession.ID?) -> String? {
         let mine = sessions.filter { $0.filesConnectionID == connection }
         return (mine.first { $0.id == preferring } ?? mine.first)?.host.uploadSocket

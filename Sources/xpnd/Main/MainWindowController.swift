@@ -562,9 +562,6 @@ private struct MainView: View {
     }
 }
 
-/// Mouse-over mode: a thin strip at the terminal's left edge that, after a pause, slides the sidebar out over the
-/// terminal (no column, so the shell never reflows); it goes when the pointer leaves it. The pause keeps a text
-/// selection started at the edge from opening it.
 /// Pointing at the window's left edge, with the sidebar column hidden, slides out a tab that shows it again.
 /// The hover zone widens to the tab while it shows, so moving onto the tab doesn't end the hover.
 private struct SidebarEdgeTab: View {
@@ -594,6 +591,9 @@ private struct SidebarEdgeTab: View {
     }
 }
 
+/// Mouse-over mode: a thin strip at the terminal's left edge that, after a pause, slides the sidebar out over the
+/// terminal (no column, so the shell never reflows); it goes when the pointer leaves it. The pause keeps a text
+/// selection started at the edge from opening it.
 private struct HoverSidebar<Content: View>: View {
     @Binding var shown: Bool
     @ViewBuilder let content: () -> Content

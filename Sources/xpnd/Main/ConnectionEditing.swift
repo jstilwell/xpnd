@@ -10,7 +10,6 @@ extension StoreError {
     var connectionsMessage: String { message(file: "connections", owner: "connection or folder") }
 }
 
-/// The editors' rules that don't need a view.
 /// Why New Snippet from Clipboard made nothing.
 enum ClipboardRefusal: Error, Equatable {
     case concealed, noText
@@ -23,6 +22,7 @@ enum ClipboardRefusal: Error, Equatable {
     }
 }
 
+/// The editors' rules that don't need a view.
 enum EditorRules {
     /// The clipboard's text for a new snippet. A concealed item (a password manager's, or xpnd's own) is refused: it
     /// would be saved in snippets.yaml.
