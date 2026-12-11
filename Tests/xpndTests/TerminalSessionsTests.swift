@@ -392,7 +392,7 @@ import Testing
         sessions.openLocal(URL(filePath: "/tmp"))
         sessions.openLocal(URL(filePath: "/tmp"))
         hosts.all[1].needsCloseConfirmation = false // a shell at its prompt
-        #expect(sessions.liveCount == 3 && sessions.confirmCount == 2)
+        #expect(sessions.sessions.filter(\.isLive).count == 3 && sessions.confirmCount == 2)
         hosts.all[0].exit(1) // an ended tab asks nothing
         #expect(sessions.confirmCount == 1)
     }
@@ -500,7 +500,7 @@ import Testing
         let b = open("b")
         #expect(sessions.sessions.count == 2)
         #expect(sessions.selected == b)
-        #expect(sessions.liveCount == 2)
+        #expect(sessions.sessions.filter(\.isLive).count == 2)
     }
 
     @Test func cleanExitClosesAndSelectsNeighbour() {
@@ -541,7 +541,7 @@ import Testing
         open("a")
         hosts.all[0].exit(255)
         #expect(sessions.sessions.first?.state == .ended(255))
-        #expect(sessions.liveCount == 0)
+        #expect(sessions.sessions.filter(\.isLive).count == 0)
     }
 
     @Test func signalExitIsEndedNil() {
@@ -590,7 +590,7 @@ import Testing
         hosts.all[1].disconnect("logon failed")
         #expect(sessions.sessions.count == 2)
         #expect(sessions.sessions[1].state == .disconnected("logon failed"))
-        #expect(sessions.liveCount == 1)
+        #expect(sessions.sessions.filter(\.isLive).count == 1)
     }
 
     @Test func cleanDisconnectClosesTheTab() {
@@ -607,7 +607,7 @@ import Testing
         sessions.reconnect(b)
         #expect(hosts.all[0].reconnects == 1)
         #expect(sessions.sessions[0].state == .running)
-        #expect(sessions.liveCount == 1)
+        #expect(sessions.sessions.filter(\.isLive).count == 1)
         // Only a disconnected tab reconnects.
         sessions.reconnect(b)
         #expect(hosts.all[0].reconnects == 1)
@@ -787,7 +787,7 @@ import Testing
         let new = sessions.open(.terminal(SSHCommand(arguments: ["ssh", "a"])), for: Connection(name: "a", host: "a"), color: nil,
                                 replacing: a)
         #expect(sessions.sessions.map(\.id) == [a, new])
-        #expect(sessions.liveCount == 2)
+        #expect(sessions.sessions.filter(\.isLive).count == 2)
     }
 
     @Test func endedTextNamesWhatHappened() {

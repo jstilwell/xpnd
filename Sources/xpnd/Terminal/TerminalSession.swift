@@ -262,7 +262,6 @@ extension TerminalHost {
     private(set) var sessions: [TerminalSession] = []
     var selected: TerminalSession.ID?
 
-    var liveCount: Int { sessions.filter(\.isLive).count }
     /// The live tabs closing the window or quitting asks about; a shell at its prompt goes quietly.
     var confirmCount: Int {
         sessions.filter { $0.isLive && ($0.host.needsCloseConfirmation || $0.below?.needsCloseConfirmation == true) }.count
