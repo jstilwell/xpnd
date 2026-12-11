@@ -191,10 +191,8 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
             guard let host = GhosttyRuntime.shared.view(view.raw), let surface = host.surface else { return }
             let text = NSPasteboard.general.string(forType: .string)
             // Text wins (cells copied from a spreadsheet carry a picture too); an image alone goes in as a file's path.
-            if text == nil, !list, wanted.contains("text/plain"), let onPasteImage = host.onPasteImage,
-               let image = PastedImage.save(from: .general) {
+            if text == nil, !list, wanted.contains("text/plain"), host.onPasteImage?(.general) == true {
                 complete(surface, text: nil, listing: false, state: pending?.raw)
-                onPasteImage(image)
                 return
             }
             complete(surface, text: wanted.contains("text/plain") ? text : nil, listing: list && text != nil,

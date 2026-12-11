@@ -170,10 +170,10 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   and its ssh, or the one a shell tab runs for a pick (`TerminalHost.sharing`), is that socket's master (`-M -S`).
   A Finder drop on `GhosttyScrollView` (only while the socket is up) or Upload File… (tab and sidebar menus) asks
   for a folder on the server and runs `/usr/bin/scp` over the socket alone (`SSHUpload.arguments`). On a desktop
-  tab the same calls go to `RDPNotchModel.dropOnNotch`. A ⌘V with an image and no text (`GhosttyRuntime.readClipboard`)
-  saves it with `PastedImage.save` (0600, `$TMPDIR`) and hands the file to `TerminalHost.onPasteImage`:
-  `TerminalSessions.pasteImage` pastes its path (`ghostty_surface_text`) into a local shell, or scp's it to the
-  server's `/tmp` over the same socket and pastes that path. `TerminalSession.pastedImages` feeds the previews.
+  tab the same calls go to `RDPNotchModel.dropOnNotch`. In a local shell not running ssh, a drop pastes the files'
+  quoted paths instead (`ghostty_surface_text`), and a ⌘V with an image and no text (`GhosttyRuntime.readClipboard`
+  asks `GhosttySurfaceView.onPasteImage`) saves it with `PastedImage.save` (0600, `$TMPDIR`) and pastes its path.
+  Images among them reach `TerminalHost.onImage`, which fills `TerminalSession.pastedImages` for the previews.
   `LaunchPlanner.plan(... preferBuiltIn:)` yields `LaunchPlan.builtInTab` (also the
   `NoTerminalAction.builtIn` choice), which `ConnectionService` hands to its `openTab` closure.
   `ExpansionTargeting` lets snippets expand inside a focused tab, and typed activations there open a new tab.

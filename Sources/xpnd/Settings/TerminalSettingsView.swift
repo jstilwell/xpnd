@@ -91,7 +91,7 @@ struct TerminalSettingsView: View {
                 }
                 VStack(alignment: .leading) {
                     Toggle("Show pasted images", isOn: $settings.builtInTerminal.showPastedImages)
-                    Text("Pasting an image pastes the path of a copy, which an agent like Claude Code reads as the image. Previews of a tab's images show at the top right of its terminal.")
+                    Text("In a local shell, pasting an image pastes the path of a copy, which Claude Code reads as the image. Previews of a tab's pasted and dropped images show at the top right of its terminal.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading) {

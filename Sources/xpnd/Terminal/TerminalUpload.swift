@@ -81,43 +81,6 @@ extension TerminalSessions {
         }
     }
 
-    /// An image pasted into `host` (the tab's terminal or its shell below), saved at `url` on this Mac. A shell on this
-    /// Mac gets that path; one on a server gets the path of a copy scp puts in the server's /tmp over the tab's login.
-    // shortcut: an ssh typed into a local shell by hand has no shared login, so it gets the Mac's path; upgrade if that's asked for
-    func pasteImage(_ url: URL, into host: any TerminalHost, onServer: Bool, socket: String?, of session: TerminalSession) {
-        guard onServer else {
-            session.pastedImages.append(PastedImage(url: url))
-            host.paste(ShellQuote.quote(url.path))
-            return
-        }
-        guard session.uploadTask == nil else {
-            session.uploadNotice = .failed("Paste the image again once the upload has finished.")
-            return
-        }
-        guard let socket, let arguments = try? SSHUpload.arguments([url], to: "/tmp", socket: socket) else {
-            session.uploadNotice = .failed("The image can't be copied to the server until the login is up.")
-            return
-        }
-        session.uploadNotice = .running("Copying the image to the server…")
-        session.uploadTask = Task { [weak session, weak host] in
-            let notice: TerminalSession.UploadNotice?
-            do {
-                let output = try await ProcessRunner.run(URL(filePath: "/usr/bin/scp"), arguments: arguments, timeoutMs: 0)
-                notice = output.status == 0 ? nil : .failed(Self.reason(output.stderr))
-            } catch ProcessRunError.cancelled {
-                notice = .failed("Image paste cancelled.")
-            } catch {
-                notice = .failed("scp couldn't run.")
-            }
-            guard let session else { return }
-            session.uploadTask = nil
-            session.uploadNotice = notice
-            guard notice == nil else { return }
-            session.pastedImages.append(PastedImage(url: url))
-            host?.paste("/tmp/" + url.lastPathComponent)
-        }
-    }
-
     /// scp's last line of complaint, which names the file or folder it stopped at.
     nonisolated static func reason(_ stderr: String) -> String {
         let line = stderr.split(whereSeparator: \.isNewline).last.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""

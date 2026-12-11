@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import GhosttyKit
+import UniformTypeIdentifiers
 
 /// Runs `/usr/bin/ssh` in a libghostty surface, through the `SSHExec` helper. Nothing the session shows or types
 /// is logged or stored.
@@ -16,6 +17,7 @@ import GhosttyKit
     private var exited = false
     var onExit: ((Int32?) -> Void)?
     var onDropFiles: (([URL]) -> Void)?
+    var onImage: ((URL) -> Void)?
     /// This tab's connection-sharing socket (`SSHUpload`): an ssh tab's own ssh, or one a shell tab runs for a pick,
     /// is its master. nil when the temporary folder's path is too long for one.
     private var sockets = SocketStage(current: SSHUpload.socketPath())
@@ -58,10 +60,29 @@ import GhosttyKit
         return controlSocket
     }
 
+    /// A drop uploads while the tab's ssh runs, and in a local shell otherwise pastes the files' paths.
     private func acceptDrops() {
         guard let scrollView = view as? GhosttyScrollView else { return }
-        scrollView.acceptsFiles = { [weak self] in self?.uploadSocket != nil }
-        scrollView.onDropFiles = { [weak self] in self?.onDropFiles?($0) }
+        scrollView.acceptsFiles = { [weak self] in self.map { $0.uploadSocket != nil || $0.isLocalShell } ?? false }
+        scrollView.onDropFiles = { [weak self] urls in
+            guard let self else { return }
+            if uploadSocket != nil { onDropFiles?(urls) } else if isLocalShell { paste(urls) }
+        }
+        surfaceView?.onPasteImage = { [weak self] pasteboard in
+            guard let self, isLocalShell, let url = PastedImage.save(from: pasteboard) else { return false }
+            paste([url])
+            return true
+        }
+    }
+
+    /// A shell on this Mac, not running ssh: a path from this Mac means something there.
+    // shortcut: an ssh typed by hand has no shared socket, so it looks local and gets the Mac's paths; upgrade if asked
+    private var isLocalShell: Bool { isLocal && !exited && uploadSocket == nil }
+
+    /// Paths as one paste, quoted for a shell; Claude Code reads an image's path as the image (`[Image #1]`).
+    private func paste(_ files: [URL]) {
+        surfaceView?.paste(files.map { ShellQuote.quote($0.path) }.joined(separator: " "))
+        for file in files where UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true { onImage?(file) }
     }
 
     /// A local shell asks before it ends only when something runs in it; an ssh tab always asks.
@@ -227,13 +248,6 @@ import GhosttyKit
     }
 
     func apply(_ settings: BuiltInTerminalSettings) { GhosttyRuntime.shared.apply(settings) }
-
-    var onPasteImage: ((URL) -> Void)? {
-        get { surfaceView?.onPasteImage }
-        set { surfaceView?.onPasteImage = newValue }
-    }
-
-    func paste(_ text: String) { surfaceView?.paste(text) }
 
     private func childExited() {
         let status = SSHExec.status(from: try? String(contentsOf: statusFile, encoding: .utf8))

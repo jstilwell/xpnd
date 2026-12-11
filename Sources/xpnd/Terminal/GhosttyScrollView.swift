@@ -11,7 +11,7 @@ import GhosttyKit
     private var bar = GhosttySurfaceView.Scrollbar(total: 0, offset: 0, len: 0)
     private var hovering = false
     private var strip: NSTrackingArea?
-    /// Whether a Finder drag may drop here now: an SSH tab whose login an upload can share.
+    /// Whether a Finder drag may drop here now: an SSH tab whose login an upload can share, or a local shell.
     var acceptsFiles: () -> Bool = { false }
     var onDropFiles: (([URL]) -> Void)?
 

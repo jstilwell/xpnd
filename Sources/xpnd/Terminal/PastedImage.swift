@@ -20,9 +20,9 @@ struct PastedImage: Identifiable {
         let png = pasteboard.data(forType: .png) ?? NSImage(pasteboard: pasteboard)?.tiffRepresentation
             .flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
         guard let png else { return nil }
-        // A name with nothing a shell or a server would have to quote, unique enough for a server's shared /tmp.
+        // A name with nothing a shell would have to quote.
         let url = folder.appending(path: "xpnd-image-\(UUID().uuidString.prefix(8)).png")
-        // Screenshots can be private: 0600 here, and scp gives the server's copy the same mode.
+        // Screenshots can be private.
         let saved = FileManager.default.createFile(atPath: url.path, contents: png, attributes: [.posixPermissions: 0o600])
         return saved ? url : nil
     }
