@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.17.0 - 12-11-2026
 
 ### Added
 - Paste an image (⌘V) into a local shell tab: xpnd saves it as a PNG only you can read and pastes its path, which Claude Code shows as `[Image #1]`. Text on the clipboard still pastes as text.
