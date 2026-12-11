@@ -30,6 +30,8 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
     var hideMouseWhileTyping = false
     /// Asks before pasting text with a newline, which a shell would run.
     var pasteProtection = true
+    /// Previews of the images pasted into a tab, at the top right of its terminal.
+    var showPastedImages = true
     /// Where local shells start; nil (or a folder that's gone) is the home folder.
     var startDirectory: String? = nil
     /// A launch that isn't a login item opens a local shell tab.
@@ -69,6 +71,7 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
         copyOnSelect = try c.decodeIfPresent(Bool.self, forKey: .copyOnSelect) ?? s.copyOnSelect
         hideMouseWhileTyping = try c.decodeIfPresent(Bool.self, forKey: .hideMouseWhileTyping) ?? s.hideMouseWhileTyping
         pasteProtection = try c.decodeIfPresent(Bool.self, forKey: .pasteProtection) ?? s.pasteProtection
+        showPastedImages = try c.decodeIfPresent(Bool.self, forKey: .showPastedImages) ?? s.showPastedImages
         startDirectory = try c.decodeIfPresent(String.self, forKey: .startDirectory)
         openAtLaunch = try c.decodeIfPresent(Bool.self, forKey: .openAtLaunch) ?? s.openAtLaunch
         connectInCurrentTab = try c.decodeIfPresent(Bool.self, forKey: .connectInCurrentTab) ?? s.connectInCurrentTab

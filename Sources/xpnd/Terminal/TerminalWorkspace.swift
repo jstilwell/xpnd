@@ -53,6 +53,9 @@ struct TerminalWorkspace: View {
                             .overlay(alignment: .top) {
                                 if let offer = session.passwordOffer { offerBanner(offer, session) } else { copiedBanner(session) }
                             }
+                            .overlay(alignment: .topTrailing) {
+                                if settings.showPastedImages { pastedImages(session) }
+                            }
                             .overlay(alignment: .bottom) {
                                 VStack(spacing: 6) {
                                     uploadBanner(session)
@@ -136,6 +139,43 @@ struct TerminalWorkspace: View {
                     .accessibilityElement(children: .combine)
                 }
             }
+        }
+    }
+
+    /// The images pasted into the tab, newest first: four in view, the rest a scroll away. Clear empties the row.
+    @ViewBuilder private func pastedImages(_ session: TerminalSession) -> some View {
+        if !session.pastedImages.isEmpty {
+            HStack(spacing: 4) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(session.pastedImages.reversed()) { image in
+                            Group {
+                                if let thumbnail = image.thumbnail {
+                                    Image(nsImage: thumbnail).resizable().scaledToFill()
+                                } else {
+                                    Image(systemName: "photo").foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(width: 64, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .help(image.url.lastPathComponent)
+                            .accessibilityLabel("Pasted image")
+                        }
+                    }
+                }
+                .frame(width: CGFloat(min(session.pastedImages.count, 4)) * 70 - 6, height: 44)
+                Button { session.pastedImages.removeAll() } label: {
+                    Image(systemName: "xmark").padding(4).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help("Clear pasted images")
+                .accessibilityLabel("Clear pasted images")
+            }
+            .padding(6)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .shadow(radius: 2)
+            .padding(.top, 8)
+            .padding(.trailing, 18) // clear of the scroller
         }
     }
 

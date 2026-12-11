@@ -12,6 +12,8 @@ import GhosttyKit
     /// libghostty's scrollbar: `total` rows of scrollback and screen, `len` of them shown from row `offset` down.
     struct Scrollbar: Equatable, Sendable { var total, offset, len: UInt64 }
     var onScrollbar: ((Scrollbar) -> Void)?
+    /// A ⌘V with no text on the clipboard: true when it took the clipboard's image. Unset, such a paste pastes nothing.
+    var onPasteImage: ((NSPasteboard) -> Bool)?
     /// The title the program set (OSC 0/2), cleaned (`AgentWatch.cleanTitle`); nil for none.
     var title: String?
     /// When a key was last pressed here: the time only, never the key.
@@ -278,6 +280,12 @@ import GhosttyKit
             key.text = pointer
             return ghostty_surface_key(surface, key)
         }
+    }
+
+    /// Text as a paste: bracketed when the program asked for it, so an agent can tell a pasted path from typing.
+    func paste(_ text: String) {
+        guard let surface else { return }
+        text.withCString { ghostty_surface_text(surface, $0, UInt(strlen($0))) }
     }
 
     /// Text as typed (an input method's commit, or a password at a prompt), never as a paste.

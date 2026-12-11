@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.17.0 - 12-11-2026
+
+### Added
+- Paste an image (⌘V) into a local shell tab: xpnd saves it as a PNG only you can read and pastes its path, which Claude Code shows as `[Image #1]`. Text on the clipboard still pastes as text.
+- Drop files from Finder on a local shell tab to paste their paths, as other terminals do; images among them reach Claude Code the same way.
+- Previews of the images pasted or dropped into a tab, at the top right of its terminal, newest first, with a button to clear them. Settings → Terminal → Show pasted images turns them off.
+
 ## 0.16.1 - 12-10-2026
 
 ### Fixed

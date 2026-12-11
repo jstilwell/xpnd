@@ -55,6 +55,8 @@ enum TabRequest: Equatable {
     var uploadSocket: String? { get }
     /// Files dropped on `view`, when `uploadSocket` let it take them.
     var onDropFiles: (([URL]) -> Void)? { get set }
+    /// An image file whose path went into a local shell, pasted (⌘V) or dropped.
+    var onImage: ((URL) -> Void)? { get set }
     /// The program a local shell is running, for the tab's title; nil at its prompt, and for every other tab.
     var runningProgram: String? { get }
     /// The folder a local shell, or the program running in it, is in now; nil for every other tab.
@@ -94,6 +96,11 @@ extension TerminalHost {
     var lastInput: ContinuousClock.Instant? { nil }
 
     var onDropFiles: (([URL]) -> Void)? {
+        get { nil }
+        set {}
+    }
+
+    var onImage: ((URL) -> Void)? {
         get { nil }
         set {}
     }
@@ -212,6 +219,8 @@ extension TerminalHost {
     /// An upload's progress or outcome, at the bottom of the terminal.
     var uploadNotice: UploadNotice?
     var uploadTask: Task<Void, Never>?
+    /// Images pasted or dropped into this tab or its shell below, oldest first, for the previews over its terminal.
+    var pastedImages: [PastedImage] = []
     /// Where the last upload went, for the next one to start from.
     var lastUploadFolder = "~"
     /// This tab's Files drawer, made when it is first shown.
@@ -380,6 +389,7 @@ extension TerminalHost {
                     session.host.workingDirectory, home: FileManager.default.homeDirectoryForCurrentUser))
             }
             let host = makeHost(request)
+            host.onImage = { [weak session] in session?.pastedImages.append(PastedImage(url: $0)) }
             // Its own `exit`, or the server's end of it, closes the pane.
             host.onExit = { [weak self, weak session] _ in
                 guard let self, let session else { return }
@@ -434,6 +444,7 @@ extension TerminalHost {
         session.host.onDisconnect = { [weak self] reason in self?.disconnected(id, reason) }
         session.host.onReconnecting = { [weak self] in self?.reconnecting(id) }
         session.host.onDropFiles = { [weak self] urls in self?.upload(urls, to: id) }
+        session.host.onImage = { [weak session] in session?.pastedImages.append(PastedImage(url: $0)) }
         if let index = sessions.firstIndex(where: { $0.id == old }), case .ended = sessions[index].state {
             sessions[index] = session // an ended host has nothing left to terminate
         } else {
