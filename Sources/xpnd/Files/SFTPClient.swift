@@ -219,7 +219,11 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
 }
 
 actor SFTPClient: RemoteFiles {
+    /// Bytes per WRITE: 32 KiB is what every server must accept.
     private static let chunk = 32768
+    /// Bytes asked for per READ. A server may send fewer (OpenSSH caps at 255 KiB, 64 KiB before 8.x), and the reply
+    /// stays well under `SFTPFramer.maxPacket`; larger would risk one reply outlasting `replyTimeout` on a slow link.
+    static let readLength = 131_072
     private let transport: any SFTPTransport
     private var framer = SFTPFramer()
     private var queue: [SFTPReply] = []
@@ -426,7 +430,7 @@ actor SFTPClient: RemoteFiles {
                 guard baseline.isFile else { throw .status(code: SFTPStatus.failure, message: "only regular files can be opened") }
                 var offset: UInt64 = 0
                 while true {
-                    switch try await self.request(.read(h, offset: offset, length: UInt32(Self.chunk))) {
+                    switch try await self.request(.read(h, offset: offset, length: UInt32(Self.readLength))) {
                     case .data(_, let bytes) where !bytes.isEmpty:
                         do { try local.write(contentsOf: bytes) } catch {
                             throw .status(code: SFTPStatus.failure, message: "cannot write local file")

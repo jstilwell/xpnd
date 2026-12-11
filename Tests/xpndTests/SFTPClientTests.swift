@@ -229,6 +229,8 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
     private var out = Data()
     private var seen: [UInt8: Int] = [:]
     private(set) var types: [UInt8] = []
+    /// Every request as written.
+    private(set) var packets: [Data] = []
     /// The most requests written with no read in between: how many the client had in flight at once.
     private(set) var mostInFlight = 0
     private var inFlight = 0
@@ -242,6 +244,7 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
         let id = bytes[5 ..< 9].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         lock.withLock {
             types.append(type)
+            packets.append(data)
             inFlight += 1
             mostInFlight = max(mostInFlight, inFlight)
             let count = seen[type, default: 0]
@@ -337,6 +340,27 @@ private final class SilentServer: SFTPTransport, @unchecked Sendable {
         defer { try? FileManager.default.removeItem(at: url) }
         #expect(try Data(contentsOf: url) == Data([1]))
         #expect(server.types == [1, 3, 8, 5, 5, 4])
+    }
+
+    /// READs ask for `readLength`, whose reply fits a packet, and a short answer carries on from where it ended.
+    @Test func downloadReadsLargeChunksAndAcceptsShortOnes() async throws {
+        #expect(9 + SFTPClient.readLength <= SFTPFramer.maxPacket)
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 5: count < 2 ? ScriptedServer.data(id, [UInt8](repeating: UInt8(count), count: 1000)) : ScriptedServer.status(id, SFTPStatus.eof)
+            case 8: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let (_, url) = try await download(server)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try Data(contentsOf: url) == Data(repeating: 0, count: 1000) + Data(repeating: 1, count: 1000))
+        // A READ's body ends with the 8-byte offset and the 4-byte length.
+        let reads = server.packets.filter { $0[$0.startIndex + 4] == 5 }.map { [UInt8]($0.suffix(12)) }
+        let offsets = reads.map { $0[0 ..< 8].reduce(UInt64(0)) { $0 << 8 | UInt64($1) } }
+        #expect(offsets == [0, 1000, 2000])
+        #expect(reads.allSatisfy { $0[8 ..< 12].reduce(0) { $0 << 8 | Int($1) } == SFTPClient.readLength })
     }
 
     @Test func listRefusesAnUnexpectedReply() async throws {
