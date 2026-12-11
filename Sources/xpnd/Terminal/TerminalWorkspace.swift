@@ -349,24 +349,19 @@ struct TerminalWorkspace: View {
     private func tab(_ session: TerminalSession) -> some View {
         let isSelected = session.id == sessions.selected
         return HStack(spacing: 0) {
-            Button { sessions.selected = session.id } label: {
-                HStack(spacing: 6) {
-                    TabIcon(session: session)
-                    Text(session.title).lineLimit(1)
-                    // Its state after the name, in a slot that is there while idle too, so the tab keeps its width.
-                    if let state = session.agentState { AgentGlyph(state: state).frame(width: 16, height: 12) }
-                    if !session.isLive {
-                        Text("ended").font(.caption).foregroundStyle(.secondary)
-                    }
+            HStack(spacing: 6) {
+                TabIcon(session: session)
+                Text(session.title).lineLimit(1)
+                // Its state after the name, in a slot that is there while idle too, so the tab keeps its width.
+                if let state = session.agentState { AgentGlyph(state: state).frame(width: 16, height: 12) }
+                if !session.isLive {
+                    Text("ended").font(.caption).foregroundStyle(.secondary)
                 }
-                // The tab's padding is the button's, with a shape: a plain button takes clicks only on its icon and
-                // letters (a probe: 22 pt of a 73 pt "~" tab), not the gaps or the padding around them.
-                .padding(.leading, 10)
-                .padding(.trailing, 6)
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
             }
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .padding(.leading, 10)
+            .padding(.trailing, 6)
+            .padding(.vertical, 4)
+            .selectsTab(isSelected: isSelected) { sessions.selected = session.id }
             .accessibilityAction(named: "Move Left") { sessions.move(session.id, by: -1) }
             .accessibilityAction(named: "Move Right") { sessions.move(session.id, by: 1) }
             Button { close(session) } label: { Image(systemName: "xmark").font(.caption).padding(3) }
@@ -489,6 +484,19 @@ struct TabDrag: Codable, Transferable {
     let id: TerminalSession.ID
     // shortcut: borrows the JSON type, as SidebarSection does; declare one in Info.plist if a JSON drop ever means something here
     static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: .json) }
+}
+
+extension View {
+    /// A tab's click, in place of a Button: a button keeps the whole mouse-down, so a tab inside one never started a
+    /// drag (0.16.0, in the tab bar and the sidebar). The shape makes the padding clickable too, as a button's label
+    /// needed; VoiceOver still finds a button.
+    func selectsTab(isSelected: Bool, _ select: @escaping () -> Void) -> some View {
+        contentShape(Rectangle())
+            .onTapGesture(perform: select)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(.default, select)
+    }
 }
 
 /// A tab's icon: the agent's own when one runs in it, else a terminal or a desktop. The connection's colour goes on

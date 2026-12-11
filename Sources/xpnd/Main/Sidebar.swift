@@ -520,13 +520,10 @@ private struct TabRow<Label: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: show) {
-                label.padding(.vertical, 4).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityAction(named: "Move Up") { sessions.move(tab.id, by: -1, among: shown) }
-            .accessibilityAction(named: "Move Down") { sessions.move(tab.id, by: 1, among: shown) }
+            label.padding(.vertical, 4)
+                .selectsTab(isSelected: selected, show)
+                .accessibilityAction(named: "Move Up") { sessions.move(tab.id, by: -1, among: shown) }
+                .accessibilityAction(named: "Move Down") { sessions.move(tab.id, by: 1, among: shown) }
             if let close {
                 Button(action: close) { Image(systemName: "xmark").font(.caption).padding(3) }
                     .buttonStyle(HoverButtonStyle())
