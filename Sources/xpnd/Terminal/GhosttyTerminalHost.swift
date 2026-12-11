@@ -155,10 +155,12 @@ import UniformTypeIdentifiers
 
     /// A connection picked while this local shell sits at its prompt runs here, as if typed: the line is cleared
     /// first (⌃E ⌃U), so a half-typed command never runs with it.
-    func run(_ line: String) -> Bool {
+    /// `installsSocket`: the line is a connection's, run after `sharing` staged its socket; anything else typed leaves
+    /// the socket alone, so a refused pick's staged one is never installed.
+    func run(_ line: String, installsSocket: Bool) -> Bool {
         guard isLocal, !exited, !needsCloseConfirmation, Self.mayRun(lastRun: lastRun, now: .now), let surfaceView else { return false }
         lastRun = .now
-        sockets.commit()
+        if installsSocket { sockets.commit() }
         surfaceView.sendControl(UInt32(kVK_ANSI_E), "e")
         surfaceView.sendControl(UInt32(kVK_ANSI_U), "u")
         surfaceView.sendCommitted(text: line)
@@ -273,6 +275,7 @@ import UniformTypeIdentifiers
 
     var terminalTitle: String? { exited ? nil : surfaceView?.title }
     var lastInput: ContinuousClock.Instant? { surfaceView?.lastKeyDown }
+    var lastClick: ContinuousClock.Instant? { surfaceView?.lastMouseDown }
 
     /// Only a hash of the text leaves here: nothing the screen shows is kept.
     func screenSnapshot() -> ScreenSnapshot? {

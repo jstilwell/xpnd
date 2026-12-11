@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// What xpnd does as an agent in a tab works and stops: notifications, going to its tab, and sounds. Saves at once.
+/// What xpnd does as an agent in a tab works and stops: notifications, going to its tab, and sounds; and how a shell
+/// tab offers its folder's past sessions. Saves at once.
 struct AgentsSettingsView: View {
     @Bindable var settings: AppSettings
 
@@ -17,6 +18,25 @@ struct AgentsSettingsView: View {
                 Text("""
                     A tab running an agent (Claude Code, Codex and others, here or on a server) shows what it's doing, \
                     and the sidebar lists them all. For anything xpnd doesn't recognise, choose Watch This Tab from the tab's menu.
+                    """)
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                Picker("Show a folder's past sessions", selection: $settings.pastSessions) {
+                    Text("Open by itself").tag(PastSessionsMode.automatic)
+                    Text("Show the button only").tag(PastSessionsMode.button)
+                    Text("On mouse-over").tag(PastSessionsMode.hover)
+                    Text("Off").tag(PastSessionsMode.off)
+                }
+            } header: {
+                Text("Past sessions")
+            } footer: {
+                Text("""
+                    When a terminal tab goes into a folder where you've used Claude Code, xpnd offers that folder's \
+                    sessions in a panel at the right: pick one to type claude --resume in the tab, or Continue latest for \
+                    claude --continue. The tab bar's button shows how many there are. On mouse-over, point at the \
+                    terminal's right edge to see them. The trash moves a session to the Trash; one that's open now \
+                    can't be moved.
                     """)
                     .font(.callout).foregroundStyle(.secondary)
             }

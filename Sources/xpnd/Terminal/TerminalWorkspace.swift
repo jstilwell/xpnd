@@ -23,6 +23,7 @@ struct TerminalWorkspace: View {
     var placeholder: AnyView?
     /// A `.system` scheme is read when `apply` runs, so an appearance change re-applies too.
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredTab: TerminalSession.ID?
     /// The tab a dragged tab would land on.
     @State private var targetedTab: TerminalSession.ID?
@@ -77,6 +78,9 @@ struct TerminalWorkspace: View {
                         }
                     }
                     .overlay(alignment: .leading) { edgeOverlay }
+                    .overlay(alignment: .trailing) { pastSessions(session) }
+                    // The poll shows and hides it too, outside any withAnimation.
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: session.pastSessionsShown)
                     if AppSettings.shared.files.enabled, session.filesShown {
                         drawerHandle
                         FilesDrawer(session: session, fileSessions: fileSessions, editing: editing, connectionName: connectionName)
@@ -103,6 +107,21 @@ struct TerminalWorkspace: View {
         .background { if !sessions.sessions.isEmpty { shortcuts } }
         .onChange(of: settings) { applySettings() }
         .onChange(of: colorScheme) { applySettings() }
+    }
+
+    /// The tab's past sessions over the terminal's right edge: shown by the poll or the tab bar's button, or by the
+    /// pointer at the edge in mouse-over mode.
+    @ViewBuilder private func pastSessions(_ session: TerminalSession) -> some View {
+        let mode = AppSettings.shared.pastSessions
+        let panel = { PastSessionsPanel(session: session, sessions: sessions) }
+        if mode == .hover, !session.pastSessions.isEmpty {
+            HoverEdge(edge: .trailing, width: PastSessionsPanel.width,
+                      inset: NSScroller.scrollerWidth(for: .regular, scrollerStyle: .overlay),
+                      shown: Binding(get: { session.pastSessionsShown }, set: { sessions.showPastSessions($0, in: session) }),
+                      content: panel)
+        } else if mode != .off, session.pastSessionsShown, !session.pastSessions.isEmpty {
+            panel().edgePanel(.trailing, width: PastSessionsPanel.width)
+        }
     }
 
     @ViewBuilder private func notch(_ session: TerminalSession) -> some View {
@@ -393,6 +412,21 @@ struct TerminalWorkspace: View {
                             .help(session.belowShown ? "Hide Shell Below (⌘J)" : "Show Shell Below: a second shell in this tab, in the same place (⌘J)")
                             .accessibilityLabel(session.belowShown ? "Hide Shell Below" : "Show Shell Below")
                         }
+                        if AppSettings.shared.pastSessions != .off, !session.pastSessions.isEmpty {
+                            let count = session.pastSessions.count
+                            Button {
+                                sessions.showPastSessions(!session.pastSessionsShown, in: session)
+                            } label: {
+                                HStack(spacing: 3) {
+                                    AgentIcon(agent: "claude").scaleEffect(0.8)
+                                    Text("\(count)").monospacedDigit()
+                                }
+                                .padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .help(session.pastSessionsShown ? "Hide Past Sessions" : "Past Claude Code sessions in this folder")
+                            .accessibilityLabel(count == 1 ? "1 past session" : "\(count) past sessions")
+                        }
                         if session.offersFiles {
                             Button { session.filesShown.toggle() } label: {
                                 Image(systemName: session.filesShown ? "folder.fill" : "folder").frame(width: 28, height: 24)
@@ -602,29 +636,38 @@ struct TabMenu: View {
 }
 
 /// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
-/// asks to be terminated.
+/// asks to be terminated, unless Settings → Terminal says not to.
 @MainActor func confirmClose(_ session: TerminalSession, in sessions: TerminalSessions, editing: RemoteEditing, window: NSWindow?) {
     let servers = session.connections
         .filter { TerminalSessions.lastTab(of: $0, closing: session.id, in: sessions.sessions) && editing.hasUnsent($0) }
         .map { id in editing.edited.values.first { $0.connectionID == id }?.connectionName ?? session.name }
     if !servers.isEmpty { return confirmUnsentEdits(on: servers.sorted(), in: window) { sessions.close(session.id) } }
-    guard session.isLive else { return sessions.close(session.id) }
-    confirmTerminate(count: 1, in: window) { sessions.close(session.id) }
+    guard session.isLive, AppSettings.shared.builtInTerminal.confirmsClose else { return sessions.close(session.id) }
+    confirmTerminate(count: 1, in: window, suppressible: true) { sessions.close(session.id) }
 }
 
-/// "Terminate N sessions?" with Terminate / Cancel, as a sheet on `window` when there is one.
-@MainActor func confirmTerminate(count: Int, in window: NSWindow?, then terminate: @escaping @MainActor () -> Void) {
+/// "Terminate N sessions?" with Terminate / Cancel, as a sheet on `window` when there is one. `suppressible` (closing
+/// one tab) adds "Don't ask again", which a Terminate turns into Settings → Terminal's "Ask before closing" off.
+@MainActor func confirmTerminate(count: Int, in window: NSWindow?, suppressible: Bool = false,
+                                 then terminate: @escaping @MainActor () -> Void) {
+    let alert = terminateAlert(count: count, suppressible: suppressible)
+    let answered = { (response: NSApplication.ModalResponse) in
+        guard response == .alertFirstButtonReturn else { return }
+        if suppressible, alert.suppressionButton?.state == .on { AppSettings.shared.builtInTerminal.confirmsClose = false }
+        terminate()
+    }
+    guard let window else { return answered(alert.runModal()) }
+    alert.beginSheetModal(for: window) { answered($0) }
+}
+
+@MainActor func terminateAlert(count: Int, suppressible: Bool) -> NSAlert {
     let alert = NSAlert()
     alert.messageText = TerminalSessions.terminateQuestion(count: count)
     alert.addButton(withTitle: "Terminate").hasDestructiveAction = true
     alert.addButton(withTitle: "Cancel")
-    guard let window else {
-        if alert.runModal() == .alertFirstButtonReturn { terminate() }
-        return
-    }
-    alert.beginSheetModal(for: window) { response in
-        if response == .alertFirstButtonReturn { terminate() }
-    }
+    alert.showsSuppressionButton = suppressible
+    alert.suppressionButton?.title = "Don't ask again"
+    return alert
 }
 
 /// Hosts a session's terminal view, and makes it first responder when it joins the window, which

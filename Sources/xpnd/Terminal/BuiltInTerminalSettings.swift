@@ -36,8 +36,11 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
     var startDirectory: String? = nil
     /// A launch that isn't a login item opens a local shell tab.
     var openAtLaunch = true
-    /// A connection picked while the selected tab is a local shell at its prompt runs in that shell.
-    var connectInCurrentTab = true
+    /// A connection gets a new tab; off, one picked while the selected tab is a local shell at its prompt runs there.
+    /// A new key (0.19.0), so the default reached everyone; the old `connectInCurrentTab` isn't read.
+    var connectsInNewTab = true
+    /// Closing a running tab asks first; the prompt's "Don't ask again" turns this off. Quitting always asks.
+    var confirmsClose = true
 
     static let standard = BuiltInTerminalSettings(
         fontName: nil, fontSize: 13, scheme: .system, cursor: .block, cursorBlinks: true, scrollback: 10_000)
@@ -74,6 +77,7 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
         showPastedImages = try c.decodeIfPresent(Bool.self, forKey: .showPastedImages) ?? s.showPastedImages
         startDirectory = try c.decodeIfPresent(String.self, forKey: .startDirectory)
         openAtLaunch = try c.decodeIfPresent(Bool.self, forKey: .openAtLaunch) ?? s.openAtLaunch
-        connectInCurrentTab = try c.decodeIfPresent(Bool.self, forKey: .connectInCurrentTab) ?? s.connectInCurrentTab
+        connectsInNewTab = try c.decodeIfPresent(Bool.self, forKey: .connectsInNewTab) ?? s.connectsInNewTab
+        confirmsClose = try c.decodeIfPresent(Bool.self, forKey: .confirmsClose) ?? s.confirmsClose
     }
 }

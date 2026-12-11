@@ -4,6 +4,10 @@ import Observation
 /// How the main window's sidebar shows while tabs are open: as a column (toggled), or over the terminal on mouse-over.
 enum SidebarMode: String, CaseIterable, Sendable { case always, hover }
 
+/// How a shell tab offers its folder's past agent sessions (Settings → Agents): the panel opens by itself, only the
+/// tab bar's button, the panel on mouse-over at the terminal's right edge, or nothing (and nothing read).
+enum PastSessionsMode: String, CaseIterable, Sendable { case automatic, button, hover, off }
+
 /// User settings, kept in UserDefaults. Code reads them where they're used, so changes apply at once.
 @MainActor @Observable
 final class AppSettings {
@@ -34,6 +38,7 @@ final class AppSettings {
         static let agentSwitchesTab = "agentSwitchesTab"
         static let tabsInSidebar = "tabsInSidebar"
         static let sidebarSections = "sidebarSections"
+        static let pastSessions = "pastSessions"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -120,6 +125,9 @@ final class AppSettings {
     /// Also go to that tab, once nothing was typed in xpnd for `TerminalSessions.typingPause`.
     var agentSwitchesTab: Bool { didSet { defaults.set(agentSwitchesTab, forKey: Key.agentSwitchesTab) } }
 
+    /// How a shell tab offers the past agent sessions of the folder it's in.
+    var pastSessions: PastSessionsMode { didSet { defaults.set(pastSessions.rawValue, forKey: Key.pastSessions) } }
+
     /// The open tabs as a Terminals list in the sidebar, in place of the chips across the tab bar.
     var tabsInSidebar: Bool { didSet { defaults.set(tabsInSidebar, forKey: Key.tabsInSidebar) } }
 
@@ -161,6 +169,7 @@ final class AppSettings {
         usesKeychain = defaults.bool(forKey: Key.usesKeychain)
         tabPasswords = defaults.string(forKey: Key.tabPasswords).flatMap(TabPasswordMode.init) ?? .clipboard
         sidebarMode = defaults.string(forKey: Key.sidebarMode).flatMap(SidebarMode.init) ?? .always
+        pastSessions = defaults.string(forKey: Key.pastSessions).flatMap(PastSessionsMode.init) ?? .automatic
         defaultMatching = defaults.string(forKey: Key.defaultMatching).flatMap(MatchingMode.init) ?? .loose
         excludedApps = defaults.stringArray(forKey: Key.excludedApps) ?? []
         expansionSound = defaults.data(forKey: Key.expansionSound).flatMap { try? JSONDecoder().decode(ExpansionSound.self, from: $0) } ?? .none

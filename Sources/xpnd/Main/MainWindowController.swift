@@ -178,7 +178,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// The last agent sound, held so it plays to the end.
     private var agentSound: NSSound?
 
-    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), what Settings → Agents does
+    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), its folder's past sessions, what Settings → Agents does
     /// when one starts working or begins to need the user, and the Files drawer of a login that just came up.
     private func followAgents() {
         // Looking at a tab means xpnd in front, this window key, and no editor card over the terminal.
@@ -186,6 +186,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let before = Dictionary(uniqueKeysWithValues: sessions.sessions.map { ($0.id, $0.agentState) })
         let needing = sessions.follow(seen: looking ? sessions.selected : nil)
         let settings = AppSettings.shared
+        sessions.followPastSessions(mode: settings.pastSessions)
         // One sound a second at most, whatever number of tabs changed; stopping is the one that wants the user.
         let changes = Set(sessions.sessions.compactMap { AgentWatch.change(from: before[$0.id] ?? nil, to: $0.agentState) })
         if let change = changes.contains(.stopped) ? AgentWatch.Change.stopped : changes.first {
@@ -285,11 +286,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// Opens a session's tab over any editor card, and shows the window.
     /// An ssh connection runs in the selected local shell when it's at its prompt, `mayReuseShell` (a pick) and Settings
-    /// say so; else a new tab.
+    /// say so (Open connections in a new tab off); else a new tab.
     func openTab(_ request: TabRequest, for connection: Connection, color: ItemColor?, mayReuseShell: Bool = false) -> TerminalSession.ID {
         model.hideEditor()
         show(selecting: nil)
-        if mayReuseShell, case .terminal(let command) = request, AppSettings.shared.builtInTerminal.connectInCurrentTab,
+        if mayReuseShell, case .terminal(let command) = request, !AppSettings.shared.builtInTerminal.connectsInNewTab,
            let id = sessions.runInSelectedShell(command, for: connection.id) {
             sessions.focusSelected()
             return id
@@ -478,7 +479,7 @@ private struct MainView: View {
 
     /// At the terminal's left edge: the sliding sidebar in mouse-over mode, else a tab that shows the hidden column.
     private func edgeOverlay(_ mode: SidebarMode) -> AnyView? {
-        if mode == .hover { return AnyView(HoverSidebar(shown: $model.overlayShown) { floatingSidebar }) }
+        if mode == .hover { return AnyView(HoverEdge(edge: .leading, width: 260, shown: $model.overlayShown) { floatingSidebar }) }
         return model.sidebarShown ? nil : AnyView(SidebarEdgeTab { model.toggleSidebar(hasTabs: true, mode: mode) })
     }
 
@@ -588,42 +589,5 @@ private struct SidebarEdgeTab: View {
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
         .onHover { inside in withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { hovering = inside } }
-    }
-}
-
-/// Mouse-over mode: a thin strip at the terminal's left edge that, after a pause, slides the sidebar out over the
-/// terminal (no column, so the shell never reflows); it goes when the pointer leaves it. The pause keeps a text
-/// selection started at the edge from opening it.
-private struct HoverSidebar<Content: View>: View {
-    @Binding var shown: Bool
-    @ViewBuilder let content: () -> Content
-    @State private var pending: Task<Void, Never>?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            Color.clear
-                .frame(width: 6)
-                .contentShape(Rectangle())
-                .onHover { inside in
-                    pending?.cancel()
-                    guard inside else { return }
-                    pending = Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(350))
-                        if !Task.isCancelled { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { shown = true } }
-                    }
-                }
-            if shown {
-                content()
-                    .frame(width: 260)
-                    .frame(maxHeight: .infinity)
-                    .background(.regularMaterial)
-                    .overlay(alignment: .trailing) { Divider() }
-                    .shadow(color: .black.opacity(0.25), radius: 12, x: 4)
-                    .onHover { inside in if !inside { withAnimation(reduceMotion ? nil : .easeIn(duration: 0.15)) { shown = false } } }
-                    .transition(.move(edge: .leading))
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .leading)
     }
 }

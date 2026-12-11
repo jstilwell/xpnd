@@ -22,6 +22,15 @@ struct AppSettingsTests {
         #expect(again.connectionLauncherShortcut == nil)
     }
 
+    @Test func pastSessionsModePersists() throws {
+        let suite = "AppSettingsTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(AppSettings(defaults: defaults).pastSessions == .automatic)
+        AppSettings(defaults: defaults).pastSessions = .off
+        #expect(AppSettings(defaults: defaults).pastSessions == .off)
+    }
+
     @Test func onePasswordSettingsPersist() throws {
         let suite = "AppSettingsTests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))

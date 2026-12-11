@@ -140,11 +140,11 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   sets the surface's working directory (`GhosttyTerminalHost.startDirectory`: Settings' folder, else home); it closes
   when the shell exits. `AppDelegate` opens one at a non-login launch, and File → New Terminal Tab (⌘T) another.
   `MainWindowModel.sidebarColumnShown(hasTabs:mode:)` drives the main window's column (View → Hide Sidebar, ⌃⌘S, the
-  tab bar's button); in `SidebarMode.hover` the column hides with tabs open and `HoverSidebar` floats a `Sidebar(floating:)`
+  tab bar's button); in `SidebarMode.hover` the column hides with tabs open and `HoverEdge` (leading) floats a `Sidebar(floating:)`
   over the terminal below the tab bar (its own search field: a `.sidebar` search needs a split view column).
   `MainWindowController.openTab` runs an ssh connection in the selected local shell when it's at its prompt
-  (`TerminalSessions.runInSelectedShell`, `GhosttyTerminalHost.run`: `SSHCommand.shellLine` typed through the surface)
-  and the Terminal setting is on; that tab then gets the password offers. A password goes in only on the cursor's
+  (`TerminalSessions.runInSelectedShell`, `GhosttyTerminalHost.run`: `SSHCommand.shellLine` typed through the surface,
+  installing the socket `sharing` staged) and `BuiltInTerminalSettings.connectsInNewTab` is off; that tab then gets the password offers. A password goes in only on the cursor's
   row (from libghostty's IME point, so the padding isn't balanced), once per screen. `GhosttyTheme` reads a
   theme file for Settings' previews. `MainWindowController` owns `TerminalSessions` and shows `TerminalWorkspace`
   (tab bar, ended bar, shortcuts, `confirmTerminate`) when any exist, with the editor as an overlay card. With none and
@@ -160,6 +160,13 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   own Mac app's icon, read from the installed app) and `AgentGlyph` (the state) draw it on the tab and in the
   sidebar's Agents list; `AgentNotifier` posts and withdraws the notification, and
   `tabToSwitchTo` is the optional switch (never within `typingPause` of a key, from the controller's key-down clock).
+  Past sessions (`PastSessions.swift`): after `follow`, `TerminalSessions.followPastSessions` gives each local shell at
+  its prompt its folder's Claude Code sessions, read off the main thread by `ClaudeSessions` (Claude Code's private
+  files in `~/.claude`: see CLAUDE.md) when the folder changes; `PastSessionsRule` decides when the selected tab's
+  panel opens by itself and when a key or click (`TerminalHost.lastClick`) hides it, per `AppSettings.pastSessions`.
+  `PastSessionsPanel` floats over the terminal's right edge (`edgePanel`, or `HoverEdge` trailing in mouse-over mode);
+  a row types `ClaudeSessions.command` through `run` without installing a socket, and the trash goes through
+  `FileManager.trashItem`.
   The sidebar's sections (`SidebarSection`: Terminals, Agents, Connections, Snippets) show in
   `AppSettings.sidebarSections`' order, changed by dropping one heading on another (a heading drags as its own type, never as text: see `SidebarSection`). A heading is its section's first
   row, not the `Section`'s header, which gets the system's show/hide toggle on mouse-over. With
