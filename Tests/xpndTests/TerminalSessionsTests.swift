@@ -811,4 +811,119 @@ import Testing
         let again = open(connectionX)
         #expect(sessions.sessions.map(\.id) == [again, y, other])
     }
+
+    // MARK: Past sessions
+
+    @Test func pastSessionsReload() {
+        #expect(PastSessionsRule.reloads(oldFolder: nil, newFolder: "/a"))
+        #expect(!PastSessionsRule.reloads(oldFolder: "/a", newFolder: "/a"))
+        #expect(PastSessionsRule.reloads(oldFolder: "/a", newFolder: "/b"))
+        #expect(!PastSessionsRule.reloads(oldFolder: "/a", newFolder: nil))
+    }
+
+    @Test func pastSessionsOpen() {
+        #expect(!PastSessionsRule.opens(mode: .automatic, oldFolder: nil, newFolder: "/a", count: 3, isSelected: true))
+        #expect(PastSessionsRule.opens(mode: .automatic, oldFolder: "/a", newFolder: "/b", count: 3, isSelected: true))
+        #expect(!PastSessionsRule.opens(mode: .automatic, oldFolder: "/a", newFolder: "/b", count: 0, isSelected: true))
+        #expect(!PastSessionsRule.opens(mode: .automatic, oldFolder: "/a", newFolder: "/b", count: 3, isSelected: false))
+        for mode in [PastSessionsMode.button, .hover, .off] {
+            #expect(!PastSessionsRule.opens(mode: mode, oldFolder: "/a", newFolder: "/b", count: 3, isSelected: true))
+        }
+    }
+
+    @Test func pastSessionsHide() {
+        let t = ContinuousClock.now
+        #expect(PastSessionsRule.hides(mode: .automatic, shownAt: t, lastKey: t + .seconds(1), lastClick: nil))
+        #expect(!PastSessionsRule.hides(mode: .automatic, shownAt: t, lastKey: t - .seconds(1), lastClick: nil))
+        #expect(PastSessionsRule.hides(mode: .button, shownAt: t, lastKey: nil, lastClick: t + .seconds(1)))
+        #expect(!PastSessionsRule.hides(mode: .hover, shownAt: t, lastKey: t + .seconds(1), lastClick: nil))
+        #expect(!PastSessionsRule.hides(mode: .automatic, shownAt: nil, lastKey: t, lastClick: t))
+    }
+
+    /// A fake `~/.claude` with one session for `folder`.
+    private func claudeRoot(folder: String) throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appending(path: "claude-\(UUID().uuidString)")
+        let projects = ClaudeSessions.projectFolder(for: folder, root: root)
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        try Data(#"{"type":"user"}"#.utf8).write(to: projects.appending(path: "\(UUID().uuidString.lowercased()).jsonl"))
+        return root
+    }
+
+    @Test func cdIntoAFolderWithSessionsOffersThem() async throws {
+        sessions.claudeRoot = try claudeRoot(folder: "/b")
+        sessions.openLocal(URL(filePath: "/a"))
+        let session = try #require(sessions.selectedSession)
+        hosts.all[0].workingDirectory = "/a"
+        sessions.followPastSessions(mode: .automatic)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.isEmpty && !session.pastSessionsShown)
+        hosts.all[0].workingDirectory = "/b"
+        sessions.followPastSessions(mode: .automatic)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.count == 1 && session.pastSessionsShown)
+        hosts.all[0].lastInput = .now + .seconds(1)
+        sessions.followPastSessions(mode: .automatic)
+        #expect(!session.pastSessionsShown)
+    }
+
+    @Test func aTabsFirstFolderOnlyLoads() async throws {
+        sessions.claudeRoot = try claudeRoot(folder: "/b")
+        sessions.openLocal(URL(filePath: "/b"))
+        let session = try #require(sessions.selectedSession)
+        hosts.all[0].workingDirectory = "/b"
+        sessions.followPastSessions(mode: .automatic)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.count == 1 && !session.pastSessionsShown)
+    }
+
+    @Test func busyOrRemoteOrOffShowsNothing() async throws {
+        sessions.claudeRoot = try claudeRoot(folder: "/b")
+        sessions.openLocal(URL(filePath: "/b"))
+        let session = try #require(sessions.selectedSession)
+        hosts.all[0].workingDirectory = "/b"
+        sessions.followPastSessions(mode: .automatic)
+        await session.pastSessionsLoad?.value
+        hosts.all[0].runningProgram = "claude"
+        sessions.follow(seen: nil)
+        sessions.followPastSessions(mode: .automatic)
+        #expect(session.pastSessions.isEmpty)
+        hosts.all[0].runningProgram = nil
+        sessions.follow(seen: nil)
+        sessions.followPastSessions(mode: .off)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.isEmpty && session.pastSessionsLoad == nil)
+        open("web")
+        hosts.all[1].workingDirectory = "/b"
+        sessions.followPastSessions(mode: .automatic)
+        #expect(sessions.selectedSession?.pastSessionsLoad == nil)
+    }
+
+    @Test func resumeTypesTheCommandWithoutASocket() throws {
+        sessions.openLocal(URL(filePath: "/a"))
+        let session = try #require(sessions.selectedSession)
+        hosts.all[0].takesLines = true
+        session.pastSessionsShown = true
+        let id = UUID()
+        #expect(sessions.resume(id, in: session))
+        #expect(sessions.resume(nil, in: session))
+        #expect(hosts.all[0].lines == ["claude --resume \(id.uuidString.lowercased())", "claude --continue"])
+        #expect(hosts.all[0].installedSockets == [false, false])
+        #expect(!session.pastSessionsShown)
+    }
+
+    @Test func trashingAPastSessionReloads() async throws {
+        let root = try claudeRoot(folder: "/b")
+        sessions.claudeRoot = root
+        var trashed: [URL] = []
+        sessions.trashItem = { trashed.append($0); try FileManager.default.removeItem(at: $0) }
+        sessions.openLocal(URL(filePath: "/b"))
+        let session = try #require(sessions.selectedSession)
+        hosts.all[0].workingDirectory = "/b"
+        sessions.followPastSessions(mode: .automatic)
+        await session.pastSessionsLoad?.value
+        let id = try #require(session.pastSessions.first?.id)
+        sessions.trashPastSession(id, in: session)
+        await session.pastSessionsLoad?.value
+        #expect(trashed.count == 1 && session.pastSessions.isEmpty)
+    }
 }

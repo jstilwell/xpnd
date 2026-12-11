@@ -244,6 +244,15 @@ extension TerminalHost {
     var filesOpenedFor: String?
     /// The folder the drawer was last in, for the next one to start from.
     var lastFilesFolder: String?
+    /// The past agent sessions of the folder this shell is in, newest first (`TerminalSessions.followPastSessions`).
+    var pastSessions: [PastSession] = []
+    /// The folder `pastSessions` is for; nil while the tab isn't a local shell at its prompt.
+    var pastSessionsFolder: String?
+    var pastSessionsShown = false
+    /// When the panel last showed, so a key or click after it hides it.
+    var pastSessionsShownAt: ContinuousClock.Instant?
+    /// The read in progress, cancelled by the next.
+    var pastSessionsLoad: Task<Void, Never>?
 
     var isLive: Bool { state == .running }
     /// A disconnected desktop is over but still holds its session and passwords until it's terminated.
@@ -264,6 +273,9 @@ extension TerminalHost {
     private let makeHost: @MainActor (TabRequest) -> any TerminalHost
     private(set) var sessions: [TerminalSession] = []
     var selected: TerminalSession.ID?
+    /// Where Claude Code keeps its sessions, and how one goes to the Trash; tests use their own.
+    @ObservationIgnored var claudeRoot = ClaudeSessions.root
+    @ObservationIgnored var trashItem: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
 
     /// The live tabs closing the window or quitting asks about; a shell at its prompt goes quietly.
     var confirmCount: Int {

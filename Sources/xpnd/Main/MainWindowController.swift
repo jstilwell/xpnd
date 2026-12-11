@@ -178,7 +178,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// The last agent sound, held so it plays to the end.
     private var agentSound: NSSound?
 
-    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), what Settings → Agents does
+    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), its folder's past sessions, what Settings → Agents does
     /// when one starts working or begins to need the user, and the Files drawer of a login that just came up.
     private func followAgents() {
         // Looking at a tab means xpnd in front, this window key, and no editor card over the terminal.
@@ -186,6 +186,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let before = Dictionary(uniqueKeysWithValues: sessions.sessions.map { ($0.id, $0.agentState) })
         let needing = sessions.follow(seen: looking ? sessions.selected : nil)
         let settings = AppSettings.shared
+        sessions.followPastSessions(mode: settings.pastSessions)
         // One sound a second at most, whatever number of tabs changed; stopping is the one that wants the user.
         let changes = Set(sessions.sessions.compactMap { AgentWatch.change(from: before[$0.id] ?? nil, to: $0.agentState) })
         if let change = changes.contains(.stopped) ? AgentWatch.Change.stopped : changes.first {
