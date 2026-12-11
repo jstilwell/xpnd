@@ -23,6 +23,7 @@ struct TerminalWorkspace: View {
     var placeholder: AnyView?
     /// A `.system` scheme is read when `apply` runs, so an appearance change re-applies too.
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredTab: TerminalSession.ID?
     /// The tab a dragged tab would land on.
     @State private var targetedTab: TerminalSession.ID?
@@ -77,6 +78,9 @@ struct TerminalWorkspace: View {
                         }
                     }
                     .overlay(alignment: .leading) { edgeOverlay }
+                    .overlay(alignment: .trailing) { pastSessions(session) }
+                    // The poll shows and hides it too, outside any withAnimation.
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: session.pastSessionsShown)
                     if AppSettings.shared.files.enabled, session.filesShown {
                         drawerHandle
                         FilesDrawer(session: session, fileSessions: fileSessions, editing: editing, connectionName: connectionName)
@@ -103,6 +107,20 @@ struct TerminalWorkspace: View {
         .background { if !sessions.sessions.isEmpty { shortcuts } }
         .onChange(of: settings) { applySettings() }
         .onChange(of: colorScheme) { applySettings() }
+    }
+
+    /// The tab's past sessions over the terminal's right edge: shown by the poll or the tab bar's button, or by the
+    /// pointer at the edge in mouse-over mode.
+    @ViewBuilder private func pastSessions(_ session: TerminalSession) -> some View {
+        let mode = AppSettings.shared.pastSessions
+        let panel = { PastSessionsPanel(session: session, sessions: sessions) }
+        if mode == .hover, !session.pastSessions.isEmpty {
+            HoverEdge(edge: .trailing, width: PastSessionsPanel.width,
+                      shown: Binding(get: { session.pastSessionsShown }, set: { sessions.showPastSessions($0, in: session) }),
+                      content: panel)
+        } else if mode != .off, session.pastSessionsShown, !session.pastSessions.isEmpty {
+            panel().edgePanel(.trailing, width: PastSessionsPanel.width)
+        }
     }
 
     @ViewBuilder private func notch(_ session: TerminalSession) -> some View {
@@ -392,6 +410,21 @@ struct TerminalWorkspace: View {
                             .buttonStyle(.borderless)
                             .help(session.belowShown ? "Hide Shell Below (⌘J)" : "Show Shell Below: a second shell in this tab, in the same place (⌘J)")
                             .accessibilityLabel(session.belowShown ? "Hide Shell Below" : "Show Shell Below")
+                        }
+                        if AppSettings.shared.pastSessions != .off, !session.pastSessions.isEmpty {
+                            let count = session.pastSessions.count
+                            Button {
+                                sessions.showPastSessions(!session.pastSessionsShown, in: session)
+                            } label: {
+                                HStack(spacing: 3) {
+                                    AgentIcon(agent: "claude").scaleEffect(0.8)
+                                    Text("\(count)").monospacedDigit()
+                                }
+                                .padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .help(session.pastSessionsShown ? "Hide Past Sessions" : "Past Claude Code sessions in this folder")
+                            .accessibilityLabel(count == 1 ? "1 past session" : "\(count) past sessions")
                         }
                         if session.offersFiles {
                             Button { session.filesShown.toggle() } label: {
