@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+- Closing a running tab's question has a "Don't ask again" box. Settings → Terminal → "Ask before closing a running tab" turns the question back on. Quitting, or closing the window, still asks.
+
 ### Changed
 - Connections open in a new tab by default. Turn off Settings → Terminal → "Open connections in a new tab" to have one picked while you're at a shell's prompt run in that shell, as before.
 

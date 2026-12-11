@@ -602,29 +602,32 @@ struct TabMenu: View {
 }
 
 /// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
-/// asks to be terminated.
+/// asks to be terminated, unless Settings → Terminal says not to.
 @MainActor func confirmClose(_ session: TerminalSession, in sessions: TerminalSessions, editing: RemoteEditing, window: NSWindow?) {
     let servers = session.connections
         .filter { TerminalSessions.lastTab(of: $0, closing: session.id, in: sessions.sessions) && editing.hasUnsent($0) }
         .map { id in editing.edited.values.first { $0.connectionID == id }?.connectionName ?? session.name }
     if !servers.isEmpty { return confirmUnsentEdits(on: servers.sorted(), in: window) { sessions.close(session.id) } }
-    guard session.isLive else { return sessions.close(session.id) }
-    confirmTerminate(count: 1, in: window) { sessions.close(session.id) }
+    guard session.isLive, AppSettings.shared.builtInTerminal.confirmsClose else { return sessions.close(session.id) }
+    confirmTerminate(count: 1, in: window, suppressible: true) { sessions.close(session.id) }
 }
 
-/// "Terminate N sessions?" with Terminate / Cancel, as a sheet on `window` when there is one.
-@MainActor func confirmTerminate(count: Int, in window: NSWindow?, then terminate: @escaping @MainActor () -> Void) {
+/// "Terminate N sessions?" with Terminate / Cancel, as a sheet on `window` when there is one. `suppressible` (closing
+/// one tab) adds "Don't ask again", which a Terminate turns into Settings → Terminal's "Ask before closing" off.
+@MainActor func confirmTerminate(count: Int, in window: NSWindow?, suppressible: Bool = false,
+                                 then terminate: @escaping @MainActor () -> Void) {
     let alert = NSAlert()
     alert.messageText = TerminalSessions.terminateQuestion(count: count)
     alert.addButton(withTitle: "Terminate").hasDestructiveAction = true
     alert.addButton(withTitle: "Cancel")
-    guard let window else {
-        if alert.runModal() == .alertFirstButtonReturn { terminate() }
-        return
+    alert.showsSuppressionButton = suppressible
+    let answered = { (response: NSApplication.ModalResponse) in
+        guard response == .alertFirstButtonReturn else { return }
+        if suppressible, alert.suppressionButton?.state == .on { AppSettings.shared.builtInTerminal.confirmsClose = false }
+        terminate()
     }
-    alert.beginSheetModal(for: window) { response in
-        if response == .alertFirstButtonReturn { terminate() }
-    }
+    guard let window else { return answered(alert.runModal()) }
+    alert.beginSheetModal(for: window) { answered($0) }
 }
 
 /// Hosts a session's terminal view, and makes it first responder when it joins the window, which

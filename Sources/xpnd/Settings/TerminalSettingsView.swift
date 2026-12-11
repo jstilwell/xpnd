@@ -52,6 +52,7 @@ struct TerminalSettingsView: View {
             }
             Section {
                 Toggle("Open a terminal tab when xpnd starts", isOn: $settings.builtInTerminal.openAtLaunch)
+                Toggle("Ask before closing a running tab", isOn: $settings.builtInTerminal.confirmsClose)
                 VStack(alignment: .leading) {
                     Toggle("Open connections in a new tab", isOn: $settings.builtInTerminal.connectsInNewTab)
                     Text("Off, a connection picked while the selected tab is a shell at its prompt runs in that shell.")

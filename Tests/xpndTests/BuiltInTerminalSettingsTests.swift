@@ -20,7 +20,7 @@ struct BuiltInTerminalSettingsTests {
         let s = try JSONDecoder().decode(BuiltInTerminalSettings.self, from: Data(old.utf8))
         #expect(s.fontName == "Menlo" && s.fontSize == 15 && s.scheme == .dark && s.cursor == .bar && s.scrollback == 2000)
         #expect(s.ligatures && s.lineHeight == 100 && s.optionAsAlt == .automatic && s.pasteProtection && s.darkTheme == nil)
-        #expect(s.openAtLaunch && s.startDirectory == nil && s.connectsInNewTab && s.showPastedImages)
+        #expect(s.openAtLaunch && s.startDirectory == nil && s.connectsInNewTab && s.showPastedImages && s.confirmsClose)
     }
 
     @Test func oldConnectInCurrentTabIsIgnored() throws {
@@ -28,7 +28,8 @@ struct BuiltInTerminalSettingsTests {
         #expect(try JSONDecoder().decode(BuiltInTerminalSettings.self, from: Data(old.utf8)).connectsInNewTab)
         var s = BuiltInTerminalSettings.standard
         s.connectsInNewTab = false
-        #expect(try JSONDecoder().decode(BuiltInTerminalSettings.self, from: JSONEncoder().encode(s)).connectsInNewTab == false)
+        s.confirmsClose = false
+        #expect(try JSONDecoder().decode(BuiltInTerminalSettings.self, from: JSONEncoder().encode(s)) == s)
     }
 
     @Test func startFolderAndLaunchTabRoundTrip() throws {
