@@ -438,7 +438,7 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
         [types addObjectsFromArray:item.types];
     if ([XPRDPClipboardFilter shouldIgnorePasteboardTypes:types])
         return;  // a snippet's paste, gone within a moment: a later tick reads what is put back
-    const XPRDPClipboardFormats formats = [_clipboard formatsToAnnounceNowForPasteboardTypes:types];
+    const XPRDPClipboardFormats formats = [XPRDPClipboard formatsToAnnounceForPasteboardTypes:types];
     NSString *text = (formats & XPRDPClipboardFormatsText) ? [items.firstObject stringForType:NSPasteboardTypeString] : nil;
     NSData *files = (formats & XPRDPClipboardFormatsFiles) ? [_clipboard localFileURIList] : nil;
     if (pasteboard.changeCount != changeCount)

@@ -345,10 +345,8 @@ struct XPRDPSessionTests {
         let c = XPRDPClipboard()
         c.offerText("before", fileURIList: nil)
         #expect(c.lastAnnouncedFormats == .text)
-        #expect(c.formatsToAnnounceNow(forPasteboardTypes: ["public.utf8-plain-text"]) == .text)
         c.enabled = false
         #expect(c.lastAnnouncedFormats.isEmpty)  // what was on offer goes too
-        #expect(c.formatsToAnnounceNow(forPasteboardTypes: ["public.utf8-plain-text"]).isEmpty)
         c.offerText("after", fileURIList: Data("file:///a\r\n".utf8))
         #expect(c.lastAnnouncedFormats.isEmpty)
         c.enabled = true

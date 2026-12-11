@@ -22,8 +22,6 @@ typedef NS_OPTIONS(NSUInteger, XPRDPClipboardFormats) {
 /// nothing is offered and the server's lists are answered but not fetched, until set back to YES. Windows
 /// keeps showing the old list: see `sendFormatList`.
 @property BOOL enabled;
-/// The class method's answer, or nothing while disabled.
-- (XPRDPClipboardFormats)formatsToAnnounceNowForPasteboardTypes:(NSArray<NSString *> *)types;
 /// Main thread: what the Mac clipboard now offers, nil for none. Announced at once if the channel is
 /// ready, otherwise when the server says it is (MonitorReady). Nothing while disabled.
 - (void)offerText:(nullable NSString *)text fileURIList:(nullable NSData *)uriList;
