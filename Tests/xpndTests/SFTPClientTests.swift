@@ -229,6 +229,9 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
     private var out = Data()
     private var seen: [UInt8: Int] = [:]
     private(set) var types: [UInt8] = []
+    /// The most requests written with no read in between: how many the client had in flight at once.
+    private(set) var mostInFlight = 0
+    private var inFlight = 0
     private let respond: @Sendable (UInt8, UInt32, Int) -> Data
 
     init(_ respond: @escaping @Sendable (UInt8, UInt32, Int) -> Data) { self.respond = respond }
@@ -239,13 +242,15 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
         let id = bytes[5 ..< 9].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         lock.withLock {
             types.append(type)
+            inFlight += 1
+            mostInFlight = max(mostInFlight, inFlight)
             let count = seen[type, default: 0]
             seen[type] = count + 1
             out += type == 1 ? Self.packet([2] + Self.u32(3)) : respond(type, id, count)
         }
     }
 
-    func read() async throws(SFTPError) -> Data { lock.withLock { defer { out = Data() }; return out } }
+    func read() async throws(SFTPError) -> Data { lock.withLock { defer { out = Data(); inFlight = 0 }; return out } }
     func close() {}
 
     static func u32(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24), UInt8(v >> 16 & 0xff), UInt8(v >> 8 & 0xff), UInt8(v & 0xff)] }
@@ -256,6 +261,12 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
     static func attrs(_ id: UInt32) -> Data { packet([105] + u32(id) + u32(0)) }
     /// ATTRS carrying only permissions (flag 0x4): `mode` holds the file type bits.
     static func attrs(_ id: UInt32, mode: UInt32) -> Data { packet([105] + u32(id) + u32(4) + u32(mode)) }
+    /// NAME with each entry's permissions (flag 0x4) only, and an empty long name.
+    static func names(_ id: UInt32, _ entries: [(String, UInt32)]) -> Data {
+        packet([104] + u32(id) + u32(UInt32(entries.count)) + entries.flatMap { name, mode in
+            u32(UInt32(name.utf8.count)) + Array(name.utf8) + u32(0) + u32(4) + u32(mode)
+        })
+    }
 }
 
 /// A server that answers the handshake, then never again: its read waits until `close`.
@@ -338,6 +349,30 @@ private final class SilentServer: SFTPTransport, @unchecked Sendable {
         }
         let client = try await SFTPClient(transport: server)
         await #expect(throws: SFTPError.protocolError("expected NAME")) { _ = try await client.list("/") }
+    }
+
+    /// Symlink targets are asked for in windows, not one round trip each; a dangling link keeps its own attributes
+    /// and leaves the others and the session alone.
+    @Test func symlinkTargetsArePipelined() async throws {
+        let links = (0 ..< 150).map { ("l\($0)", UInt32(0o120777)) }
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 11: ScriptedServer.handle(id)
+            case 12: count == 0 ? ScriptedServer.names(id, [(".", 0o040755)] + links) : ScriptedServer.status(id, SFTPStatus.eof)
+            case 17: count == 70 ? ScriptedServer.status(id, SFTPStatus.noSuchFile) : ScriptedServer.attrs(id, mode: 0o040755)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let client = try await SFTPClient(transport: server)
+        let entries = try await client.list("/d")
+        #expect(entries.map(\.name) == links.map(\.0))
+        #expect(entries.filter { $0.attributes.isDirectory && $0.attributes.isSymlink }.count == 149)
+        #expect(entries[70].attributes == SFTPAttributes(permissions: 0o120777))
+        #expect(server.types.filter { $0 == 17 }.count == 150)
+        #expect(server.mostInFlight == SFTPClient.statWindow)
+        #expect(await !client.isBroken)
+        // The session still answers in step after the windows.
+        #expect(try await client.stat("/d").isDirectory)
     }
 }
 

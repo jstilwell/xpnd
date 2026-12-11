@@ -363,14 +363,54 @@ actor SFTPClient: RemoteFiles {
                 }
             }
         }
-        for i in entries.indices where entries[i].attributes.isSymlink {
-            // A dangling link keeps its own attributes.
-            if var target = try? await attributes(.stat(path.hasSuffix("/") ? path + entries[i].name : path + "/" + entries[i].name)) {
+        let links = entries.indices.filter { entries[$0].attributes.isSymlink }
+        let targets = (try? await stats(links.map { path.hasSuffix("/") ? path + entries[$0].name : path + "/" + entries[$0].name })) ?? []
+        // A dangling link keeps its own attributes.
+        for (i, target) in zip(links, targets) {
+            if var target {
                 target.viaSymlink = true
                 entries[i] = SFTPEntry(name: entries[i].name, attributes: target)
             }
         }
         return entries
+    }
+
+    /// STATs in flight at once. Bounded so the replies can never fill the stdout buffer while requests are still
+    /// being written, which would stall the server and with it the write.
+    static let statWindow = 64
+
+    /// The attributes of each path, nil where the server answered with a status (a dangling link). Sent in windows of
+    /// `statWindow` in one turn: one round trip per window instead of per path.
+    private func stats(_ paths: [String]) async throws(SFTPError) -> [SFTPAttributes?] {
+        await acquire()
+        defer { lastUsed = .now; release() }
+        var results: [SFTPAttributes?] = []
+        do throws(SFTPError) {
+            for start in stride(from: 0, to: paths.count, by: Self.statWindow) {
+                let window = paths[start ..< min(start + Self.statWindow, paths.count)]
+                let first = nextID + 1
+                for path in window {
+                    nextID += 1
+                    try await transport.write(SFTPRequest.stat(path).encoded(id: nextID))
+                }
+                var byID: [UInt32: SFTPAttributes?] = [:]
+                for _ in window {
+                    let id: UInt32, attributes: SFTPAttributes?
+                    switch try await nextReply() {
+                    case .attrs(let i, let a): (id, attributes) = (i, a)
+                    case .status(let i, _, _): (id, attributes) = (i, nil)
+                    default: throw .protocolError("expected ATTRS")
+                    }
+                    guard (first ... nextID).contains(id), byID[id] == nil else { throw .protocolError("unexpected reply id \(id)") }
+                    byID[id] = attributes
+                }
+                results += (first ... nextID).map { byID[$0] ?? nil }
+            }
+        } catch {
+            isBroken = true
+            throw error
+        }
+        return results
     }
 
     func stat(_ path: String) async throws(SFTPError) -> SFTPAttributes { try await attributes(.stat(path)) }
