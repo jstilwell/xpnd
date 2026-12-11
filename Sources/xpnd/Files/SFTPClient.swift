@@ -13,6 +13,8 @@ protocol RemoteFiles: AnyObject, Sendable {
     func realpath(_ path: String) async throws(SFTPError) -> String
     /// Without `.` and `..`. A symlink entry carries its target's attributes and keeps `isSymlink`.
     func list(_ path: String) async throws(SFTPError) -> [SFTPEntry]
+    /// Whether the folder holds anything but `.` and `..`, without reading all of a full one.
+    func isEmpty(_ path: String) async throws(SFTPError) -> Bool
     func stat(_ path: String) async throws(SFTPError) -> SFTPAttributes
     /// `to` must not exist; it is created 0600.
     func download(_ path: String, to: URL) async throws(SFTPError) -> SFTPAttributes
@@ -351,16 +353,7 @@ actor SFTPClient: RemoteFiles {
     }
 
     func list(_ path: String) async throws(SFTPError) -> [SFTPEntry] {
-        var entries: [SFTPEntry] = []
-        try await withHandle(.opendir(path)) { (h) throws(SFTPError) in
-            while true {
-                switch try await self.request(.readdir(h)) {
-                case .name(_, let batch): entries += batch.filter { $0.name != "." && $0.name != ".." }
-                case .status(_, SFTPStatus.eof, _): return
-                default: throw .protocolError("expected NAME")
-                }
-            }
-        }
+        var entries = try await names(in: path)
         let links = entries.indices.filter { entries[$0].attributes.isSymlink }
         let targets = (try? await stats(links.map { path.hasSuffix("/") ? path + entries[$0].name : path + "/" + entries[$0].name })) ?? []
         // A dangling link keeps its own attributes.
@@ -368,6 +361,24 @@ actor SFTPClient: RemoteFiles {
             if var target {
                 target.viaSymlink = true
                 entries[i] = SFTPEntry(name: entries[i].name, attributes: target)
+            }
+        }
+        return entries
+    }
+
+    func isEmpty(_ path: String) async throws(SFTPError) -> Bool { try await names(in: path, untilOne: true).isEmpty }
+
+    /// The folder's entries but `.` and `..`, as READDIR gives them. `untilOne` stops after the batch that brings the
+    /// first one, so a full folder isn't read to the end.
+    private func names(in path: String, untilOne: Bool = false) async throws(SFTPError) -> [SFTPEntry] {
+        var entries: [SFTPEntry] = []
+        try await withHandle(.opendir(path)) { (h) throws(SFTPError) in
+            while !(untilOne && !entries.isEmpty) {
+                switch try await self.request(.readdir(h)) {
+                case .name(_, let batch): entries += batch.filter { $0.name != "." && $0.name != ".." }
+                case .status(_, SFTPStatus.eof, _): return
+                default: throw .protocolError("expected NAME")
+                }
             }
         }
         return entries

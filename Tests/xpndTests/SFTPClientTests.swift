@@ -33,6 +33,8 @@ import Testing
         let entries = try await client.list(tmp.path)
         #expect(entries.map(\.name).sorted() == ["a.txt", "d"])
         #expect(entries.first { $0.name == "d" }?.attributes.isDirectory == true)
+        #expect(try await !client.isEmpty(tmp.path))
+        #expect(try await client.isEmpty(tmp.appending(path: "d").path))
         await client.close()
     }
 
@@ -397,6 +399,28 @@ private final class SilentServer: SFTPTransport, @unchecked Sendable {
         #expect(await !client.isBroken)
         // The session still answers in step after the windows.
         #expect(try await client.stat("/d").isDirectory)
+    }
+
+    /// Stops at the first READDIR batch with a real name, and always closes the folder.
+    @Test func isEmptyReadsOnlyWhatItNeeds() async throws {
+        let full = ScriptedServer { type, id, count in
+            switch type {
+            case 11: ScriptedServer.handle(id)
+            case 12: ScriptedServer.names(id, count == 0 ? [(".", 0o040755), ("..", 0o040755)] : [("f\(count)", 0o100644)])
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        #expect(try await !SFTPClient(transport: full).isEmpty("/d"))
+        #expect(full.types == [1, 11, 12, 12, 4])
+        let empty = ScriptedServer { type, id, count in
+            switch type {
+            case 11: ScriptedServer.handle(id)
+            case 12: count == 0 ? ScriptedServer.names(id, [(".", 0o040755), ("..", 0o040755)]) : ScriptedServer.status(id, SFTPStatus.eof)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        #expect(try await SFTPClient(transport: empty).isEmpty("/d"))
+        #expect(empty.types == [1, 11, 12, 12, 4])
     }
 }
 

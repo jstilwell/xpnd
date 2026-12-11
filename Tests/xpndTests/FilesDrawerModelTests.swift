@@ -106,6 +106,7 @@ struct FilesDrawerModelTests {
         await m.delete(m.rows.first { $0.id == "/d/full" }!)
         #expect(m.problem == "“full” isn't empty.")
         #expect(h.user.files["/d/full"] != nil)
+        #expect(h.user.calls.contains("isEmpty /d/full") && !h.user.calls.contains("list /d/full"))
         await m.delete(m.rows.first { $0.id == "/d/empty" }!)
         await m.delete(m.rows.first { $0.id == "/d/file" }!)
         #expect(h.user.files["/d/empty"] == nil && h.user.files["/d/file"] == nil)
