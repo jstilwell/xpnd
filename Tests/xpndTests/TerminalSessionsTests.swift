@@ -692,6 +692,16 @@ import Testing
         #expect(sessions.sessions[1].copiedNotice?.0 == "Password copied")
     }
 
+    /// The first tab's banner would offer the second server's password, which is what the clipboard holds now.
+    @Test func aSecondCopyTakesTheFirstTabsNoticeDown() {
+        let first = sessions.open(.terminal(SSHCommand(arguments: ["ssh", "a"])), for: Connection(name: "a", host: "a"), color: nil)
+        let second = sessions.open(.terminal(SSHCommand(arguments: ["ssh", "b"])), for: Connection(name: "b", host: "b"), color: nil)
+        sessions.showCopied("Password copied", in: first)
+        sessions.showCopied("Password copied", in: second)
+        #expect(sessions.sessions[0].copiedNotice == nil)
+        #expect(sessions.sessions[1].copiedNotice?.text == "Password copied")
+    }
+
     /// Otherwise the password waits in memory, and the watcher keeps trying the dead tab, for a minute.
     @Test func closingATabEndsItsOffer() async throws {
         let id = open("a")

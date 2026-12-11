@@ -480,8 +480,16 @@ extension TerminalHost {
     /// Over the tab `id` (the one the connect opened), for as long as the clipboard keeps the password. Another tab of
     /// the same connection may sit at a shell prompt, where a paste would run the password and keep it in the history.
     func showCopied(_ text: String, in id: TerminalSession.ID) {
+        // The clipboard holds one secret: an older tab's banner would offer this one as its own.
+        for other in sessions where other.id != id { other.copiedNotice = nil }
         guard let session = sessions.first(where: { $0.id == id }), session.isLive else { return }
-        session.copiedNotice = (text, .now + TimeInterval(SecretClipboard.clearAfter.components.seconds))
+        let until = Date.now + TimeInterval(SecretClipboard.clearAfter.components.seconds)
+        session.copiedNotice = (text, until)
+        // Gone with the countdown, or its timeline would keep reading the pasteboard every second.
+        Task { [weak session] in
+            try? await Task.sleep(for: SecretClipboard.clearAfter)
+            if let session, session.copiedNotice?.until == until { session.copiedNotice = nil }
+        }
     }
 
     /// Offers `password` over the tab `id` and returns whether it went in: the tab the connect opened, since a
