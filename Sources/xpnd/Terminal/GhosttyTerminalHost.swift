@@ -99,7 +99,8 @@ import UniformTypeIdentifiers
         return !Self.isIdleShell(foreground: foregroundName, shell: Self.loginShell)
     }
 
-    private static var loginShell: String? { getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) } }
+    /// Read once: each local tab asks every second. A `chsh` while xpnd runs is seen after a relaunch.
+    private static let loginShell: String? = getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) }
 
     var runningProgram: String? {
         guard isLocal, !exited, let process = Self.program(foreground: foregroundName, shell: Self.loginShell) else { return nil }
