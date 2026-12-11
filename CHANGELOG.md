@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.16.1 - 12-10-2026
+
+### Fixed
+- Tabs can be dragged to reorder them, as 0.16.0 meant: in that version a drag on a tab, in the tab bar or the sidebar, didn't start.
+- Pointing at a row under Agents or Terminals in the sidebar shows a faint fill, as a tab across the top does, so it's clear the row can be clicked.
+
 ## 0.16.0 - 12-10-2026
 
 ### Added
