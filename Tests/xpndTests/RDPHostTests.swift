@@ -89,7 +89,7 @@ import xpndRDP
         let config = RDPOptions().resolved(over: .standard, host: "win", port: 3389, username: "me", domain: nil)
         let id = sessions.open(.remoteDesktop(config, password: "p", gatewayPassword: nil),
                                for: Connection(name: "win", type: .rdp, host: "win"), color: nil)
-        weak var host = sessions.selectedSession?.host as? RDPHost
+        weak let host = sessions.selectedSession?.host as? RDPHost
         // As the workspace does.
         host?.saveDisplay(to: sessions.selectedSession!.connectionID!) { _, _ in true }
         #expect(host != nil)
