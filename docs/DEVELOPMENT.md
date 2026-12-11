@@ -121,7 +121,7 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   `OnePasswordProvider` shells out to `op` through `ProcessRunner` (`item list`, `item get`, `account
   list`, `vault list` as an access probe) and keeps nothing. Public keys are written to `keys/` by `ConnectionEditing` (when an
   SSH key item is picked or refreshed) and by `ConnectionService` (when one is missing at connect),
-  both through `SSHCommandBuilder.writeKeyFile`. `SSHCommandBuilder` refuses jump-host chains longer
+  both through `SSHCommandBuilder.savePublicKey`. `SSHCommandBuilder` refuses jump-host chains longer
   than `maxJumpHops` (5), because the quoting grows about fourfold per hop.
 - The built-in terminal (`Sources/xpnd/Terminal/`, the only app code that imports GhosttyKit):
   `TerminalSessions` owns the `TerminalSession`s, each backed by a `TerminalHost`. `GhosttyRuntime` is the one
