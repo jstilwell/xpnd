@@ -228,6 +228,13 @@ import GhosttyKit
 
     func apply(_ settings: BuiltInTerminalSettings) { GhosttyRuntime.shared.apply(settings) }
 
+    var onPasteImage: ((URL) -> Void)? {
+        get { surfaceView?.onPasteImage }
+        set { surfaceView?.onPasteImage = newValue }
+    }
+
+    func paste(_ text: String) { surfaceView?.paste(text) }
+
     private func childExited() {
         let status = SSHExec.status(from: try? String(contentsOf: statusFile, encoding: .utf8))
         try? FileManager.default.removeItem(at: statusFile)

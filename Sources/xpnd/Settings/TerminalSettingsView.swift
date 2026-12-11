@@ -90,6 +90,11 @@ struct TerminalSettingsView: View {
                     Text("A shell runs each line it's given as a command.").font(.callout).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading) {
+                    Toggle("Show pasted images", isOn: $settings.builtInTerminal.showPastedImages)
+                    Text("Pasting an image pastes the path of a copy, which an agent like Claude Code reads as the image. Previews of a tab's images show at the top right of its terminal.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading) {
                     Stepper("Scrollback: \(settings.builtInTerminal.scrollback.formatted()) lines",
                             value: $settings.builtInTerminal.scrollback, in: 1_000...100_000, step: 1_000)
                     Text("Applies to new tabs.").font(.callout).foregroundStyle(.secondary)

@@ -188,8 +188,15 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
         let view = GhosttyPointer(raw: userdata)
         let pending = state.map { GhosttyPointer(raw: $0) }
         onMain {
-            guard let surface = GhosttyRuntime.shared.view(view.raw)?.surface else { return }
+            guard let host = GhosttyRuntime.shared.view(view.raw), let surface = host.surface else { return }
             let text = NSPasteboard.general.string(forType: .string)
+            // Text wins (cells copied from a spreadsheet carry a picture too); an image alone goes in as a file's path.
+            if text == nil, !list, wanted.contains("text/plain"), let onPasteImage = host.onPasteImage,
+               let image = PastedImage.save(from: .general) {
+                complete(surface, text: nil, listing: false, state: pending?.raw)
+                onPasteImage(image)
+                return
+            }
             complete(surface, text: wanted.contains("text/plain") ? text : nil, listing: list && text != nil,
                      state: pending?.raw)
         }

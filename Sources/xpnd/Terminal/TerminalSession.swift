@@ -55,6 +55,10 @@ enum TabRequest: Equatable {
     var uploadSocket: String? { get }
     /// Files dropped on `view`, when `uploadSocket` let it take them.
     var onDropFiles: (([URL]) -> Void)? { get set }
+    /// An image pasted (⌘V) with no text, saved on this Mac (`PastedImage`); unset, it pastes nothing.
+    var onPasteImage: ((URL) -> Void)? { get set }
+    /// `text` into the terminal as a paste.
+    func paste(_ text: String)
     /// The program a local shell is running, for the tab's title; nil at its prompt, and for every other tab.
     var runningProgram: String? { get }
     /// The folder a local shell, or the program running in it, is in now; nil for every other tab.
@@ -97,6 +101,13 @@ extension TerminalHost {
         get { nil }
         set {}
     }
+
+    var onPasteImage: ((URL) -> Void)? {
+        get { nil }
+        set {}
+    }
+
+    func paste(_ text: String) {}
 }
 
 /// A password waiting to go into a tab. Ends once: sent, cancelled, superseded, or after `lifetime`.
@@ -212,6 +223,8 @@ extension TerminalHost {
     /// An upload's progress or outcome, at the bottom of the terminal.
     var uploadNotice: UploadNotice?
     var uploadTask: Task<Void, Never>?
+    /// Images pasted into this tab or its shell below, oldest first, for the previews over its terminal.
+    var pastedImages: [PastedImage] = []
     /// Where the last upload went, for the next one to start from.
     var lastUploadFolder = "~"
     /// This tab's Files drawer, made when it is first shown.
@@ -380,6 +393,11 @@ extension TerminalHost {
                     session.host.workingDirectory, home: FileManager.default.homeDirectoryForCurrentUser))
             }
             let host = makeHost(request)
+            let socket: String? = if case .serverShell(let socket) = request { socket } else { nil }
+            host.onPasteImage = { [weak self, weak session, weak host] url in
+                guard let self, let session, let host else { return }
+                pasteImage(url, into: host, onServer: socket != nil, socket: socket, of: session)
+            }
             // Its own `exit`, or the server's end of it, closes the pane.
             host.onExit = { [weak self, weak session] _ in
                 guard let self, let session else { return }
@@ -434,6 +452,12 @@ extension TerminalHost {
         session.host.onDisconnect = { [weak self] reason in self?.disconnected(id, reason) }
         session.host.onReconnecting = { [weak self] in self?.reconnecting(id) }
         session.host.onDropFiles = { [weak self] urls in self?.upload(urls, to: id) }
+        // A shell tab is on the server only while its ssh runs; an ssh tab always is.
+        session.host.onPasteImage = { [weak self, weak session] url in
+            guard let self, let session else { return }
+            let socket = session.host.uploadSocket
+            pasteImage(url, into: session.host, onServer: session.connectionID != nil || socket != nil, socket: socket, of: session)
+        }
         if let index = sessions.firstIndex(where: { $0.id == old }), case .ended = sessions[index].state {
             sessions[index] = session // an ended host has nothing left to terminate
         } else {

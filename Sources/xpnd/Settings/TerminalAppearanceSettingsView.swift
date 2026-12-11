@@ -89,6 +89,7 @@ struct TerminalAppearanceSettingsView: View {
                     restored.copyOnSelect = behavior.copyOnSelect
                     restored.hideMouseWhileTyping = behavior.hideMouseWhileTyping
                     restored.pasteProtection = behavior.pasteProtection
+                    restored.showPastedImages = behavior.showPastedImages
                     settings.builtInTerminal = restored
                 }
                 .disabled(Self.looksDefault(settings.builtInTerminal))
