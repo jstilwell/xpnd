@@ -23,16 +23,15 @@ import Testing
         #expect(value(c, "FreeRDP_DeviceScaleFactor") == "180")
     }
 
-    @Test func dropDriveDefaultsOnAndEmitsRedirection() {
+    /// The drive itself, and DeviceRedirection with it, come from XPRDPSession (XPRDPSessionTests).
+    @Test func dropDriveDefaultsOn() {
         let c = config { $0.dropFolder = "/x" }
-        #expect(value(c, "FreeRDP_DeviceRedirection") == "TRUE")
         #expect(c.driveDevice()?.name == "xpnd")
         #expect(c.driveDevice()?.path == "/x")
     }
 
     @Test func dropDriveOffEmitsNoDevice() {
         let c = config { $0.dropFolder = "/x"; $0.dropDrive = false }
-        #expect(value(c, "FreeRDP_DeviceRedirection") == nil)
         #expect(c.driveDevice() == nil)
     }
 
