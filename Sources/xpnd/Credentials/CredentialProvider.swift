@@ -55,7 +55,8 @@ enum CredentialError: Error, Equatable, Sendable {
 protocol CredentialProvider: Sendable {
     /// `account`: the user's chosen account id, if any.
     func status(account: String?) async -> ProviderStatus
-    func search(_ query: String, account: String) async throws(CredentialError) -> [CredentialItem]
+    /// Every pickable item in `account`; the picker filters them itself (`CredentialItem.matches`).
+    func items(account: String) async throws(CredentialError) -> [CredentialItem]
     func password(for ref: CredentialRef) async throws(CredentialError) -> String
     func publicKey(for ref: CredentialRef) async throws(CredentialError) -> String
 }
@@ -72,8 +73,8 @@ struct CredentialRouter: CredentialProvider {
 
     func status(account: String?) async -> ProviderStatus { await owner(account).status(account: account) }
 
-    func search(_ query: String, account: String) async throws(CredentialError) -> [CredentialItem] {
-        try await owner(account).search(query, account: account)
+    func items(account: String) async throws(CredentialError) -> [CredentialItem] {
+        try await owner(account).items(account: account)
     }
 
     func password(for ref: CredentialRef) async throws(CredentialError) -> String {

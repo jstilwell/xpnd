@@ -188,13 +188,7 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
 
     func read() async throws(SFTPError) -> Data { await stdout.next() }
 
-    /// The raw stdout, before framing.
-    func readStdout() async -> Data { await stdout.next() }
-
     func readStderr() async -> Data { await stderr.next() }
-
-    /// Wakes a pending `readStdout()` with empty `Data`, and every later one; only for a process being given up.
-    func stopReadingStdout() { stdout.stop() }
 
     /// Wakes a pending `readStderr()` with empty `Data`, and every later one. `stderrTail` keeps updating.
     func stopReadingStderr() { stderr.stop() }

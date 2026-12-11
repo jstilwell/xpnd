@@ -122,7 +122,7 @@ enum SFTPConnector {
         }
         return try await withTaskCancellationHandler { () async throws(SFTPError) -> Data in
             while true {
-                let bytes = await process.readStdout()
+                let bytes = try await process.read()
                 if bytes.isEmpty {
                     if let failure = state.failure { throw .closed(failure) }
                     await process.stderrEnd(within: .milliseconds(500))
@@ -203,7 +203,6 @@ private final class HandshakeState: @unchecked Sendable {
             return true
         }
         guard first else { return }
-        process.close()
-        process.stopReadingStdout() // sticky, so a read that hasn't started yet ends too
+        process.close() // stops stdout for good, so a read that hasn't started yet ends too
     }
 }

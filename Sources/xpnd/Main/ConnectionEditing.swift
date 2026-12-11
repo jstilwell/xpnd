@@ -599,7 +599,7 @@ final class ConnectionEditing {
     /// Re-reads the item's title, category and username (and an SSH key's public key) and updates
     /// every stored copy. `op item list` has no lookup by id, so this lists the account and matches it.
     func refresh(_ ref: CredentialRef) async throws(CredentialError) {
-        guard let item = try await provider.search("", account: ref.account).first(where: { $0.id == ref.item }) else {
+        guard let item = try await provider.items(account: ref.account).first(where: { $0.id == ref.item }) else {
             throw .notFound(ref.title)
         }
         let fresh = item.ref(account: ref.account)

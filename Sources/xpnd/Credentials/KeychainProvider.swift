@@ -14,7 +14,7 @@ struct KeychainProvider: CredentialProvider {
     }
 
     /// Reads attributes only, never the secrets, so listing never prompts.
-    func search(_ query: String, account: String) async throws(CredentialError) -> [CredentialItem] {
+    func items(account: String) async throws(CredentialError) -> [CredentialItem] {
         var result: CFTypeRef?
         let status = SecItemCopyMatching([
             kSecClass: kSecClassGenericPassword, kSecAttrService: service,
@@ -23,7 +23,6 @@ struct KeychainProvider: CredentialProvider {
         if status == errSecItemNotFound { return [] }
         guard status == errSecSuccess, let rows = result as? [[String: Any]] else { throw Self.error(status) }
         return rows.compactMap(Self.item)
-            .filter { $0.matches(query) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 

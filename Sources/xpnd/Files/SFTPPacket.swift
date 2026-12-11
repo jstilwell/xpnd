@@ -43,14 +43,12 @@ enum SFTPOpenFlag {
     static let write: UInt32 = 0x2
     static let create: UInt32 = 0x8
     static let truncate: UInt32 = 0x10
-    static let exclusive: UInt32 = 0x20
 }
 
 enum SFTPRequest {
     case initialize
     case realpath(String)
     case stat(String)
-    case lstat(String)
     case opendir(String)
     case readdir(Data)
     case open(String, flags: UInt32)
@@ -78,7 +76,6 @@ enum SFTPRequest {
         case .close(let h): head(4); string(h)
         case .read(let h, let offset, let length): head(5); string(h); int64(offset); int32(length)
         case .write(let h, let offset, let bytes): head(6); string(h); int64(offset); string(bytes)
-        case .lstat(let path): head(7); string(path)
         case .fstat(let h): head(8); string(h)
         case .opendir(let path): head(11); string(path)
         case .readdir(let h): head(12); string(h)
