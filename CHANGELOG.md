@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.18.0 - 12-11-2026
 
 ### Changed
 - The previews of a tab's pasted images are larger, and the grip at their lower left resizes them (drag down and to the left to grow them); xpnd remembers the size.
