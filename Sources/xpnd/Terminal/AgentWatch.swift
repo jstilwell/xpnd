@@ -59,6 +59,17 @@ struct AgentWatch: Equatable, Sendable {
         return next == .needsYou
     }
 
+    /// What a tab's agent just did, for Settings → Agents' sounds: began working, or stopped (finished, or asking
+    /// the user something: the screen can't tell those apart).
+    enum Change: Equatable, Sendable { case started, stopped }
+
+    /// The change between two checks; nil for none, and for an agent that quit or a tab that closed.
+    static func change(from old: State?, to new: State?) -> Change? {
+        if new == .working, old != .working { return .started }
+        if old == .working, new == .needsYou || new == .idle { return .stopped }
+        return nil
+    }
+
     // MARK: Which tabs hold an agent
 
     /// Agents by the name they run under (`GhosttyTerminalHost.programName`). Only `claude` is checked on a real

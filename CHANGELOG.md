@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 - Paste an image (⌘V) into a local shell tab: xpnd saves it as a PNG only you can read and pastes its path, which Claude Code shows as `[Image #1]`. Text on the clipboard still pastes as text.
 - Drop files from Finder on a local shell tab to paste their paths, as other terminals do; images among them reach Claude Code the same way.
 - Previews of the images pasted or dropped into a tab, at the top right of its terminal, newest first, with a button to clear them. Settings → Terminal → Show pasted images turns them off.
+- Sounds for agents: Settings → Agents picks one for when an agent in any tab finishes or needs you, and one for when it starts working, from the Mac's alert sounds or a file of your own. Both are off until you choose one. With a finish sound set, the notification makes none of its own.
+
+### Changed
+- Agent settings have their own pane, Settings → Agents, in place of the Agents section in Settings → Terminal.
 
 ## 0.16.1 - 12-10-2026
 

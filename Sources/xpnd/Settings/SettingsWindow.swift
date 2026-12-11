@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The Settings window's sections, in sidebar order.
 enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
-    case general, textExpansion, terminal, files, appearance, remoteDesktop, passwordManager, importExport
+    case general, textExpansion, terminal, agents, files, appearance, remoteDesktop, passwordManager, importExport
 
     var id: Self { self }
 
@@ -12,6 +12,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         case .general: "General"
         case .textExpansion: "Text Expansion"
         case .terminal: "Terminal"
+        case .agents: "Agents"
         case .files: "Files"
         case .appearance: "Appearance"
         case .remoteDesktop: "Remote Desktop"
@@ -26,6 +27,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         case .general: "The window, shortcuts and how xpnd starts."
         case .textExpansion: "How typed keywords match and expand, and where they don't."
         case .terminal: "Where connections open, and how the built-in terminal behaves."
+        case .agents: "What xpnd does as an agent in a tab works and stops."
         case .files: "The Files drawer on SSH tabs, and which apps open which files."
         case .appearance: "How the built-in terminal looks: theme, font and cursor."
         case .remoteDesktop: "The defaults every Windows connection starts from."
@@ -39,6 +41,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         case .general: "gearshape.fill"
         case .textExpansion: "text.cursor"
         case .terminal: "terminal.fill"
+        case .agents: "sparkles"
         case .files: "folder.fill"
         case .appearance: "paintpalette.fill"
         case .remoteDesktop: "pc"
@@ -52,6 +55,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         case .general: .gray
         case .textExpansion: .indigo
         case .terminal: Color(red: 0.16, green: 0.17, blue: 0.2)
+        case .agents: .pink
         case .files: .teal
         case .appearance: .purple
         case .remoteDesktop: .blue
@@ -97,6 +101,7 @@ struct SettingsRootView: View {
         case .general: GeneralSettingsView(settings: settings)
         case .textExpansion: TextExpansionSettingsView(settings: settings)
         case .terminal: TerminalSettingsView(settings: settings)
+        case .agents: AgentsSettingsView(settings: settings)
         case .files: FilesSettingsView(settings: settings)
         case .appearance: TerminalAppearanceSettingsView(settings: settings)
         case .remoteDesktop: RemoteDesktopSettingsView(settings: settings)

@@ -175,13 +175,23 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), and what Settings → Terminal →
-    /// Agents does when one begins to need the user.
+    /// The last agent sound, held so it plays to the end.
+    private var agentSound: NSSound?
+
+    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), and what Settings → Agents does
+    /// when one starts working or begins to need the user.
     private func followAgents() {
         // Looking at a tab means xpnd in front, this window key, and no editor card over the terminal.
         let looking = NSApp.isActive && window?.isKeyWindow == true && !model.editorShown
+        let before = Dictionary(uniqueKeysWithValues: sessions.sessions.map { ($0.id, $0.agentState) })
         let needing = sessions.follow(seen: looking ? sessions.selected : nil)
         let settings = AppSettings.shared
+        // One sound a second at most, whatever number of tabs changed; stopping is the one that wants the user.
+        let changes = Set(sessions.sessions.compactMap { AgentWatch.change(from: before[$0.id] ?? nil, to: $0.agentState) })
+        if let change = changes.contains(.stopped) ? AgentWatch.Change.stopped : changes.first {
+            agentSound = (change == .stopped ? settings.agentStoppedSound : settings.agentStartedSound).sound
+            agentSound?.play()
+        }
         // Never under a card or a sheet: the tab's terminal would take the keyboard from it.
         if settings.agentSwitchesTab, !model.editorShown, window?.attachedSheet == nil,
            let id = sessions.tabToSwitchTo(lastTyped: lastTyped) {
@@ -190,7 +200,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if settings.agentNotifications {
             // One the switch just put in front of the user needs no banner.
             for tab in sessions.sessions where needing.contains(tab.id) && !(looking && tab.id == sessions.selected) {
-                agentNotifier.post(for: tab.id, agent: tab.agentName, title: tab.title, topic: tab.agentTopic)
+                agentNotifier.post(for: tab.id, agent: tab.agentName, title: tab.title, topic: tab.agentTopic,
+                                   sound: settings.agentStoppedSound == .none)
             }
         }
         // Where the keyboard is in the tab being looked at, so coming back to the tab puts it there again.
