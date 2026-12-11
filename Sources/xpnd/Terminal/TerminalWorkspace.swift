@@ -102,13 +102,6 @@ struct TerminalWorkspace: View {
         .background { if !sessions.sessions.isEmpty { shortcuts } }
         .onChange(of: settings) { applySettings() }
         .onChange(of: colorScheme) { applySettings() }
-        .task {
-            // A login coming up isn't observable, so the drawer's open-on-connect is polled, like its button.
-            while !Task.isCancelled {
-                sessions.openFilesOnLogin(AppSettings.shared.files)
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
     }
 
     @ViewBuilder private func notch(_ session: TerminalSession) -> some View {

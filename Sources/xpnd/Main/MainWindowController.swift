@@ -178,8 +178,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// The last agent sound, held so it plays to the end.
     private var agentSound: NSSound?
 
-    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), and what Settings → Agents does
-    /// when one starts working or begins to need the user.
+    /// Each second: every tab's program, folder and agent (`TerminalSessions.follow`), what Settings → Agents does
+    /// when one starts working or begins to need the user, and the Files drawer of a login that just came up.
     private func followAgents() {
         // Looking at a tab means xpnd in front, this window key, and no editor card over the terminal.
         let looking = NSApp.isActive && window?.isKeyWindow == true && !model.editorShown
@@ -210,6 +210,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             if tab.keyboardBelow != isBelow { tab.keyboardBelow = isBelow }
         }
         agentNotifier.withdraw(keeping: Set(sessions.sessions.filter { $0.agentState == .needsYou }.map(\.id)))
+        // A login coming up isn't observable, so the Files drawer's open-on-connect rides this tick.
+        sessions.openFilesOnLogin(settings.files)
     }
 
     /// Goes to a tab, over any editor card, and gives it the keyboard.

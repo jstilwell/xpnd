@@ -315,7 +315,8 @@ extension TerminalHost {
     /// Shows each tab's drawer once when its login comes up (an ssh tab's, or a shell tab's next run), when Settings
     /// says so. Polled: a login coming up isn't observable.
     func openFilesOnLogin(_ settings: FilesSettings) {
-        for session in sessions where session.filesConnectionID != nil {
+        // `filesConnectionID`'s test, with the socket (a stat, and a process lookup in a shell tab) read once.
+        for session in sessions where session.kind == .terminal && (session.connectionID ?? session.runConnectionID) != nil {
             guard let socket = session.host.uploadSocket, session.filesOpenedFor != socket else { continue }
             session.filesOpenedFor = socket
             if settings.enabled, settings.openOnConnect { session.filesShown = true }
