@@ -12,6 +12,12 @@ import Testing
         #expect(GhosttyTerminalHost.posixLocale("en_US@rg=gbzzzz") == "en_US.UTF-8")
     }
 
+    @Test func droppedPathsWithAControlCharacterAreSkipped() {
+        let shot = URL(filePath: "/Users/someone/Desktop/Screenshot 2026-12-11 at 7.23.01\u{202F}AM.png")
+        let files = [shot, URL(filePath: "/tmp/a\nrm -rf ~.png"), URL(filePath: "/tmp/b\u{1B}[201~.png"), URL(filePath: "/tmp/c\u{9B}.png")]
+        #expect(GhosttyTerminalHost.pastable(files) == [shot])
+    }
+
     @Test func startDirectoryFallsBackToHome() throws {
         let home = URL(filePath: "/Users/someone")
         let dir = FileManager.default.temporaryDirectory

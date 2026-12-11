@@ -81,8 +81,16 @@ import UniformTypeIdentifiers
 
     /// Paths as one paste, quoted for a shell; Claude Code reads an image's path as the image (`[Image #1]`).
     private func paste(_ files: [URL]) {
+        let files = Self.pastable(files)
+        guard !files.isEmpty else { return }
         surfaceView?.paste(files.map { ShellQuote.quote($0.path) }.joined(separator: " "))
         for file in files where UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true { onImage?(file) }
+    }
+
+    /// Files whose paths can go into a terminal: a control character (a newline, an escape that ends a bracketed
+    /// paste) in a file or folder name would reach the shell's line editor as a key.
+    static func pastable(_ files: [URL]) -> [URL] {
+        files.filter { !$0.path.unicodeScalars.contains { $0.properties.generalCategory == .control } }
     }
 
     /// A local shell asks before it ends only when something runs in it; an ssh tab always asks.
