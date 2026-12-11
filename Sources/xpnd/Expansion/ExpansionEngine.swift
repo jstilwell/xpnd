@@ -36,14 +36,14 @@ import Foundation
     private let frontmostPID: @MainActor () -> pid_t?
     private let onActivate: @MainActor (ActivationTarget, pid_t?, _ typedCharacters: Int) async -> Void
 
-    /// `KeywordNamespace`'s answers are too slow to work out per key inside the event tap's callback,
-    /// so they're kept until either library changes.
-    private var namespace = KeywordNamespace(snippets: .empty, connections: .empty)
-    /// The libraries `namespace` was built from, as the stores last returned them: once an equal value is adopted, later
-    /// compares share its storage and return at once instead of comparing every snippet's text on each key.
+    /// The libraries `activations` and `candidates` were built from, as the stores last returned them: once an equal
+    /// value is adopted, later compares share its storage and return at once instead of comparing every snippet's text
+    /// on each key.
     private var seenSnippets = SnippetLibrary.empty
     private var seenConnections = ConnectionLibrary.empty
     private var seenMatching = MatchingMode.loose
+    /// `KeywordNamespace`'s answers are too slow to work out per key inside the event tap's callback, so they're kept
+    /// until either library changes.
     private var activations: [String: ActivationTarget] = [:]
     /// The snippets a typed keyword can match: enabled, and not also a connection's string.
     private var candidates: [Snippet] = []
@@ -128,7 +128,7 @@ import Foundation
         seenConnections = connections
         seenMatching = defaultMatching
         guard changed else { return }
-        namespace = KeywordNamespace(snippets: snippets, connections: connections)
+        let namespace = KeywordNamespace(snippets: snippets, connections: connections)
         activations = namespace.activations
         let duplicates = namespace.crossFileDuplicates
         // Resolved here, so `Matcher` sees every snippet's mode.
