@@ -33,11 +33,15 @@ import Testing
     /// A local shell at its prompt takes a typed line.
     var takesLines = false
     var lines: [String] = []
-    func run(_ line: String) -> Bool {
+    /// Whether each typed line installed a connection's socket, in order.
+    var installedSockets: [Bool] = []
+    func run(_ line: String, installsSocket: Bool) -> Bool {
         guard takesLines else { return false }
         lines.append(line)
+        installedSockets.append(installsSocket)
         return true
     }
+    var lastClick: ContinuousClock.Instant?
     /// Whether a password prompt is at the cursor.
     var atPrompt = false
     /// The host the prompt names, if any.

@@ -48,7 +48,7 @@ enum TabRequest: Equatable {
     /// Whether ending it should be confirmed: false for a local shell at its prompt.
     var needsCloseConfirmation: Bool { get }
     /// Types `line` and Return into a local shell at its prompt; false (and nothing typed) otherwise.
-    func run(_ line: String) -> Bool
+    func run(_ line: String, installsSocket: Bool) -> Bool
     /// `command` as this tab runs it: sharing its login for uploads (`SSHUpload`) when it can.
     func sharing(_ command: SSHCommand) -> SSHCommand
     /// The socket of the login an upload can share, while it's up; nil otherwise.
@@ -67,6 +67,8 @@ enum TabRequest: Equatable {
     func screenSnapshot() -> ScreenSnapshot?
     /// When a key last went into the terminal.
     var lastInput: ContinuousClock.Instant? { get }
+    /// When the terminal was last clicked.
+    var lastClick: ContinuousClock.Instant? { get }
 }
 
 extension TerminalHost {
@@ -86,7 +88,7 @@ extension TerminalHost {
     var isEstablished: Bool { true }
     func sendPassword(_ password: String, onlyFor host: String?) -> Bool { false }
     var needsCloseConfirmation: Bool { true }
-    func run(_ line: String) -> Bool { false }
+    func run(_ line: String, installsSocket: Bool) -> Bool { false }
     func sharing(_ command: SSHCommand) -> SSHCommand { command }
     var uploadSocket: String? { nil }
     var runningProgram: String? { nil }
@@ -94,6 +96,7 @@ extension TerminalHost {
     var terminalTitle: String? { nil }
     func screenSnapshot() -> ScreenSnapshot? { nil }
     var lastInput: ContinuousClock.Instant? { nil }
+    var lastClick: ContinuousClock.Instant? { nil }
 
     var onDropFiles: (([URL]) -> Void)? {
         get { nil }
@@ -299,7 +302,7 @@ extension TerminalHost {
     /// Runs `command` in the selected tab when it's a local shell at its prompt, and returns that tab; nil otherwise.
     func runInSelectedShell(_ command: SSHCommand, for connection: Connection.ID) -> TerminalSession.ID? {
         guard let session = selectedSession, session.connectionID == nil, session.kind == .terminal, session.isLive,
-              session.host.run(session.host.sharing(command).shellLine) else { return nil }
+              session.host.run(session.host.sharing(command).shellLine, installsSocket: true) else { return nil }
         session.runConnectionID = connection
         session.ranConnections.insert(connection)
         return session.id

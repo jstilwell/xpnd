@@ -18,6 +18,8 @@ import GhosttyKit
     var title: String?
     /// When a key was last pressed here: the time only, never the key.
     private(set) var lastKeyDown: ContinuousClock.Instant?
+    /// When the terminal was last clicked: the time only.
+    private(set) var lastMouseDown: ContinuousClock.Instant?
     private var pointer: UnsafeMutableRawPointer { Unmanaged.passUnretained(self).toOpaque() }
     private var markedText = NSMutableAttributedString()
     /// Non-nil while `keyDown` runs `interpretKeyEvents`: text the input method committed for this key.
@@ -397,7 +399,10 @@ import GhosttyKit
         super.updateTrackingAreas()
     }
 
-    override func mouseDown(with event: NSEvent) { button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, event) }
+    override func mouseDown(with event: NSEvent) {
+        lastMouseDown = .now
+        button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, event)
+    }
     override func mouseUp(with event: NSEvent) {
         button(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, event)
         if let surface { ghostty_surface_mouse_pressure(surface, 0, 0) }
