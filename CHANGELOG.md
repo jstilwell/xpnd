@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.20.0 - 12-14-2026
 
 ### Changed
 - About xpnd links to www.xpnd.dev and the support address, contact@xpnd.dev, and its copyright names Jesse.ID.
