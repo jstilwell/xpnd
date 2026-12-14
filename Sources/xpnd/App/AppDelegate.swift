@@ -241,7 +241,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         let appMenu = NSMenu()
         appMenu.items = [
-            item("About xpnd", #selector(showAbout), target: self), .separator(),
+            item("About xpnd", #selector(showAbout), target: self),
+            // Titled and hidden by validateMenuItem: the updater starts after this menu is made.
+            item("Check for Updates…", #selector(checkForUpdates), target: self), .separator(),
             item("Settings…", #selector(showSettings), ",", target: self), .separator(),
             item("Hide xpnd", #selector(hideApp), "h", target: self),
             item("Hide Others", #selector(hideOthers), "h", [.command, .option], target: self),
@@ -399,6 +401,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     ]
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(checkForUpdates) {
+            let updates = Updates.shared
+            item.title = updates.waitingVersion.map { "Update to \($0)…" } ?? "Check for Updates…"
+            item.isHidden = !updates.isAvailable
+            return updates.isAvailable
+        }
         if item.action == #selector(toggleSidebar) {
             item.title = mainWindow?.sidebarShown == false ? "Show Sidebar" : "Hide Sidebar"
             return mainWindow?.window?.isVisible == true
