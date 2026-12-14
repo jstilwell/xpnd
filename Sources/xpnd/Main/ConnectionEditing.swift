@@ -552,7 +552,7 @@ final class ConnectionEditing {
     /// Undo of a delete. A string a snippet took meanwhile stays the snippet's (one file's save can't see the other's),
     /// so the item comes back without it, and says so.
     private func restore(_ removed: ConnectionLibrary.Removed, at place: ConnectionPlacement) {
-        let keywords = Set(snippets.library.groups.flatMap(\.snippets).map(\.keyword))
+        let keywords = snippets.library.keywords
         let wrapped = switch removed {
         case .connection(let c): ConnectionLibrary(folders: [ConnectionFolder(name: "", connections: [c])])
         case .folder(let f): ConnectionLibrary(folders: [f])

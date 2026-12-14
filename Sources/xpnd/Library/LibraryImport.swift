@@ -13,9 +13,7 @@ struct RiskyAction: Hashable, Sendable {
 enum LibraryImport {
     /// Incoming keywords that already exist, sorted.
     static func conflicts(incoming: SnippetLibrary, existing: SnippetLibrary) -> [String] {
-        let have = Set(existing.groups.flatMap(\.snippets).map(\.keyword))
-        let clashing = Set(incoming.groups.flatMap(\.snippets).map(\.keyword)).intersection(have)
-        return clashing.sorted()
+        incoming.keywords.intersection(existing.keywords).sorted()
     }
 
     /// `library` without the snippets whose keyword is in `reserved` (strings the connections file uses: a keyword
@@ -40,7 +38,7 @@ enum LibraryImport {
             var toAdd = group.snippets
             switch choice {
             case .skip:
-                let have = Set(result.groups.flatMap(\.snippets).map(\.keyword))
+                let have = result.keywords
                 toAdd.removeAll { have.contains($0.keyword) }
             case .replace:
                 let replaced = Set(toAdd.map(\.keyword))

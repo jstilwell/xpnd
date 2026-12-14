@@ -15,8 +15,7 @@ enum EditFolder {
         // Created one level at a time so each gets 0700, not just the last.
         try FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        let name = RDPDropFolder.safeName(remoteName, existing: [])
-        return folder.appending(path: name.isEmpty ? "file" : name)
+        return folder.appending(path: RDPDropFolder.safeName(remoteName, existing: []))
     }
 
     /// Marks a file from a server as downloaded, so Gatekeeper checks it if it's ever opened in something that runs it.
