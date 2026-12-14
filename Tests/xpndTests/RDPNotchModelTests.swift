@@ -43,7 +43,7 @@ import xpndRDP
         if let copyError { throw copyError }
         return copyResult
     }
-    func clearDropFolder() throws { calls.append("clearDropFolder"); dropCount = 0 }
+    func clearDropFolder() async throws { calls.append("clearDropFolder"); dropCount = 0 }
     func revealDropFolder() { calls.append("revealDropFolder") }
     func saveDisplayAsDefault(_ display: RDPOptions.Display) -> Bool { calls.append("saveDisplayAsDefault"); return saveResult }
 }
@@ -220,9 +220,10 @@ import xpndRDP
         #expect(fake.calls.contains("pasteFiles"))
     }
 
-    @Test func clearingTheDropFolderResetsTheCount() {
+    @Test func clearingTheDropFolderResetsTheCount() async {
         fake.dropCount = 3
         model.clearDropFolder()
+        await model.clearing?.value
         #expect(model.dropCount == 0)
     }
 

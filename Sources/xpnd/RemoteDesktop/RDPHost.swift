@@ -237,7 +237,7 @@ extension XPRDPSession: RDPSessionControlling {}
         guard let folder = config.dropFolder,
               RDPDropFolder.shouldClear(policy: cleanup(), lastUse: nil, now: Date(), disconnecting: true) else { return }
         // shortcut: duplicate tabs of a connection share one folder, so one ending clears it for the other; track open tabs per connection to fix.
-        clearing = Task { await RDPDropFolder.clearInTurn(folder: URL(fileURLWithPath: folder)) }
+        clearing = Task { try? await RDPDropFolder.clearInTurn(folder: URL(fileURLWithPath: folder)) }
     }
 
     private func present(_ prompt: some View, orElse refuse: () -> Void) {
@@ -322,10 +322,11 @@ extension RDPHost: RDPNotchActions {
         return try await RDPDropFolder.copyInTurn(urls, folder: URL(fileURLWithPath: folder))
     }
 
-    /// The user's Clear, whatever the cleanup policy; the folder is made again while the drive is redirected.
-    func clearDropFolder() throws {
+    /// The user's Clear, whatever the cleanup policy, in turn with copies; the folder is made again while the drive is
+    /// redirected.
+    func clearDropFolder() async throws {
         guard let folder = config.dropFolder else { return }
-        try RDPDropFolder.clear(folder: URL(fileURLWithPath: folder))
+        try await RDPDropFolder.clearInTurn(folder: URL(fileURLWithPath: folder))
         ensureDropFolder()
     }
 

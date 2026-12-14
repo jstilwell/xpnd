@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - Deleting a connection that other connections use as their jump host, or a folder holding one, asks first and says how many would stop connecting.
 
 ### Fixed
+- A remote desktop's Clear, and Settings → Remote Desktop → Clear now, wait for a copy into the drop folder that's still running and no longer hold up xpnd while a big folder is deleted.
 - While "As root" in the Files drawer waits for its sudo password, other tabs' idle file sessions still close, so `exit` in those tabs ends them.
 - Past sessions' Clear All moves to the Trash just the sessions its question counted, without reading the folder again first, which could hold up xpnd for seconds in a folder with many sessions.
 - A remote desktop with a fixed size (such as 1920 × 1080) on a Retina Mac gets that whole workspace. Before, Windows scaled it to 200%, which left half the width and height. Retina resolution applies to Fit.
