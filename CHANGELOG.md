@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed
+- Deleting a connection that other connections use as their jump host, or a folder holding one, asks first and says how many would stop connecting.
+
 ### Fixed
 - Importing `~/.ssh/config` makes a connection for every name on a `Host` line, not just the first; keeps a pattern that shares a line with a name (`Host bastion *.corp`), so the hosts it covers still get its settings; makes one connection for a name on two `Host` lines; and drops a trailing `# comment` from a value, as ssh does.
 - Importing connections asks before an imported connection takes a string a folder gets from its name (`;prod` for "Prod"), as it already did for strings you typed.

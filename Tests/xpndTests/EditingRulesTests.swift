@@ -76,6 +76,23 @@ import Testing
         #expect(question(.snippetGroup(snippets.groups[1].id), in: library) == nil)
     }
 
+    /// Connections elsewhere that jump through it would fail at connect time, with only ⌘Z to bring it back.
+    @Test func deletingAJumpHostOthersUseAsks() {
+        var library = library()
+        let jumper = Connection(name: "app", host: "app.example", jumpHost: .connection(web.id))
+        library.folders[1].connections = [jumper]
+        let q = question(.connection(web.id), in: library)
+        #expect(q?.title == "Delete “web”?")
+        #expect(q?.message == "It's the jump host of 1 connection, which won't connect without it. You can undo this.")
+        #expect(question(.folder(library.folders[0].id), in: library)?.message
+            == "2 connections and 1 folder. 1 connection outside it jumps through one of them, and won't connect without it. You can undo this.")
+        // Deleted along with it: nothing is left to break.
+        library.folders[0].connections.append(jumper)
+        library.folders[1].connections = []
+        #expect(question(.folder(library.folders[0].id), in: library)?.message == "3 connections and 1 folder. You can undo this.")
+        #expect(question(.connection(jumper.id), in: library) == nil)
+    }
+
     @Test func somethingAlreadyGoneHasNoQuestion() {
         #expect(question(.connection(UUID()), in: library()) == nil)
         #expect(question(.snippet(UUID()), in: library()) == nil)
