@@ -110,6 +110,7 @@ static DWORD XPVerifyChangedCertificate(freerdp *, const char *, UINT16, const c
                                         const char *, const char *, const char *, const char *, DWORD);
 static BOOL XPAuthenticate(freerdp *, char **, char **, char **, rdp_auth_reason);
 static int XPLogonErrorInfo(freerdp *, UINT32, UINT32);
+static BOOL XPPresentGatewayMessage(freerdp *, UINT32, BOOL, BOOL, size_t, const WCHAR *);
 static BOOL XPPreConnect(freerdp *);
 static BOOL XPPostConnect(freerdp *);
 static void XPPostDisconnect(freerdp *);
@@ -292,6 +293,8 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     instance->VerifyChangedCertificateEx = XPVerifyChangedCertificate;
     instance->AuthenticateEx = XPAuthenticate;
     instance->LogonErrorInfo = XPLogonErrorInfo;
+    // The common client's default prints the message and reads Y/N from stdin, which a GUI app never answers.
+    instance->PresentGatewayMessage = XPPresentGatewayMessage;
     // freerdp_client_context_new moved the Mac client's connect callbacks here and put the common
     // client's wrappers on the instance, which call these.
     rdpClientContext *cctx = (rdpClientContext *)ctx;
@@ -572,6 +575,17 @@ static XPRDPConnectionInfo *XPConnectionFrom(rdpSettings *settings) {
     });
 }
 
+- (void)testGatewayMessage:(NSString *)message displayMandatory:(BOOL)display consentMandatory:(BOOL)consent
+                      done:(void (^)(BOOL proceed))done {
+    freerdp *instance = _context ? _context->instance : NULL;
+    NSMutableData *units = [NSMutableData dataWithLength:message.length * sizeof(WCHAR)];
+    [message getCharacters:(unichar *)units.mutableBytes range:NSMakeRange(0, message.length)];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        done(instance && instance->PresentGatewayMessage &&
+             instance->PresentGatewayMessage(instance, GATEWAY_MESSAGE_CONSENT, display, consent, units.length, units.bytes));
+    });
+}
+
 - (NSUInteger)deviceCount {
     rdpSettings *settings = self.idleSettings;
     return settings ? freerdp_settings_get_uint32(settings, FreeRDP_DeviceCount) : 0;
@@ -753,6 +767,25 @@ static BOOL XPAuthenticate(freerdp *instance, char **username, char **password, 
                     XPReplaceString(password, secret.bytes);
     [s rememberLogin:login secret:secret gateway:gateway];  // reconnect uses what was typed
     return ok;
+}
+
+/// `length` is in bytes. Refuses once stopped, as the other questions do.
+static BOOL XPPresentGatewayMessage(freerdp *instance, UINT32 type, BOOL isDisplayMandatory, BOOL isConsentMandatory,
+                                    size_t length, const WCHAR *message) {
+    if (!isDisplayMandatory && !isConsentMandatory)
+        return YES;
+    XPRDPSession *s = XPSessionFor(instance->context);
+    if (!s)
+        return NO;
+    NSString *text = message ? [[NSString alloc] initWithCharacters:(const unichar *)message length:length / sizeof(WCHAR)] : @"";
+    text = [text stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithRange:NSMakeRange(0, 1)]];  // a trailing NUL
+    const BOOL consent = isConsentMandatory;
+    NSNumber *proceed = [s waitForAnswer:^(id<XPRDPSessionDelegate> delegate, void (^answer)(id)) {
+        [delegate session:s presentGatewayMessage:text needsConsent:consent completion:^(BOOL value) {
+            answer(@(value));
+        }];
+    }];
+    return proceed.boolValue;
 }
 
 static int XPLogonErrorInfo(freerdp *instance, UINT32 data, UINT32 type) {

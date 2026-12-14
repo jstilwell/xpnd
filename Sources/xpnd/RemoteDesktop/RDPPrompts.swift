@@ -40,6 +40,30 @@ struct RDPCertificatePrompt: View {
     }
 }
 
+/// An RD Gateway's logon message: a policy to agree to, or a notice to read. Either way, Cancel ends the connect.
+struct RDPGatewayMessagePrompt: View {
+    let message: String
+    let needsConsent: Bool
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(needsConsent ? "The gateway asks you to agree to this" : "A message from the gateway").font(.headline)
+            ScrollView {
+                Text(message).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 320)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { answer(false) }.keyboardShortcut(.cancelAction)
+                Button(needsConsent ? "Agree" : "Continue") { answer(true) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+    }
+}
+
 /// FreeRDP has no username or password (none in the credential, or the server rejected them). The
 /// username and domain are prefilled and editable. Nothing is kept: the password field is cleared as the
 /// answer goes to the session.

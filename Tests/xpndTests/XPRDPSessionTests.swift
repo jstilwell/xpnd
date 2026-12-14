@@ -15,6 +15,11 @@ import xpndRDP
     }
     func session(_ s: XPRDPSession, didDisconnectWithErrorName errorName: String?) { calls.append("disconnect") }
     func sessionDidConnect(_ s: XPRDPSession) { calls.append("connect") }
+    /// What the gateway message sheet answers.
+    var agrees = false
+    func session(_ s: XPRDPSession, presentGatewayMessage message: String, needsConsent: Bool, completion: @escaping (Bool) -> Void) {
+        calls.append("gateway \(needsConsent ? "consent" : "notice"): \(message)"); completion(agrees)
+    }
 }
 
 /// Nothing here connects: `prepare` builds the context and applies settings without a client thread.
@@ -140,6 +145,28 @@ struct XPRDPSessionTests {
         for _ in 0..<3000 where waited.answeredNil == nil { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(waited.answeredNil == true)
         withExtendedLifetime(delegate) {}
+    }
+
+    /// FreeRDP's own default reads Y/N from stdin, which a GUI app never answers, so a consent gateway always failed.
+    @MainActor @Test func gatewayMessageAsksTheSheet() async {
+        let delegate = FakeDelegate()
+        let s = XPRDPSession(settings: [], password: "", gatewayPassword: nil, delegate: delegate)
+        #expect(s.prepare())
+        func ask(display: Bool, consent: Bool) async -> Bool {
+            await withCheckedContinuation { continuation in
+                s.testGatewayMessage("Policy\u{0}", displayMandatory: display, consentMandatory: consent) { @Sendable in
+                    continuation.resume(returning: $0)
+                }
+            }
+        }
+        delegate.agrees = true
+        #expect(await ask(display: true, consent: true))
+        delegate.agrees = false
+        #expect(await !ask(display: true, consent: true))
+        #expect(await !ask(display: true, consent: false)) // Cancel on a notice ends the connect too
+        #expect(await ask(display: false, consent: false)) // nothing that must be shown: no sheet
+        #expect(delegate.calls == ["gateway consent: Policy", "gateway consent: Policy", "gateway notice: Policy"])
+        s.stop()
     }
 
     @MainActor @Test func unknownSettingNameFailsPrepare() {

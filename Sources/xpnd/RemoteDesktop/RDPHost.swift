@@ -161,6 +161,15 @@ extension XPRDPSession: RDPSessionControlling {}
         }, orElse: { completion(false) })
     }
 
+    /// With no window to show it in, a message that needs consent refuses; one only to read lets the connect go on.
+    func session(_ s: XPRDPSession, presentGatewayMessage message: String, needsConsent: Bool,
+                 completion: @escaping (Bool) -> Void) {
+        present(RDPGatewayMessagePrompt(message: message, needsConsent: needsConsent) { [weak self] proceed in
+            self?.dismissSheet()
+            completion(proceed)
+        }, orElse: { completion(!needsConsent) })
+    }
+
     func session(_ s: XPRDPSession, requestPasswordForUser user: String, domain: String, host: String,
                  completion: @escaping (String, String, String?) -> Void) {
         awaitingPrompt = false
