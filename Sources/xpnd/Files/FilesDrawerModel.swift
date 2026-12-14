@@ -177,12 +177,13 @@ import Observation
                 } else {
                     do throws(SFTPError) {
                         if !replaceAll, try await Self.exists(target, files) {
-                            switch await replace(name, index < urls.count - 1) {
+                            let choice = await replace(name, index < urls.count - 1)
+                            files = try await client(asRoot) // the question may outlast an idle session, Skip too
+                            switch choice {
                             case .skip: continue
                             case .replaceAll: replaceAll = true
                             case .replace: break
                             }
-                            files = try await client(asRoot) // the question may outlast an idle session
                         }
                         try await files.create(target, from: url)
                     } catch {

@@ -10,6 +10,8 @@ struct FilesDrawerModelTests {
         var shell: String?
         var shellDelay = Duration.zero
         var rootError: SFTPError?
+        /// Each request connects again, as `FileSessions` replaces a closed session.
+        var reconnects = false
         private(set) var requested: [Bool] = []
 
         func model(last: String? = nil) -> FilesDrawerModel {
@@ -17,6 +19,7 @@ struct FilesDrawerModelTests {
                 client: { [self] asRoot throws(SFTPError) -> any RemoteFiles in
                     requested.append(asRoot)
                     if asRoot, let rootError { throw rootError }
+                    if reconnects { (asRoot ? root : user).live = true }
                     return asRoot ? root : user
                 },
                 shellFolder: { [self] in
@@ -200,6 +203,22 @@ struct FilesDrawerModelTests {
         await m.upload([try url("a", "new"), try url("new", "new"), try url("b", "new")], into: "/d", replace: answers.ask)
         #expect(answers.asked == ["a +"])
         #expect(h.user.text("/d/a") == "new" && h.user.text("/d/b") == "new" && h.user.text("/d/new") == "new")
+    }
+
+    /// The idle sweep may close the session while the question is up; the next file's lookup needs a fresh one.
+    @Test func skipGoesOnInAFreshSession() async throws {
+        let h = Harness()
+        h.reconnects = true
+        h.user.folder("/d")
+        h.user.put("/d/a", "old")
+        let m = h.model()
+        await m.go(to: "/d")
+        await m.upload([try url("a"), try url("b")], into: "/d", replace: { _, _ in
+            h.user.live = false // closed while asking
+            return .skip
+        })
+        #expect(h.user.text("/d/a") == "old" && h.user.text("/d/b") == "x")
+        #expect(m.problem == nil)
     }
 
     @Test func uploadKeepsGoingPastARefusedFile() async throws {

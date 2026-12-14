@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Fixed
+- Skipping a file that's already on the server, after a slow answer, no longer stops the rest of a Files drawer upload with "The connection is no longer up."
 - Opening a file in the Files drawer whose server reports an impossibly large size no longer quits xpnd.
 - A remote desktop's certificate that names another host than the one you're connecting to is shown as a warning, and Return no longer trusts it.
 - A remote desktop through an RD Gateway that shows a logon message, or asks you to agree to a policy, shows it in a sheet. Before, the connect failed without showing it.
