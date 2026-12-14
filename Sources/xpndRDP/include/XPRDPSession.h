@@ -20,8 +20,11 @@ typedef NS_ENUM(NSInteger, XPRDPCertificateKind) {
 /// Colon-separated hex SHA-256 of the certificate.
 @property (readonly, copy) NSString *fingerprintSHA256;
 @property (readonly) XPRDPCertificateKind kind;
+/// The certificate names another host than the one connected to (FreeRDP's VERIFY_CERT_FLAG_MISMATCH).
+@property (readonly) BOOL hostMismatch;
 - (instancetype)initWithHost:(NSString *)host port:(NSInteger)port subject:(NSString *)subject issuer:(NSString *)issuer
-           fingerprintSHA256:(NSString *)fingerprint kind:(XPRDPCertificateKind)kind NS_DESIGNATED_INITIALIZER;
+           fingerprintSHA256:(NSString *)fingerprint kind:(XPRDPCertificateKind)kind
+                hostMismatch:(BOOL)hostMismatch NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 

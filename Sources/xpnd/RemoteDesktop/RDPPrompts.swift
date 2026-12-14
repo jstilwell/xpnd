@@ -1,20 +1,30 @@
 import SwiftUI
 import xpndRDP
 
-/// A certificate FreeRDP can't vouch for. A changed one is marked as a warning and Return doesn't trust it.
+/// A certificate FreeRDP can't vouch for. A changed one, or one for another host, is marked as a warning and Return
+/// doesn't trust it.
 struct RDPCertificatePrompt: View {
     let certificate: XPRDPCertificate
     let answer: (Bool) -> Void
 
-    private var changed: Bool { certificate.kind == .changed }
+    var warns: Bool { certificate.kind == .changed || certificate.hostMismatch }
+
+    private var title: String {
+        if certificate.hostMismatch { return "This certificate is for another host" }
+        return certificate.kind == .changed ? "This certificate has changed" : "Trust this certificate?"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label {
-                Text(changed ? "This certificate has changed" : "Trust this certificate?").font(.headline)
+                Text(title).font(.headline)
             } icon: {
-                Image(systemName: changed ? "exclamationmark.triangle.fill" : "lock.shield")
-                    .foregroundStyle(changed ? .yellow : .secondary)
+                Image(systemName: warns ? "exclamationmark.triangle.fill" : "lock.shield")
+                    .foregroundStyle(warns ? .yellow : .secondary)
+            }
+            if certificate.hostMismatch {
+                Text("Its subject doesn't name \(certificate.host). Someone may be intercepting the connection.")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 6) {
                 row("Host", "\(certificate.host):\(certificate.port)")
@@ -25,7 +35,7 @@ struct RDPCertificatePrompt: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { answer(false) }.keyboardShortcut(.cancelAction)
-                Button("Trust") { answer(true) }.keyboardShortcut(changed ? nil : .defaultAction)
+                Button("Trust") { answer(true) }.keyboardShortcut(warns ? nil : .defaultAction)
             }
         }
         .padding(20)

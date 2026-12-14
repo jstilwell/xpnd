@@ -61,8 +61,10 @@ static BOOL XPIsEmpty(const char *_Nullable value) {
 @implementation XPRDPCertificate
 
 - (instancetype)initWithHost:(NSString *)host port:(NSInteger)port subject:(NSString *)subject issuer:(NSString *)issuer
-           fingerprintSHA256:(NSString *)fingerprint kind:(XPRDPCertificateKind)kind {
+           fingerprintSHA256:(NSString *)fingerprint kind:(XPRDPCertificateKind)kind
+                hostMismatch:(BOOL)hostMismatch {
     if ((self = [super init])) {
+        _hostMismatch = hostMismatch;
         _host = [host copy];
         _port = port;
         _subject = [subject copy];
@@ -704,7 +706,8 @@ static DWORD XPAskAboutCertificate(freerdp *instance, const char *host, UINT16 p
         sha256 = XPString(fingerprint);
     }
     XPRDPCertificate *certificate = [[XPRDPCertificate alloc] initWithHost:XPString(host) port:port subject:XPString(subject)
-                                                                    issuer:XPString(issuer) fingerprintSHA256:sha256 kind:kind];
+                                                                    issuer:XPString(issuer) fingerprintSHA256:sha256 kind:kind
+                                                              hostMismatch:(flags & VERIFY_CERT_FLAG_MISMATCH) != 0];
     NSNumber *trust = [s waitForAnswer:^(id<XPRDPSessionDelegate> delegate, void (^answer)(id)) {
         [delegate session:s decideCertificate:certificate completion:^(BOOL value) {
             answer(@(value));
