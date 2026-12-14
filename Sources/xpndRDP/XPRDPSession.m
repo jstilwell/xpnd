@@ -9,6 +9,7 @@
 #include <freerdp/crypto/certificate_data.h>
 #include <freerdp/crypto/certificate_store.h>
 
+#import "XPRDPFitRect.h"
 #import "XPRDPSession.h"
 
 #pragma mark Secrets
@@ -461,9 +462,8 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     // desktop pixels (a fixed one) is always at 100%, as at connect.
     const UINT32 desktopScale = points ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopScaleFactor) : 100;
     const NSSize pixels = points && desktopScale > 100 ? [_view convertSizeToBacking:size] : size;
-    // MS-RDPEDISP 2.2.2.2.1: width even, both within 200–8192.
-    const UINT32 width = MIN(MAX((UINT32)MAX(pixels.width, 0) & ~1u, 200u), 8192u);
-    const UINT32 height = MIN(MAX((UINT32)MAX(pixels.height, 0), 200u), 8192u);
+    UINT32 width, height;
+    XPRDPLayoutSize(pixels, &width, &height);
     if (width == freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth) &&
         height == freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight))
         return YES;

@@ -272,6 +272,36 @@ struct XPRDPSessionTests {
         #expect(XPRDPFitRect(desktop: CGSize(width: 1600, height: 1200), in: bounds) == bounds)  // same aspect: no letterbox
     }
 
+    /// A 1000 × 500 desktop letterboxed into a 1000 × 600 view, y up: 50 pt bars above and below.
+    @Test func aClickMapsIntoTheDrawnDesktop() {
+        let drawn = XPRDPFitRect(desktop: CGSize(width: 1000, height: 500), in: CGRect(x: 0, y: 0, width: 1000, height: 600))
+        func point(_ x: CGFloat, _ y: CGFloat) -> [UInt16]? {
+            var px: UInt16 = 0, py: UInt16 = 0
+            return XPRDPDesktopPoint(CGPoint(x: x, y: y), drawn: drawn, desktop: CGSize(width: 1000, height: 500), x: &px, y: &py)
+                ? [px, py] : nil
+        }
+        #expect(point(0, 549) == [0, 1])     // the image's top left: rows run top down
+        #expect(point(500, 300) == [500, 250])
+        #expect(point(999, 51) == [999, 499])
+        #expect(point(500, 590) == [500, 0])   // the top bar clamps to the first row
+        #expect(point(-20, 10) == [0, 499])    // outside the view, to the nearest corner
+        var px: UInt16 = 7, py: UInt16 = 7
+        #expect(!XPRDPDesktopPoint(.zero, drawn: drawn, desktop: .zero, x: &px, y: &py))
+        #expect(px == 7 && py == 7)
+    }
+
+    @Test func aLayoutSizeIsEvenAndInRange() {
+        func size(_ w: CGFloat, _ h: CGFloat) -> [UInt32] {
+            var width: UInt32 = 0, height: UInt32 = 0
+            XPRDPLayoutSize(CGSize(width: w, height: h), width: &width, height: &height)
+            return [width, height]
+        }
+        #expect(size(1281, 721) == [1280, 721]) // Windows refuses an odd width
+        #expect(size(100, 50) == [200, 200])
+        #expect(size(10000, 9000) == [8192, 8192])
+        #expect(size(-5, 300) == [200, 300])
+    }
+
     @Test func clipboardFilterHidesConcealedItems() {
         #expect(!XPRDPClipboardFilter.shouldOfferPasteboardTypes(["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]))
         #expect(!XPRDPClipboardFilter.shouldOfferPasteboardTypes(["com.jessestilwell.xpnd.secret"]))
