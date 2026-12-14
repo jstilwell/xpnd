@@ -926,6 +926,29 @@ import Testing
         #expect(!session.pastSessionsShown)
     }
 
+    /// Listed as closed, then opened in another tab before the click: not resumed twice, and the list shows it open.
+    @Test func resumeRefusesASessionOpenedSince() async throws {
+        let root = try claudeRoot(folder: "/b")
+        sessions.claudeRoot = root
+        sessions.openLocal(URL(filePath: "/b"))
+        let session = try #require(sessions.selectedSession)
+        hosts.all[0].workingDirectory = "/b"
+        hosts.all[0].takesLines = true
+        sessions.followPastSessions(mode: .automatic)
+        await session.pastSessionsLoad?.value
+        let id = try #require(session.pastSessions.first?.id)
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let running = root.appending(path: "sessions")
+        try FileManager.default.createDirectory(at: running, withIntermediateDirectories: true)
+        try Data(#"{"pid":\#(pid),"sessionId":"\#(id.uuidString.lowercased())","cwd":"/b"}"#.utf8)
+            .write(to: running.appending(path: "\(pid).json"))
+        #expect(!sessions.resume(id, in: session))
+        #expect(!sessions.resume(nil, in: session))
+        #expect(hosts.all[0].lines.isEmpty)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.first?.isOpen == true)
+    }
+
     @Test func trashingAPastSessionReloads() async throws {
         let root = try claudeRoot(folder: "/b")
         sessions.claudeRoot = root

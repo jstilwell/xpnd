@@ -56,9 +56,16 @@ extension TerminalSessions {
         if let folder = session.pastSessionsFolder { loadPastSessions(session, folder: folder) { _ in false } }
     }
 
-    /// Types `claude --resume <id>` (or `--continue` for nil) into the tab's shell at its prompt; false if it's busy.
+    /// Types `claude --resume <id>` (or `--continue` for nil, the newest listed) into the tab's shell at its prompt;
+    /// false if it's busy, or if that session has opened in another tab since the list was read: two copies of one
+    /// session write the same file.
     @discardableResult
     func resume(_ id: UUID?, in session: TerminalSession) -> Bool {
+        if let target = id ?? session.pastSessions.first?.id,
+           ClaudeSessions.openIDs(root: claudeRoot, isAlive: ClaudeSessions.isAlive).contains(target) {
+            if let folder = session.pastSessionsFolder { loadPastSessions(session, folder: folder) { _ in false } }
+            return false
+        }
         guard session.host.run(ClaudeSessions.command(resuming: id), installsSocket: false) else { return false }
         session.pastSessionsShown = false
         return true

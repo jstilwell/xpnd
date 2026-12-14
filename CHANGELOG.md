@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - Deleting a connection that other connections use as their jump host, or a folder holding one, asks first and says how many would stop connecting.
 
 ### Fixed
+- Resume in the past sessions panel no longer opens a second copy of a Claude session that opened in another tab after the list was read.
 - Undoing a snippet import no longer removes an empty group you had before the import and renamed since.
 - Importing a connections export into a Mac that already has those connections no longer adds a second copy of each one that hasn't changed.
 - Removing a Choice variable's option while typing in it no longer risks quitting xpnd, or writing what you typed into the option below.
