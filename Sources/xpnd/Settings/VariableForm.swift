@@ -149,6 +149,9 @@ struct VariableForm: View {
     let editing: Bool
     let done: (Variable) -> Void
     @State private var draft: VariableDraft
+    /// One per Choice option, moved and removed with it: an index-keyed row edited as it's removed wrote past the end
+    /// of the options (a crash), or into the option that moved up.
+    @State private var optionIDs: [UUID]
     @State private var sample = ""
     @State private var keywordSearch = ""
     @Environment(\.dismiss) private var dismiss
@@ -158,7 +161,16 @@ struct VariableForm: View {
         self.library = library
         self.editing = editing
         self.done = done
-        _draft = State(initialValue: VariableDraft(variable))
+        let draft = VariableDraft(variable)
+        _draft = State(initialValue: draft)
+        _optionIDs = State(initialValue: draft.options.map { _ in UUID() })
+    }
+
+    /// The option `id` names now, wherever it has moved; nothing once it's gone.
+    private func option(_ id: UUID) -> Binding<String> {
+        Binding(
+            get: { optionIDs.firstIndex(of: id).flatMap { draft.options.indices.contains($0) ? draft.options[$0] : nil } ?? "" },
+            set: { if let i = optionIDs.firstIndex(of: id), draft.options.indices.contains(i) { draft.options[i] = $0 } })
     }
 
     private static let formats: [(String, String)] = [
@@ -200,16 +212,25 @@ struct VariableForm: View {
         case .choice:
             TextField("Label", text: $draft.label)
             Section("Options (the first is preselected)") {
-                ForEach(draft.options.indices, id: \.self) { i in
+                ForEach(Array(optionIDs.enumerated()), id: \.element) { i, id in
                     HStack {
-                        TextField("Option \(i + 1)", text: $draft.options[i]).labelsHidden()
-                        Button("Move Up", systemImage: "arrow.up") { draft.options.swapAt(i, i - 1) }
-                            .disabled(i == 0).labelStyle(.iconOnly).buttonStyle(.borderless).help("Move up")
-                        Button("Remove", systemImage: "minus.circle") { draft.options.remove(at: i) }
-                            .disabled(draft.options.count <= 1).labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove")
+                        TextField("Option \(i + 1)", text: option(id)).labelsHidden()
+                        Button("Move Up", systemImage: "arrow.up") {
+                            draft.options.swapAt(i, i - 1)
+                            optionIDs.swapAt(i, i - 1)
+                        }
+                        .disabled(i == 0).labelStyle(.iconOnly).buttonStyle(.borderless).help("Move up")
+                        Button("Remove", systemImage: "minus.circle") {
+                            draft.options.remove(at: i)
+                            optionIDs.remove(at: i)
+                        }
+                        .disabled(draft.options.count <= 1).labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove")
                     }
                 }
-                Button("Add Option", systemImage: "plus") { draft.options.append("") }
+                Button("Add Option", systemImage: "plus") {
+                    draft.options.append("")
+                    optionIDs.append(UUID())
+                }
             }
         case .longInput:
             TextField("Label", text: $draft.label)

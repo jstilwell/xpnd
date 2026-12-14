@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - Deleting a connection that other connections use as their jump host, or a folder holding one, asks first and says how many would stop connecting.
 
 ### Fixed
+- Removing a Choice variable's option while typing in it no longer risks quitting xpnd, or writing what you typed into the option below.
 - A remote desktop's Clear, and Settings → Remote Desktop → Clear now, wait for a copy into the drop folder that's still running and no longer hold up xpnd while a big folder is deleted.
 - While "As root" in the Files drawer waits for its sudo password, other tabs' idle file sessions still close, so `exit` in those tabs ends them.
 - Past sessions' Clear All moves to the Trash just the sessions its question counted, without reading the folder again first, which could hold up xpnd for seconds in a folder with many sessions.
