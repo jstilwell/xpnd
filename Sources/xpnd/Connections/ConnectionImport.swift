@@ -104,10 +104,18 @@ enum ConnectionImport {
             f.folders = f.folders.map(adopt)
             return f
         }
+        /// A connection this library already has exactly as the file does (an export imported again): not added twice,
+        /// and an incoming jump through it goes to the one here.
+        func alreadyHere(_ c: Connection) -> Bool {
+            guard let old = origin[c.id], old != c.id, let theirs = incoming.connection(old), theirs == existing.connection(old)
+            else { return false }
+            redirect[c.id] = old
+            return true
+        }
         func mergeFolders(_ target: inout [ConnectionFolder], _ new: [ConnectionFolder]) {
             for f in new {
                 if let i = target.firstIndex(where: { $0.name == f.name }) {
-                    target[i].connections += dropBlocked(f.connections)
+                    target[i].connections += dropBlocked(f.connections.filter { !alreadyHere($0) })
                     if target[i].credential == nil { target[i].credential = f.credential }
                     if target[i].sudoCredential == nil { target[i].sudoCredential = f.sudoCredential }
                     if let a = custom(f.activation), custom(target[i].activation) != a {

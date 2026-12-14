@@ -64,6 +64,20 @@ struct ConnectionImportTests {
         #expect(ConnectionImport.conflicts(incoming: again, existing: existing).isEmpty)
     }
 
+    /// Importing your own export again adds only what changed, and a jump keeps pointing at the one already here.
+    @Test func importingTheSameExportAgainAddsNothingNew() {
+        let bastion = conn("bastion")
+        let web = conn("web", jump: .connection(bastion.id))
+        let existing = ConnectionLibrary(folders: [ConnectionFolder(name: "prod", connections: [bastion, web])])
+        #expect(ConnectionImport.merge(existing, into: existing, choice: .skip) == existing)
+
+        var edited = existing
+        edited.editConnection(web.id) { $0.host = "web2" }
+        let merged = ConnectionImport.merge(edited, into: existing, choice: .skip)
+        #expect(merged.allConnections.map(\.name) == ["bastion", "web", "web"])
+        #expect(merged.allConnections.last?.jumpHost == .connection(bastion.id))
+    }
+
     /// A full export carries the global and folder credentials its connections inherit.
     @Test func importedConnectionsKeepTheCredentialsTheirFileGaveThem() {
         func ref(_ item: String) -> CredentialRef {
