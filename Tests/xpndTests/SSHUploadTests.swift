@@ -12,7 +12,7 @@ struct SSHUploadTests {
     @Test func masterOptionsComeFirst() {
         let command = SSHCommand(arguments: ["ssh", "-p", "2222", "-o", "ControlMaster=no", "me@host"])
         #expect(SSHUpload.multiplexed(command, socket: "/tmp/s").arguments
-            == ["ssh", "-M", "-S", "/tmp/s", "-p", "2222", "-o", "ControlMaster=no", "me@host"])
+            == ["ssh", "-M", "-S", "/tmp/s", "-o", "ControlPersist=no", "-p", "2222", "-o", "ControlMaster=no", "me@host"])
     }
 
     @Test func socketPathFitsOrIsNil() {

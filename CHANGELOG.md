@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Fixed
+- An SSH tab's login ends with the tab even when your ssh config has `ControlPersist`, so a later `ssh` typed in the same shell tab never gets drops or the Files drawer meant for the first server.
+
 ## 0.19.0 - 12-11-2026
 
 ### Added
