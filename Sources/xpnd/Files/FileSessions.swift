@@ -8,15 +8,33 @@ import Foundation
         let asRoot: Bool
     }
 
-    private var clients: [Key: Task<Result<SFTPClient, SFTPError>, Never>] = [:]
-    private var sweeper: Task<Void, Never>?
-    /// How long a session may sit unused before it's closed (`SFTPClient.closeIfIdle`).
-    static let idleLimit: Duration = .seconds(10)
-    /// Asked only by the root handshake, when sudo prompts.
-    private let sudoPassword: @MainActor (Connection.ID) async -> String?
+    /// Starts a session over `socket`; `password` is asked only by the root handshake, when sudo prompts.
+    typealias Connect = @Sendable (_ socket: String, _ asRoot: Bool, _ password: @escaping @Sendable () async -> String?)
+        async throws(SFTPError) -> SFTPClient
 
-    init(sudoPassword: @escaping @MainActor (Connection.ID) async -> String?) {
+    static let liveConnect: Connect = { socket, asRoot, password throws(SFTPError) in
+        try await SFTPConnector.connect(
+            executable: SFTPLaunch.ssh,
+            arguments: asRoot ? SFTPLaunch.rootArguments(socket: socket) : SFTPLaunch.userArguments(socket: socket),
+            asRoot: asRoot, password: password)
+    }
+
+    private var clients: [Key: Task<Result<SFTPClient, SFTPError>, Never>] = [:]
+    /// Starts still running, such as a root session waiting for its sudo password: the sweep never waits on one.
+    private var connecting: [Key: Task<Result<SFTPClient, SFTPError>, Never>] = [:]
+    private var sweeper: Task<Void, Never>?
+    /// How long a session may sit unused before it's closed (`SFTPClient.closeIfIdle`), and how often that's checked.
+    private let idleLimit: Duration
+    private let sweepEvery: Duration
+    private let sudoPassword: @MainActor (Connection.ID) async -> String?
+    private let connect: Connect
+
+    init(sudoPassword: @escaping @MainActor (Connection.ID) async -> String?, connect: @escaping Connect = liveConnect,
+         idleLimit: Duration = .seconds(10), sweepEvery: Duration = .seconds(2)) {
         self.sudoPassword = sudoPassword
+        self.connect = connect
+        self.idleLimit = idleLimit
+        self.sweepEvery = sweepEvery
     }
 
     func client(socket: String, asRoot: Bool, connectionID: Connection.ID) async throws(SFTPError) -> any RemoteFiles {
@@ -72,38 +90,41 @@ import Foundation
     }
 
     private func start(_ key: Key, connectionID: Connection.ID) -> Task<Result<SFTPClient, SFTPError>, Never> {
-        let arguments = key.asRoot ? SFTPLaunch.rootArguments(socket: key.socket) : SFTPLaunch.userArguments(socket: key.socket)
-        let sudoPassword = sudoPassword
+        let sudoPassword = sudoPassword, connect = connect
         let task = Task { () async -> Result<SFTPClient, SFTPError> in
             do throws(SFTPError) {
-                return .success(try await SFTPConnector.connect(
-                    executable: SFTPLaunch.ssh, arguments: arguments, asRoot: key.asRoot,
-                    password: { await sudoPassword(connectionID) }))
+                return .success(try await connect(key.socket, key.asRoot) { await sudoPassword(connectionID) })
             } catch {
                 return .failure(error)
             }
         }
         clients[key] = task
+        connecting[key] = task
+        Task { [weak self] in
+            _ = await task.value
+            if self?.connecting[key] == task { self?.connecting[key] = nil }
+        }
         sweepWhileOpen()
         return task
     }
 
-    /// Closes idle sessions every 2 s while any is open.
+    /// Closes idle sessions every `sweepEvery` while any is open.
     private func sweepWhileOpen() {
         guard sweeper == nil else { return }
-        sweeper = Task { [weak self] in
+        sweeper = Task { [weak self, sweepEvery] in
             while true {
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: sweepEvery)
                 guard let self, await self.closeIdle() else { return }
             }
         }
     }
 
-    /// Closes the sessions idle past `idleLimit`; false, with the sweep ended, once none is left.
+    /// Closes the sessions idle past `idleLimit`; false, with the sweep ended, once none is left. A start still running
+    /// is skipped: a root one can wait as long as the password does, and other tabs' sessions would stay open meanwhile.
     private func closeIdle() async -> Bool {
-        for (key, task) in clients {
+        for (key, task) in clients where connecting[key] != task {
             guard case .success(let client) = await task.value else { continue }
-            if await client.closeIfIdle(after: Self.idleLimit), clients[key] == task { clients[key] = nil }
+            if await client.closeIfIdle(after: idleLimit), clients[key] == task { clients[key] = nil }
         }
         guard clients.isEmpty else { return true }
         sweeper = nil
