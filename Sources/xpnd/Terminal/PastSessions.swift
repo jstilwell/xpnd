@@ -2,11 +2,6 @@ import Foundation
 
 /// When a shell tab reads its folder's past sessions, and when their panel shows and hides by itself.
 enum PastSessionsRule {
-    /// Read again: the tab is in a folder it wasn't in a moment ago, including back at its prompt after a program.
-    static func reloads(oldFolder: String?, newFolder: String?) -> Bool {
-        newFolder != nil && oldFolder != newFolder
-    }
-
     /// Slide in by itself: Open by itself, a change from one folder to another (not a tab's first, nor the prompt
     /// coming back after a program), sessions there, and the tab is the one shown.
     static func opens(mode: PastSessionsMode, oldFolder: String?, newFolder: String?, count: Int, isSelected: Bool) -> Bool {
@@ -30,17 +25,19 @@ extension TerminalSessions {
             let eligible = mode != .off && session.isLive && session.connectionID == nil && session.program == nil
             let folder = eligible ? session.host.workingDirectory : nil
             let old = session.pastSessionsFolder
+            // A folder it wasn't in a moment ago, including back at its prompt after a program: read it again.
             if old != folder {
                 session.pastSessionsFolder = folder
                 session.pastSessionsShown = false
                 session.pastSessionsLoad?.cancel()
                 session.pastSessionsLoad = nil
-                if folder == nil { session.pastSessions = [] }
-            }
-            if let folder, PastSessionsRule.reloads(oldFolder: old, newFolder: folder) {
-                loadPastSessions(session, folder: folder) { count in
-                    PastSessionsRule.opens(mode: mode, oldFolder: old, newFolder: folder, count: count,
-                                           isSelected: session.id == self.selected)
+                if let folder {
+                    loadPastSessions(session, folder: folder) { count in
+                        PastSessionsRule.opens(mode: mode, oldFolder: old, newFolder: folder, count: count,
+                                               isSelected: session.id == self.selected)
+                    }
+                } else {
+                    session.pastSessions = []
                 }
             }
             if session.pastSessionsShown, PastSessionsRule.hides(mode: mode, shownAt: session.pastSessionsShownAt,
@@ -71,18 +68,17 @@ extension TerminalSessions {
     func trashPastSession(_ id: UUID, in session: TerminalSession) {
         guard let folder = session.pastSessionsFolder,
               session.pastSessions.contains(where: { $0.id == id && !$0.isOpen }) else { return }
-        try? ClaudeSessions.trash(id, folder: folder, root: claudeRoot, isAlive: ClaudeSessions.isAlive, using: trashItem)
+        try? ClaudeSessions.trash([id], folder: folder, root: claudeRoot, isAlive: ClaudeSessions.isAlive, using: trashItem)
         loadPastSessions(session, folder: folder) { _ in false }
     }
 
-    /// Moves every session of the tab's folder that isn't open to the Trash; returns how many.
-    @discardableResult
-    func trashAllPastSessions(in session: TerminalSession) -> Int {
-        guard let folder = session.pastSessionsFolder else { return 0 }
-        let count = (try? ClaudeSessions.trashAll(folder: folder, root: claudeRoot, isAlive: ClaudeSessions.isAlive,
-                                                  using: trashItem)) ?? 0
+    /// Moves the listed sessions that aren't open to the Trash: the ones Clear All's question counted, so the folder
+    /// isn't read again on the main thread, and one that opened since is still spared.
+    func trashAllPastSessions(in session: TerminalSession) {
+        guard let folder = session.pastSessionsFolder else { return }
+        let closed = session.pastSessions.filter { !$0.isOpen }.map(\.id)
+        try? ClaudeSessions.trash(closed, folder: folder, root: claudeRoot, isAlive: ClaudeSessions.isAlive, using: trashItem)
         loadPastSessions(session, folder: folder) { _ in false }
-        return count
     }
 
     /// Reads `folder`'s sessions off the main thread, keeps them if the tab is still there, and opens the panel when

@@ -814,13 +814,6 @@ import Testing
 
     // MARK: Past sessions
 
-    @Test func pastSessionsReload() {
-        #expect(PastSessionsRule.reloads(oldFolder: nil, newFolder: "/a"))
-        #expect(!PastSessionsRule.reloads(oldFolder: "/a", newFolder: "/a"))
-        #expect(PastSessionsRule.reloads(oldFolder: "/a", newFolder: "/b"))
-        #expect(!PastSessionsRule.reloads(oldFolder: "/a", newFolder: nil))
-    }
-
     @Test func pastSessionsOpen() {
         #expect(!PastSessionsRule.opens(mode: .automatic, oldFolder: nil, newFolder: "/a", count: 3, isSelected: true))
         #expect(PastSessionsRule.opens(mode: .automatic, oldFolder: "/a", newFolder: "/b", count: 3, isSelected: true))
