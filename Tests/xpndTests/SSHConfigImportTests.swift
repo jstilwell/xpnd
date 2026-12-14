@@ -110,7 +110,35 @@ import Testing
         """)
         let hosts = result.library.allConnections.map(\.host)
         #expect(hosts == ["prod-web", "10.1.2.4"]) // `Host *` covers the address too; `!prod-db` leaves it out
-        #expect(result.notes.contains("prod-web connects as “prod-web”, so ssh also applies the Host patterns that cover it."))
+        #expect(result.notes.contains("prod-web connects as “prod-web”, so ssh also applies the other Host entries that cover it."))
+    }
+
+    /// `ssh db.corp` logs in as admin: the pattern shares its line with a name, and still counts.
+    @Test func aPatternBesideANameStillCoversOtherHosts() throws {
+        let result = SSHConfigImport.parse("""
+        Host bastion *.corp
+          User admin
+        Host db.corp
+          HostName 10.0.0.9
+        """)
+        #expect(result.library.allConnections.map(\.host) == ["bastion", "db.corp"])
+        #expect(result.library.allConnections.first?.username == "admin")
+    }
+
+    @Test func everyNameOnAHostLineIsAConnection() {
+        let c = connections("Host web1 web2\n  User deploy\n")
+        #expect(c.map(\.name) == ["web1", "web2"] && c.allSatisfy { $0.username == "deploy" && $0.host == $0.name })
+    }
+
+    /// ssh reads every block that names the host, so the one connection goes by its alias.
+    @Test func aNameOnTwoHostLinesIsOneConnection() {
+        let c = connections("Host web\n  HostName 10.0.0.1\nHost web\n  User deploy\n")
+        #expect(c.map(\.name) == ["web"] && c.first?.host == "web")
+    }
+
+    @Test func trailingCommentsAreDropped() throws {
+        let c = try #require(connections("Host web # prod\n  HostName 10.0.0.5 # office\n  Port 2222 # alt\n  User \"a#b\"\n").first)
+        #expect(c.name == "web" && c.host == "10.0.0.5" && c.port == 2222 && c.username == "a#b")
     }
 
     @Test func aHostNameWithTokensKeepsTheAlias() throws {

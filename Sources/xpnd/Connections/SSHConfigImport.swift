@@ -6,19 +6,22 @@ enum SSHConfigImport {
     static let folderName = "SSH config"
 
     private struct Block {
-        let name: String
+        /// The literal names on its `Host` line: one connection each.
+        let names: [String]
         var values: [String: String] = [:]
         /// Keywords xpnd doesn't map, as written, each once.
         var others: [String] = []
     }
 
-    /// One folder of connections, one per `Host` block, and notes for the preview about what was left out. A host
+    /// One folder of connections, one per name on a `Host` line, and notes for the preview about what was left out. A host
     /// with the same name and address as one in `existing` is skipped, so importing again adds only what's new.
     static func parse(_ text: String, existing: ConnectionLibrary = .empty) -> (library: ConnectionLibrary, notes: [String]) {
         var blocks: [Block] = []
         var current: Int? // the block that lines go to; nil before the first Host and inside Match
         var patterns = 0, sawInclude = false, sawMatch = false
-        var patternEntries: [[String]] = [] // each pattern-only Host line's patterns
+        // Every Host line's names, and the block it starts (nil for patterns only): a later or earlier line that also
+        // covers a block's name means ssh reads more than that block.
+        var hostLines: [(names: [String], block: Int?)] = []
         var notes: [String] = []
         let wanted: Set<String> = ["hostname", "user", "port", "identityfile", "proxyjump"]
         for raw in text.components(separatedBy: .newlines) {
@@ -28,14 +31,15 @@ enum SSHConfigImport {
             switch keyword {
             case "host":
                 let names = value.split(whereSeparator: \.isWhitespace).map(String.init)
-                if let name = names.first(where: { !$0.contains(where: "*?!".contains) }) {
-                    blocks.append(Block(name: name))
-                    current = blocks.count - 1
-                } else {
+                let literal = names.filter { !$0.contains(where: "*?!".contains) }
+                if literal.isEmpty {
                     patterns += 1
-                    patternEntries.append(names)
                     current = nil
+                } else {
+                    blocks.append(Block(names: literal))
+                    current = blocks.count - 1
                 }
+                hostLines.append((names, current))
             case "match":
                 sawMatch = true
                 current = nil
@@ -51,7 +55,7 @@ enum SSHConfigImport {
                 // ssh keeps the first value it reads for an option.
                 guard blocks[index].values[keyword] == nil else { continue }
                 guard !value.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
-                    notes.append("Skipped a \(display(keyword)) for \(blocks[index].name): it has a control character.")
+                    notes.append("Skipped a \(display(keyword)) for \(blocks[index].names[0]): it has a control character.")
                     blocks[index].values[keyword] = ""
                     continue
                 }
@@ -65,33 +69,38 @@ enum SSHConfigImport {
         if sawInclude { notes.append("Include lines were ignored.") }
         if sawMatch { notes.append("Match blocks were ignored.") }
         let have = Set(existing.allConnections.map { [$0.name, $0.host] })
-        let parsed = blocks.map { block in
+        func connection(_ name: String, _ block: Block, _ index: Int) -> Connection {
             func value(_ key: String) -> String? { block.values[key].flatMap { $0.isEmpty ? nil : $0 } }
             var port: Int?
             if let text = value("port") {
                 if let n = Int(text), (1...65535).contains(n) { port = n } else {
-                    notes.append("Skipped Port “\(text)” for \(block.name): it isn't a port number.")
+                    notes.append("Skipped Port “\(text)” for \(name): it isn't a port number.")
                 }
             }
             let jump = value("proxyjump").flatMap { $0.lowercased() == "none" ? nil : JumpHost.text($0) }
             // ssh applies a Host block to the name typed, so with options xpnd can't carry it connects by the alias,
-            // and ssh reads the whole block (HostName included) itself. So too when a pattern entry covers the alias
-            // but not the address (`Host prod-*`), or the HostName has tokens (`%h`) only ssh expands.
+            // and ssh reads the whole block (HostName included) itself. So too when another Host line covers the alias
+            // but not the address (`Host prod-*`, or the name again), or the HostName has tokens (`%h`) only ssh expands.
             let hostName = value("hostname")
-            let patterned = patternEntries.contains { matches($0, block.name) && !matches($0, hostName ?? block.name) }
+            let patterned = hostLines.contains { $0.block != index && matches($0.names, name) && !matches($0.names, hostName ?? name) }
             let tokens = hostName?.contains("%") == true
             if !block.others.isEmpty {
                 let list = block.others.count == 1 ? block.others[0]
                     : block.others.dropLast().joined(separator: ", ") + " and " + block.others.last!
-                notes.append("\(block.name) connects as “\(block.name)”, so ssh also reads its \(list) from ~/.ssh/config.")
+                notes.append("\(name) connects as “\(name)”, so ssh also reads its \(list) from ~/.ssh/config.")
             } else if patterned {
-                notes.append("\(block.name) connects as “\(block.name)”, so ssh also applies the Host patterns that cover it.")
+                notes.append("\(name) connects as “\(name)”, so ssh also applies the other Host entries that cover it.")
             } else if tokens {
-                notes.append("\(block.name) connects as “\(block.name)”, so ssh expands the % in its HostName.")
+                notes.append("\(name) connects as “\(name)”, so ssh expands the % in its HostName.")
             }
             let byAlias = !block.others.isEmpty || patterned || tokens
-            return Connection(name: block.name, host: byAlias ? block.name : hostName ?? block.name, port: port, username: value("user"),
+            return Connection(name: name, host: byAlias ? name : hostName ?? name, port: port, username: value("user"),
                               jumpHost: jump, sshOptions: value("identityfile").map { "-i " + ShellQuote.quote($0) } ?? "")
+        }
+        // A name on two Host lines is one host to ssh, which reads both blocks: its first block makes the connection.
+        var seen = Set<String>()
+        let parsed = blocks.enumerated().flatMap { index, block in
+            block.names.filter { seen.insert($0).inserted }.map { name in connection(name, block, index) }
         }
         let connections = parsed.filter { !have.contains([$0.name, $0.host]) }
         if parsed.count > connections.count {
@@ -113,14 +122,28 @@ enum SSHConfigImport {
         return hit
     }
 
-    /// `Keyword value`, `Keyword=value` or `Keyword = value`; the keyword lowercased, one pair of quotes taken off.
+    /// `Keyword value`, `Keyword=value` or `Keyword = value`; the keyword lowercased, one pair of quotes taken off, and
+    /// a trailing `# comment` dropped, as ssh does (checked with `ssh -G`, OpenSSH 10.5).
     private static func split(_ line: String) -> (String, String) {
         let end = line.firstIndex { $0.isWhitespace || $0 == "=" } ?? line.endIndex
-        var rest = line[end...].drop(while: \.isWhitespace)
+        var rest = withoutComment(line[end...]).drop(while: \.isWhitespace)
         if rest.first == "=" { rest = rest.dropFirst().drop(while: \.isWhitespace) }
         var value = String(rest).trimmingCharacters(in: .whitespaces)
         if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") { value = String(value.dropFirst().dropLast()) }
         return (line[..<end].lowercased(), value)
+    }
+
+    /// `text` up to a `#` that starts a word outside double quotes.
+    private static func withoutComment(_ text: Substring) -> Substring {
+        var quoted = false
+        var previous: Character = " "
+        for index in text.indices {
+            let c = text[index]
+            if c == "\"" { quoted.toggle() }
+            if c == "#", !quoted, previous.isWhitespace { return text[..<index] }
+            previous = c
+        }
+        return text
     }
 
     private static func display(_ keyword: String) -> String {
