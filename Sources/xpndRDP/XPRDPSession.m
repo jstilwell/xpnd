@@ -457,8 +457,9 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     if (!disp || !disp->SendMonitorLayout)
         return NO;
     rdpSettings *settings = _context->settings;
-    // Task 3's mapping: Retina on ⇔ DesktopScaleFactor 200, and then the desktop is in backing pixels.
-    const UINT32 desktopScale = freerdp_settings_get_uint32(settings, FreeRDP_DesktopScaleFactor);
+    // RDPSettingMapping: Retina on ⇔ DesktopScaleFactor 200, and then the desktop is in backing pixels. A size in
+    // desktop pixels (a fixed one) is always at 100%, as at connect.
+    const UINT32 desktopScale = points ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopScaleFactor) : 100;
     const NSSize pixels = points && desktopScale > 100 ? [_view convertSizeToBacking:size] : size;
     // MS-RDPEDISP 2.2.2.2.1: width even, both within 200–8192.
     const UINT32 width = MIN(MAX((UINT32)MAX(pixels.width, 0) & ~1u, 200u), 8192u);
@@ -472,7 +473,7 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     layout.Height = height;
     layout.Orientation = ORIENTATION_LANDSCAPE;
     layout.DesktopScaleFactor = desktopScale;
-    layout.DeviceScaleFactor = freerdp_settings_get_uint32(settings, FreeRDP_DeviceScaleFactor);
+    layout.DeviceScaleFactor = points ? freerdp_settings_get_uint32(settings, FreeRDP_DeviceScaleFactor) : 100;
     return disp->SendMonitorLayout(disp, 1, &layout) == CHANNEL_RC_OK;
 }
 

@@ -48,6 +48,8 @@ extension RDPSessionConfig {
             fit = false
             (width, height) = (w, h)
         }
+        // A fixed size is desktop pixels at 100%: at 200%, "1920 × 1080" would leave Windows a 960 × 540 workspace.
+        let scaled = fit && hiDPI
         let connectionType = switch performance { case .auto: 7; case .lan: 6; case .broadband: 4 }
         let lean = performance == .broadband
         let sameCredentials = gateway?.credential == nil
@@ -58,7 +60,7 @@ extension RDPSessionConfig {
             s("DesktopWidth", width), s("DesktopHeight", height),
             s("DynamicResolutionUpdate", fit), s("SupportDisplayControl", true),
             s("ColorDepth", colorDepth),
-            s("DesktopScaleFactor", hiDPI ? 200 : 100), s("DeviceScaleFactor", hiDPI ? 180 : 100),
+            s("DesktopScaleFactor", scaled ? 200 : 100), s("DeviceScaleFactor", scaled ? 180 : 100),
             s("RedirectClipboard", clipboard),
             s("AudioPlayback", audio == .local), s("RemoteConsoleAudio", audio == .remote),
             s("RedirectPrinters", printers),

@@ -69,6 +69,9 @@ import Testing
             #expect(value(c, "FreeRDP_DesktopHeight") == "720")
             #expect(value(c, "FreeRDP_DynamicResolutionUpdate") == "FALSE")
             #expect(value(c, "FreeRDP_SmartSizing") == nil)
+            // Desktop pixels at 100%, Retina or not: 200% would halve the workspace.
+            #expect(value(c, "FreeRDP_DesktopScaleFactor") == "100")
+            #expect(value(c, "FreeRDP_DeviceScaleFactor") == "100")
         }
     }
 

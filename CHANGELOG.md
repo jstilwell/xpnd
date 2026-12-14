@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - Deleting a connection that other connections use as their jump host, or a folder holding one, asks first and says how many would stop connecting.
 
 ### Fixed
+- A remote desktop with a fixed size (such as 1920 × 1080) on a Retina Mac gets that whole workspace. Before, Windows scaled it to 200%, which left half the width and height. Retina resolution applies to Fit.
 - Importing `~/.ssh/config` makes a connection for every name on a `Host` line, not just the first; keeps a pattern that shares a line with a name (`Host bastion *.corp`), so the hosts it covers still get its settings; makes one connection for a name on two `Host` lines; and drops a trailing `# comment` from a value, as ssh does.
 - Importing connections asks before an imported connection takes a string a folder gets from its name (`;prod` for "Prod"), as it already did for strings you typed.
 - A built-in terminal setting (font, theme, and so on), or a switch between light and dark, made while no tab was showing now applies to the next tab you open.
