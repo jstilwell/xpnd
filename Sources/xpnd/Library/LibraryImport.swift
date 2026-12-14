@@ -86,7 +86,7 @@ enum LibraryImport {
             }
         }
         let oldGroups = Set(before.groups.map(\.name))
-        let added = Set(after.groups.map(\.id))
+        let added = Set(after.groups.map(\.id)).subtracting(before.groups.map(\.id))
         result.groups.removeAll { !oldGroups.contains($0.name) && $0.snippets.isEmpty && added.contains($0.id) }
         return result
     }

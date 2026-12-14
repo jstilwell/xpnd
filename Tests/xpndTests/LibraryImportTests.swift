@@ -113,6 +113,16 @@ private func lib(_ groups: (String, [Snippet])...) -> SnippetLibrary {
     #expect(LibraryImport.undo(before: before, after: after, in: after) == before)
 }
 
+/// A group that was there before stays, even renamed and emptied since: only the import's own groups go.
+@Test func undoImportKeepsAnOlderGroupRenamedSince() {
+    let before = lib(("Work", [snip(";a")]), ("Spare", []))
+    let after = LibraryImport.merge(lib(("Home", [snip(";c")])), into: before, choice: .skip)
+    var current = after
+    current.groups[1].name = "Later"
+    let undone = LibraryImport.undo(before: before, after: after, in: current)
+    #expect(undone.groups.map(\.name) == ["Work", "Later"])
+}
+
 @Test func undoImportKeepsAnEditedSnippet() {
     let before = lib(("Work", [snip(";a")]))
     let after = LibraryImport.merge(lib(("Work", [snip(";b"), snip(";c")])), into: before, choice: .skip)
