@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.21.0 - 12-14-2026
 
 ### Added
 - The xpnd menu has Check for Updates…, under About xpnd, as the menu bar icon's menu already did.
