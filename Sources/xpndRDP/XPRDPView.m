@@ -117,6 +117,10 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
     });
 }
 
+- (void)dealloc {
+    [_clipboardPoll invalidate];
+}
+
 - (void)detachContext {
     [self dropDesktopImage];
     [_drawLock lock];
@@ -140,6 +144,9 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
     if (instance && instance->context)
         (void)freerdp_input_send_focus_in_event(instance->context->input, 0);
     dispatch_async(dispatch_get_main_queue(), ^{
+        // Closed meanwhile: detachContext already ran, and nothing would invalidate a timer started now.
+        if (!self->context)
+            return;
         self->kbdModFlags = 0;
         [self->_clipboardPoll invalidate];
         __weak XPRDPView *weakSelf = self;
