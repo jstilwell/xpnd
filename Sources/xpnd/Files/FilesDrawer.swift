@@ -181,7 +181,7 @@ private struct FilesList: View {
         Task {
             if FilesDrawerModel.needsSizeWarning(row.entry.attributes) {
                 let alert = NSAlert()
-                let size = ByteCountFormatter.string(fromByteCount: Int64(row.entry.attributes.size ?? 0), countStyle: .file)
+                let size = ByteCountFormatter.string(fromByteCount: Int64(clamping: row.entry.attributes.size ?? 0), countStyle: .file)
                 alert.messageText = "“\(row.entry.name)” is \(size)."
                 alert.informativeText = "It's downloaded in full before it opens."
                 alert.addButton(withTitle: "Open")
