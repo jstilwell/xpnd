@@ -241,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         let appMenu = NSMenu()
         appMenu.items = [
-            item("About xpnd", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp), .separator(),
+            item("About xpnd", #selector(showAbout), target: self), .separator(),
             item("Settings…", #selector(showSettings), ",", target: self), .separator(),
             item("Hide xpnd", #selector(hideApp), "h", target: self),
             item("Hide Others", #selector(hideOthers), "h", [.command, .option], target: self),
@@ -483,6 +483,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func checkForUpdates() {
         Updates.shared.checkForUpdates()
+    }
+
+    /// The standard panel, with the website and support address under the version.
+    @objc func showAbout() {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        let credits = NSMutableAttributedString()
+        for (text, link) in [("www.xpnd.dev", "https://www.xpnd.dev"), ("contact@xpnd.dev", "mailto:contact@xpnd.dev")] {
+            if credits.length > 0 { credits.append(NSAttributedString(string: "\n")) }
+            credits.append(NSAttributedString(string: text, attributes: [.link: URL(string: link)!, .font: font]))
+        }
+        credits.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: credits.length))
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
 
     @objc func showSettings() {

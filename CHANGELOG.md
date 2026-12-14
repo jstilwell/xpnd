@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Changed
+- About xpnd links to www.xpnd.dev and the support address, contact@xpnd.dev, and its copyright names Jesse.ID.
 - Deleting a connection that other connections use as their jump host, or a folder holding one, asks first and says how many would stop connecting.
 
 ### Fixed
