@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Fixed
+- Importing connections asks before an imported connection takes a string a folder gets from its name (`;prod` for "Prod"), as it already did for strings you typed.
 - A built-in terminal setting (font, theme, and so on), or a switch between light and dark, made while no tab was showing now applies to the next tab you open.
 - Skipping a file that's already on the server, after a slow answer, no longer stops the rest of a Files drawer upload with "The connection is no longer up."
 - Opening a file in the Files drawer whose server reports an impossibly large size no longer quits xpnd.

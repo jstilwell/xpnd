@@ -45,6 +45,25 @@ struct ConnectionImportTests {
         #expect(r.folders[0].activation == "")
     }
 
+    /// A folder's derived string yields to a connection's, so an import taking it must ask like any other conflict.
+    @Test func aFoldersDerivedStringConflicts() {
+        let existing = ConnectionLibrary(folders: [ConnectionFolder(name: "Prod", connections: [conn("old")])])
+        let incoming = ConnectionLibrary(folders: [ConnectionFolder(name: "web", connections: [conn("new", act: ";prod")])])
+        #expect(ConnectionImport.conflicts(incoming: incoming, existing: existing) == [";prod"])
+
+        let skipped = ConnectionImport.merge(incoming, into: existing, choice: .skip)
+        #expect(skipped.allConnections.map(\.name) == ["old"])
+
+        let replaced = ConnectionImport.merge(incoming, into: existing, choice: .replace)
+        #expect(replaced.allConnections.map(\.name) == ["old", "new"])
+        let prod = replaced.folders[0].id
+        #expect(KeywordNamespace(snippets: .empty, connections: replaced).effectiveActivation(ofFolder: prod).string == nil)
+
+        // The same folder coming back merges into itself: its own string is no conflict.
+        let again = ConnectionLibrary(folders: [ConnectionFolder(name: "Prod", activation: ";prod")])
+        #expect(ConnectionImport.conflicts(incoming: again, existing: existing).isEmpty)
+    }
+
     /// A full export carries the global and folder credentials its connections inherit.
     @Test func importedConnectionsKeepTheCredentialsTheirFileGaveThem() {
         func ref(_ item: String) -> CredentialRef {
