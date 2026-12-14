@@ -5,6 +5,18 @@ enum ConnectionImport {
 
     private static func activations(_ library: ConnectionLibrary) -> Set<String> { Set(library.customActivations) }
 
+    /// The derived strings `library`'s folders hold now: an imported connection's string would take one over (it yields
+    /// to connections), so it conflicts as a custom string does. A same-named imported folder merges into the folder,
+    /// so only connections are checked against these.
+    private static func derived(_ library: ConnectionLibrary) -> Set<String> {
+        let namespace = KeywordNamespace(snippets: .empty, connections: library)
+        return Set(library.allFolders.filter { $0.activation == nil }.compactMap { namespace.effectiveActivation(ofFolder: $0.id).string })
+    }
+
+    private static func connectionStrings(_ library: ConnectionLibrary) -> Set<String> {
+        Set(library.allConnections.compactMap { custom($0.activation) })
+    }
+
     /// `library` with its custom strings that are in `reserved` (snippet keywords: a string owned in both files
     /// triggers neither) taken off, and those strings, sorted. A connection keeps no string; a folder goes back to
     /// its derived one, which yields to snippets by itself.
@@ -29,7 +41,8 @@ enum ConnectionImport {
 
     /// Custom activation strings present in both, sorted.
     static func conflicts(incoming: ConnectionLibrary, existing: ConnectionLibrary) -> [String] {
-        activations(incoming).intersection(activations(existing)).sorted()
+        activations(incoming).intersection(activations(existing))
+            .union(connectionStrings(incoming).intersection(derived(existing))).sorted()
     }
 
     /// Folders merge by exact name, recursively. `.replace` removes the existing owner of a
@@ -70,7 +83,7 @@ enum ConnectionImport {
         }
         let incomingFolders = incoming.folders.map(reid).map(rejump)
 
-        let blocked = choice == .skip ? activations(existing) : []
+        let blocked = choice == .skip ? activations(existing).union(derived(existing)) : []
         // Removed connection -> the connection that now holds its string.
         var redirect: [UUID: UUID] = [:]
         let existingOwner = Dictionary(
@@ -91,10 +104,18 @@ enum ConnectionImport {
             f.folders = f.folders.map(adopt)
             return f
         }
+        /// A connection this library already has exactly as the file does (an export imported again): not added twice,
+        /// and an incoming jump through it goes to the one here.
+        func alreadyHere(_ c: Connection) -> Bool {
+            guard let old = origin[c.id], old != c.id, let theirs = incoming.connection(old), theirs == existing.connection(old)
+            else { return false }
+            redirect[c.id] = old
+            return true
+        }
         func mergeFolders(_ target: inout [ConnectionFolder], _ new: [ConnectionFolder]) {
             for f in new {
                 if let i = target.firstIndex(where: { $0.name == f.name }) {
-                    target[i].connections += dropBlocked(f.connections)
+                    target[i].connections += dropBlocked(f.connections.filter { !alreadyHere($0) })
                     if target[i].credential == nil { target[i].credential = f.credential }
                     if target[i].sudoCredential == nil { target[i].sudoCredential = f.sudoCredential }
                     if let a = custom(f.activation), custom(target[i].activation) != a {

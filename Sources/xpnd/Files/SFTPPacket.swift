@@ -3,8 +3,6 @@ import Foundation
 /// A file's attributes as SFTP v3 reports them. Absent fields stay nil.
 struct SFTPAttributes: Equatable, Sendable {
     var size: UInt64?
-    var uid: UInt32?
-    var gid: UInt32?
     var permissions: UInt32?
     var mtime: UInt32?
     /// Set on a symlink entry whose other fields describe its target.
@@ -132,7 +130,7 @@ private struct ByteReader {
         let flags = try uint32()
         var attributes = SFTPAttributes()
         if flags & 0x1 != 0 { attributes.size = try uint64() }
-        if flags & 0x2 != 0 { attributes.uid = try uint32(); attributes.gid = try uint32() }
+        if flags & 0x2 != 0 { _ = try uint32(); _ = try uint32() } // uid, gid: never shown
         if flags & 0x4 != 0 { attributes.permissions = try uint32() }
         if flags & 0x8 != 0 { _ = try uint32(); attributes.mtime = try uint32() }
         if flags & 0x8000_0000 != 0 {

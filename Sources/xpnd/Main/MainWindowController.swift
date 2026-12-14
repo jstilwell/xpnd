@@ -488,8 +488,8 @@ private struct MainView: View {
                     delete: askDelete)
     }
 
-    /// The one way anything in the window is deleted. ⌘Z puts it back; a folder or group with things in it asks
-    /// first too (`EditorRules.deleteQuestion`).
+    /// The one way anything in the window is deleted. ⌘Z puts it back; a folder or group with things in it, or a jump
+    /// host other connections use, asks first too (`EditorRules.deleteQuestion`).
     private func askDelete(_ item: SidebarItem) {
         let question = EditorRules.deleteQuestion(for: item, connections: connections.library, snippets: editing.store.library)
         if question == nil { delete(item) } else { deleting = item }

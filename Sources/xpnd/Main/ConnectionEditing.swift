@@ -77,18 +77,33 @@ enum EditorRules {
     /// How an item with no name shows: in the sidebar, in questions about it, in the export list.
     static func displayName(_ name: String) -> String { name.isEmpty ? "Untitled" : name }
 
-    /// What to ask before deleting a folder or group with things in it. nil for anything else, which goes at once
-    /// (⌘Z brings it back), or when the item is gone.
+    /// What to ask before deleting a folder or group with things in it, or a jump host other connections use. nil for
+    /// anything else, which goes at once (⌘Z brings it back), or when the item is gone.
     static func deleteQuestion(for item: SidebarItem, connections: ConnectionLibrary, snippets: SnippetLibrary) -> (title: String, message: String)? {
         let final = "You can undo this."
+        /// Connections outside `gone` that jump through one in it: they'd fail at connect time, maybe days later.
+        func jumpers(_ gone: Set<Connection.ID>) -> Int {
+            connections.allConnections.filter { c in
+                guard !gone.contains(c.id), case .connection(let jump)? = c.jumpHost else { return false }
+                return gone.contains(jump)
+            }.count
+        }
         switch item {
-        // One item comes back with ⌘Z, so it goes without asking.
-        case .connection, .snippet:
+        // One item comes back with ⌘Z, so it goes without asking, unless others depend on it.
+        case .connection(let id):
+            guard let connection = connections.connection(id) else { return nil }
+            let n = jumpers([id])
+            guard n > 0 else { return nil }
+            return ("Delete “\(displayName(connection.name))”?",
+                    "It's the jump host of \(count(n, "connection")), which won't connect without it. \(final)")
+        case .snippet:
             return nil
         case .folder(let id):
             guard let folder = connections.folder(id), !(folder.connections.isEmpty && folder.folders.isEmpty) else { return nil }
+            let n = jumpers(Set(folder.allConnections.map(\.id)))
+            let jump = n == 0 ? "" : " \(count(n, "connection")) outside it \(n == 1 ? "jumps" : "jump") through one of them, and won't connect without it."
             return ("Delete “\(displayName(folder.name))” and everything in it?",
-                    "\(count(folder.allConnections.count, "connection")) and \(count(folder.allFolders.count - 1, "folder")). \(final)")
+                    "\(count(folder.allConnections.count, "connection")) and \(count(folder.allFolders.count - 1, "folder")).\(jump) \(final)")
         case .snippetGroup(let id):
             guard let group = snippets.groups.first(where: { $0.id == id }), !group.snippets.isEmpty else { return nil }
             return ("Delete “\(displayName(group.name))” and its \(count(group.snippets.count, "snippet"))?", final)
@@ -537,7 +552,7 @@ final class ConnectionEditing {
     /// Undo of a delete. A string a snippet took meanwhile stays the snippet's (one file's save can't see the other's),
     /// so the item comes back without it, and says so.
     private func restore(_ removed: ConnectionLibrary.Removed, at place: ConnectionPlacement) {
-        let keywords = Set(snippets.library.groups.flatMap(\.snippets).map(\.keyword))
+        let keywords = snippets.library.keywords
         let wrapped = switch removed {
         case .connection(let c): ConnectionLibrary(folders: [ConnectionFolder(name: "", connections: [c])])
         case .folder(let f): ConnectionLibrary(folders: [f])

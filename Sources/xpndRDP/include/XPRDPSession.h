@@ -20,8 +20,11 @@ typedef NS_ENUM(NSInteger, XPRDPCertificateKind) {
 /// Colon-separated hex SHA-256 of the certificate.
 @property (readonly, copy) NSString *fingerprintSHA256;
 @property (readonly) XPRDPCertificateKind kind;
+/// The certificate names another host than the one connected to (FreeRDP's VERIFY_CERT_FLAG_MISMATCH).
+@property (readonly) BOOL hostMismatch;
 - (instancetype)initWithHost:(NSString *)host port:(NSInteger)port subject:(NSString *)subject issuer:(NSString *)issuer
-           fingerprintSHA256:(NSString *)fingerprint kind:(XPRDPCertificateKind)kind NS_DESIGNATED_INITIALIZER;
+           fingerprintSHA256:(NSString *)fingerprint kind:(XPRDPCertificateKind)kind
+                hostMismatch:(BOOL)hostMismatch NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
@@ -52,6 +55,10 @@ NS_SWIFT_UI_ACTOR
 /// are what it has ("" for none), to prefill; a nil password cancels the connect.
 - (void)session:(XPRDPSession *)s requestPasswordForUser:(NSString *)user domain:(NSString *)domain host:(NSString *)host
      completion:(void (^)(NSString *user, NSString *domain, NSString *_Nullable password))completion;
+/// An RD Gateway's logon message. With `needsConsent` the connect goes on only if the user agrees; without it, the
+/// message must be shown, and NO still cancels the connect.
+- (void)session:(XPRDPSession *)s presentGatewayMessage:(NSString *)message needsConsent:(BOOL)needsConsent
+     completion:(void (^)(BOOL proceed))completion NS_SWIFT_NAME(session(_:presentGatewayMessage:needsConsent:completion:));
 /// Once per `start`, never after `stop`. nil is a clean end (no error, or the user logged off or
 /// disconnected from Windows); otherwise FreeRDP's own error name, e.g. "ERRCONNECT_LOGON_FAILURE",
 /// "ERRCONNECT_CONNECT_CANCELLED", "ERRINFO_IDLE_TIMEOUT".
@@ -137,6 +144,10 @@ NS_SWIFT_UI_ACTOR
 /// Test hook: a question that is never answered, asked from a background thread as FreeRDP's callbacks ask:
 /// `asked` runs on main once it's shown, `done` on that thread once the wait ends.
 - (void)testAskInBackground:(void (^)(void))asked done:(void (^)(BOOL answeredNil))done;
+/// Test hook: a gateway message through the context's own callback, from a background thread as FreeRDP calls it;
+/// `done` gets its result on that thread.
+- (void)testGatewayMessage:(NSString *)message displayMandatory:(BOOL)display consentMandatory:(BOOL)consent
+                      done:(void (^)(BOOL proceed))done;
 /// Test hook: the redirected devices in the context; 0 without one.
 - (NSUInteger)deviceCount;
 /// Test hook: the folder behind a redirected drive.

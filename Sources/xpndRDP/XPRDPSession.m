@@ -9,6 +9,7 @@
 #include <freerdp/crypto/certificate_data.h>
 #include <freerdp/crypto/certificate_store.h>
 
+#import "XPRDPFitRect.h"
 #import "XPRDPSession.h"
 
 #pragma mark Secrets
@@ -61,8 +62,10 @@ static BOOL XPIsEmpty(const char *_Nullable value) {
 @implementation XPRDPCertificate
 
 - (instancetype)initWithHost:(NSString *)host port:(NSInteger)port subject:(NSString *)subject issuer:(NSString *)issuer
-           fingerprintSHA256:(NSString *)fingerprint kind:(XPRDPCertificateKind)kind {
+           fingerprintSHA256:(NSString *)fingerprint kind:(XPRDPCertificateKind)kind
+                hostMismatch:(BOOL)hostMismatch {
     if ((self = [super init])) {
+        _hostMismatch = hostMismatch;
         _host = [host copy];
         _port = port;
         _subject = [subject copy];
@@ -110,6 +113,7 @@ static DWORD XPVerifyChangedCertificate(freerdp *, const char *, UINT16, const c
                                         const char *, const char *, const char *, const char *, DWORD);
 static BOOL XPAuthenticate(freerdp *, char **, char **, char **, rdp_auth_reason);
 static int XPLogonErrorInfo(freerdp *, UINT32, UINT32);
+static BOOL XPPresentGatewayMessage(freerdp *, UINT32, BOOL, BOOL, size_t, const WCHAR *);
 static BOOL XPPreConnect(freerdp *);
 static BOOL XPPostConnect(freerdp *);
 static void XPPostDisconnect(freerdp *);
@@ -292,6 +296,8 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     instance->VerifyChangedCertificateEx = XPVerifyChangedCertificate;
     instance->AuthenticateEx = XPAuthenticate;
     instance->LogonErrorInfo = XPLogonErrorInfo;
+    // The common client's default prints the message and reads Y/N from stdin, which a GUI app never answers.
+    instance->PresentGatewayMessage = XPPresentGatewayMessage;
     // freerdp_client_context_new moved the Mac client's connect callbacks here and put the common
     // client's wrappers on the instance, which call these.
     rdpClientContext *cctx = (rdpClientContext *)ctx;
@@ -452,12 +458,12 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     if (!disp || !disp->SendMonitorLayout)
         return NO;
     rdpSettings *settings = _context->settings;
-    // Task 3's mapping: Retina on ⇔ DesktopScaleFactor 200, and then the desktop is in backing pixels.
-    const UINT32 desktopScale = freerdp_settings_get_uint32(settings, FreeRDP_DesktopScaleFactor);
+    // RDPSettingMapping: Retina on ⇔ DesktopScaleFactor 200, and then the desktop is in backing pixels. A size in
+    // desktop pixels (a fixed one) is always at 100%, as at connect.
+    const UINT32 desktopScale = points ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopScaleFactor) : 100;
     const NSSize pixels = points && desktopScale > 100 ? [_view convertSizeToBacking:size] : size;
-    // MS-RDPEDISP 2.2.2.2.1: width even, both within 200–8192.
-    const UINT32 width = MIN(MAX((UINT32)MAX(pixels.width, 0) & ~1u, 200u), 8192u);
-    const UINT32 height = MIN(MAX((UINT32)MAX(pixels.height, 0), 200u), 8192u);
+    UINT32 width, height;
+    XPRDPLayoutSize(pixels, &width, &height);
     if (width == freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth) &&
         height == freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight))
         return YES;
@@ -467,7 +473,7 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     layout.Height = height;
     layout.Orientation = ORIENTATION_LANDSCAPE;
     layout.DesktopScaleFactor = desktopScale;
-    layout.DeviceScaleFactor = freerdp_settings_get_uint32(settings, FreeRDP_DeviceScaleFactor);
+    layout.DeviceScaleFactor = points ? freerdp_settings_get_uint32(settings, FreeRDP_DeviceScaleFactor) : 100;
     return disp->SendMonitorLayout(disp, 1, &layout) == CHANNEL_RC_OK;
 }
 
@@ -569,6 +575,17 @@ static XPRDPConnectionInfo *XPConnectionFrom(rdpSettings *settings) {
             asked();  // on main, never answered
         }];
         done(result == nil);
+    });
+}
+
+- (void)testGatewayMessage:(NSString *)message displayMandatory:(BOOL)display consentMandatory:(BOOL)consent
+                      done:(void (^)(BOOL proceed))done {
+    freerdp *instance = _context ? _context->instance : NULL;
+    NSMutableData *units = [NSMutableData dataWithLength:message.length * sizeof(WCHAR)];
+    [message getCharacters:(unichar *)units.mutableBytes range:NSMakeRange(0, message.length)];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        done(instance && instance->PresentGatewayMessage &&
+             instance->PresentGatewayMessage(instance, GATEWAY_MESSAGE_CONSENT, display, consent, units.length, units.bytes));
     });
 }
 
@@ -690,7 +707,8 @@ static DWORD XPAskAboutCertificate(freerdp *instance, const char *host, UINT16 p
         sha256 = XPString(fingerprint);
     }
     XPRDPCertificate *certificate = [[XPRDPCertificate alloc] initWithHost:XPString(host) port:port subject:XPString(subject)
-                                                                    issuer:XPString(issuer) fingerprintSHA256:sha256 kind:kind];
+                                                                    issuer:XPString(issuer) fingerprintSHA256:sha256 kind:kind
+                                                              hostMismatch:(flags & VERIFY_CERT_FLAG_MISMATCH) != 0];
     NSNumber *trust = [s waitForAnswer:^(id<XPRDPSessionDelegate> delegate, void (^answer)(id)) {
         [delegate session:s decideCertificate:certificate completion:^(BOOL value) {
             answer(@(value));
@@ -753,6 +771,25 @@ static BOOL XPAuthenticate(freerdp *instance, char **username, char **password, 
                     XPReplaceString(password, secret.bytes);
     [s rememberLogin:login secret:secret gateway:gateway];  // reconnect uses what was typed
     return ok;
+}
+
+/// `length` is in bytes. Refuses once stopped, as the other questions do.
+static BOOL XPPresentGatewayMessage(freerdp *instance, UINT32 type, BOOL isDisplayMandatory, BOOL isConsentMandatory,
+                                    size_t length, const WCHAR *message) {
+    if (!isDisplayMandatory && !isConsentMandatory)
+        return YES;
+    XPRDPSession *s = XPSessionFor(instance->context);
+    if (!s)
+        return NO;
+    NSString *text = message ? [[NSString alloc] initWithCharacters:(const unichar *)message length:length / sizeof(WCHAR)] : @"";
+    text = [text stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithRange:NSMakeRange(0, 1)]];  // a trailing NUL
+    const BOOL consent = isConsentMandatory;
+    NSNumber *proceed = [s waitForAnswer:^(id<XPRDPSessionDelegate> delegate, void (^answer)(id)) {
+        [delegate session:s presentGatewayMessage:text needsConsent:consent completion:^(BOOL value) {
+            answer(@(value));
+        }];
+    }];
+    return proceed.boolValue;
 }
 
 static int XPLogonErrorInfo(freerdp *instance, UINT32 data, UINT32 type) {

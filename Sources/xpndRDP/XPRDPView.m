@@ -117,6 +117,10 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
     });
 }
 
+- (void)dealloc {
+    [_clipboardPoll invalidate];
+}
+
 - (void)detachContext {
     [self dropDesktopImage];
     [_drawLock lock];
@@ -140,6 +144,9 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
     if (instance && instance->context)
         (void)freerdp_input_send_focus_in_event(instance->context->input, 0);
     dispatch_async(dispatch_get_main_queue(), ^{
+        // Closed meanwhile: detachContext already ran, and nothing would invalidate a timer started now.
+        if (!self->context)
+            return;
         self->kbdModFlags = 0;
         [self->_clipboardPoll invalidate];
         __weak XPRDPView *weakSelf = self;
@@ -248,14 +255,7 @@ static BOOL XPIsEditShortcut(NSEvent *event) {
         return NO;
     // Not the settings: a redirect frees them on the client thread while main reads (see `desktopPixelSize`).
     const NSSize desktop = self.desktopPixelSize;
-    const UINT32 dw = (UINT32)desktop.width, dh = (UINT32)desktop.height;
-    const NSRect b = [self desktopRectForSize:desktop];
-    if (b.size.width < 1 || b.size.height < 1 || dw == 0 || dh == 0)
-        return NO;
-    const double fx = (p.x - b.origin.x) / b.size.width * dw, fy = (1.0 - (p.y - b.origin.y) / b.size.height) * dh;
-    *x = (UINT16)MIN(MAX(fx, 0.0), (double)(dw - 1));
-    *y = (UINT16)MIN(MAX(fy, 0.0), (double)(dh - 1));
-    return YES;
+    return XPRDPDesktopPoint(p, [self desktopRectForSize:desktop], desktop, x, y);
 }
 
 - (BOOL)desktopPointForEvent:(NSEvent *)event x:(UINT16 *)x y:(UINT16 *)y {

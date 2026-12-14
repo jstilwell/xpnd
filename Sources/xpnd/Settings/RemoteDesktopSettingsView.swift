@@ -21,7 +21,9 @@ struct RemoteDesktopSettingsView: View {
         }
         .confirmationDialog("Clear every drop folder?", isPresented: $confirmingClear) {
             Button("Clear now", role: .destructive) {
-                do { try RDPDropFolder.clearAll(); clearProblem = nil } catch { clearProblem = "Couldn't clear the drop folders." }
+                Task {
+                    do { try await RDPDropFolder.clearAllInTurn(); clearProblem = nil } catch { clearProblem = "Couldn't clear the drop folders." }
+                }
             }
         } message: {
             Text("This deletes every connection's drop folder, including files Windows saved there. It can't be undone.")

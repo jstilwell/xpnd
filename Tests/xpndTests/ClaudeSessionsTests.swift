@@ -111,16 +111,16 @@ struct ClaudeSessionsTests {
         let name = id.uuidString.lowercased()
         try FileManager.default.createDirectory(at: projects.appending(path: name), withIntermediateDirectories: true)
         var trashed: [String] = []
-        try ClaudeSessions.trash(id, folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0.lastPathComponent) }
+        try ClaudeSessions.trash([id], folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0.lastPathComponent) }
         #expect(trashed.sorted() == [name, "\(name).jsonl"])
         trashed = []
-        try ClaudeSessions.trash(other, folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0.lastPathComponent) }
+        try ClaudeSessions.trash([other], folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0.lastPathComponent) }
         #expect(trashed == ["\(other.uuidString.lowercased()).jsonl"])
     }
 
     @Test func trashOfMissingFileDoesNothing() throws {
         var trashed: [URL] = []
-        try ClaudeSessions.trash(UUID(), folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0) }
+        try ClaudeSessions.trash([UUID()], folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0) }
         #expect(trashed.isEmpty)
     }
 
@@ -129,7 +129,7 @@ struct ClaudeSessionsTests {
         #expect(list().map(\.isOpen) == [false])
         try running(id, pid: 5)
         var trashed: [URL] = []
-        try ClaudeSessions.trash(id, folder: folder, root: root, isAlive: { $0 == 5 }) { trashed.append($0) }
+        try ClaudeSessions.trash([id], folder: folder, root: root, isAlive: { $0 == 5 }) { trashed.append($0) }
         #expect(trashed.isEmpty)
     }
 
@@ -144,20 +144,20 @@ struct ClaudeSessionsTests {
                                                    withDestinationURL: elsewhere.appending(path: "file.jsonl"))
         try FileManager.default.createSymbolicLink(at: projects.appending(path: name), withDestinationURL: elsewhere)
         var trashed: [URL] = []
-        try ClaudeSessions.trash(id, folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0) }
+        try ClaudeSessions.trash([id], folder: folder, root: root, isAlive: { _ in false }) { trashed.append($0) }
         #expect(trashed.isEmpty)
         #expect(list().isEmpty)
     }
 
-    @Test func trashAllSparesOpen() throws {
+    /// Clear All passes what the panel listed as closed; one opened since is still spared.
+    @Test func trashingSeveralSparesOneOpenedSince() throws {
         let open = try session([Self.userLine])
-        try session([Self.userLine])
-        try session([Self.userLine])
+        let a = try session([Self.userLine])
+        let b = try session([Self.userLine])
         try running(open, pid: 7)
         var trashed: [String] = []
-        let count = try ClaudeSessions.trashAll(folder: folder, root: root, isAlive: { $0 == 7 }) { trashed.append($0.lastPathComponent) }
-        #expect(count == 2)
-        #expect(!trashed.contains("\(open.uuidString.lowercased()).jsonl"))
+        try ClaudeSessions.trash([open, a, b], folder: folder, root: root, isAlive: { $0 == 7 }) { trashed.append($0.lastPathComponent) }
+        #expect(Set(trashed) == Set([a, b].map { "\($0.uuidString.lowercased()).jsonl" }))
     }
 
     @Test func commands() {

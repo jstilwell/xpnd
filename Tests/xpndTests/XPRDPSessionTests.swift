@@ -15,6 +15,11 @@ import xpndRDP
     }
     func session(_ s: XPRDPSession, didDisconnectWithErrorName errorName: String?) { calls.append("disconnect") }
     func sessionDidConnect(_ s: XPRDPSession) { calls.append("connect") }
+    /// What the gateway message sheet answers.
+    var agrees = false
+    func session(_ s: XPRDPSession, presentGatewayMessage message: String, needsConsent: Bool, completion: @escaping (Bool) -> Void) {
+        calls.append("gateway \(needsConsent ? "consent" : "notice"): \(message)"); completion(agrees)
+    }
 }
 
 /// Nothing here connects: `prepare` builds the context and applies settings without a client thread.
@@ -142,6 +147,28 @@ struct XPRDPSessionTests {
         withExtendedLifetime(delegate) {}
     }
 
+    /// FreeRDP's own default reads Y/N from stdin, which a GUI app never answers, so a consent gateway always failed.
+    @MainActor @Test func gatewayMessageAsksTheSheet() async {
+        let delegate = FakeDelegate()
+        let s = XPRDPSession(settings: [], password: "", gatewayPassword: nil, delegate: delegate)
+        #expect(s.prepare())
+        func ask(display: Bool, consent: Bool) async -> Bool {
+            await withCheckedContinuation { continuation in
+                s.testGatewayMessage("Policy\u{0}", displayMandatory: display, consentMandatory: consent) { @Sendable in
+                    continuation.resume(returning: $0)
+                }
+            }
+        }
+        delegate.agrees = true
+        #expect(await ask(display: true, consent: true))
+        delegate.agrees = false
+        #expect(await !ask(display: true, consent: true))
+        #expect(await !ask(display: true, consent: false)) // Cancel on a notice ends the connect too
+        #expect(await ask(display: false, consent: false)) // nothing that must be shown: no sheet
+        #expect(delegate.calls == ["gateway consent: Policy", "gateway consent: Policy", "gateway notice: Policy"])
+        s.stop()
+    }
+
     @MainActor @Test func unknownSettingNameFailsPrepare() {
         let s = XPRDPSession(settings: [["FreeRDP_NoSuchSetting", "1"]], password: "p", gatewayPassword: nil, delegate: FakeDelegate())
         #expect(!s.prepare())
@@ -243,6 +270,36 @@ struct XPRDPSessionTests {
         let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
         #expect(XPRDPFitRect(desktop: .zero, in: bounds) == bounds)
         #expect(XPRDPFitRect(desktop: CGSize(width: 1600, height: 1200), in: bounds) == bounds)  // same aspect: no letterbox
+    }
+
+    /// A 1000 × 500 desktop letterboxed into a 1000 × 600 view, y up: 50 pt bars above and below.
+    @Test func aClickMapsIntoTheDrawnDesktop() {
+        let drawn = XPRDPFitRect(desktop: CGSize(width: 1000, height: 500), in: CGRect(x: 0, y: 0, width: 1000, height: 600))
+        func point(_ x: CGFloat, _ y: CGFloat) -> [UInt16]? {
+            var px: UInt16 = 0, py: UInt16 = 0
+            return XPRDPDesktopPoint(CGPoint(x: x, y: y), drawn: drawn, desktop: CGSize(width: 1000, height: 500), x: &px, y: &py)
+                ? [px, py] : nil
+        }
+        #expect(point(0, 549) == [0, 1])     // the image's top left: rows run top down
+        #expect(point(500, 300) == [500, 250])
+        #expect(point(999, 51) == [999, 499])
+        #expect(point(500, 590) == [500, 0])   // the top bar clamps to the first row
+        #expect(point(-20, 10) == [0, 499])    // outside the view, to the nearest corner
+        var px: UInt16 = 7, py: UInt16 = 7
+        #expect(!XPRDPDesktopPoint(.zero, drawn: drawn, desktop: .zero, x: &px, y: &py))
+        #expect(px == 7 && py == 7)
+    }
+
+    @Test func aLayoutSizeIsEvenAndInRange() {
+        func size(_ w: CGFloat, _ h: CGFloat) -> [UInt32] {
+            var width: UInt32 = 0, height: UInt32 = 0
+            XPRDPLayoutSize(CGSize(width: w, height: h), width: &width, height: &height)
+            return [width, height]
+        }
+        #expect(size(1281, 721) == [1280, 721]) // Windows refuses an odd width
+        #expect(size(100, 50) == [200, 200])
+        #expect(size(10000, 9000) == [8192, 8192])
+        #expect(size(-5, 300) == [200, 300])
     }
 
     @Test func clipboardFilterHidesConcealedItems() {

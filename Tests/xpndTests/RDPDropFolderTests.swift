@@ -157,8 +157,16 @@ import xpndRDP
         try await inTemp { dir in
             let id = UUID()
             _ = try await RDPDropFolder.copyInTurn([try file("a.txt", in: dir)], folder: RDPDropFolder.url(for: id))
-            await RDPDropFolder.clearInTurn(folder: RDPDropFolder.url(for: id))
+            try await RDPDropFolder.clearInTurn(folder: RDPDropFolder.url(for: id))
             #expect(!FileManager.default.fileExists(atPath: RDPDropFolder.url(for: id).path))
+        }
+    }
+
+    @Test func clearAllInTurnRemovesEveryFolder() async throws {
+        try await inTemp { dir in
+            _ = try await RDPDropFolder.copyInTurn([try file("a.txt", in: dir)], folder: RDPDropFolder.url(for: UUID()))
+            try await RDPDropFolder.clearAllInTurn()
+            #expect(!FileManager.default.fileExists(atPath: RDPDropFolder.root.path))
         }
     }
 

@@ -36,6 +36,9 @@ struct SnippetLibrary: Hashable, Sendable {
         groups.filter(\.enabled).flatMap(\.snippets).filter(\.enabled)
     }
 
+    /// Every snippet's keyword, disabled ones included: none of them can go to a connection.
+    var keywords: Set<String> { Set(groups.flatMap(\.snippets).map(\.keyword)) }
+
     /// Includes disabled snippets, so helpers used only via `#{combo:}` can stay off.
     func snippet(keyword: String) -> Snippet? {
         groups.lazy.flatMap(\.snippets).first { $0.keyword == keyword }

@@ -85,25 +85,20 @@ enum ClaudeSessions {
         })
     }
 
-    /// Hands the session's file, and its folder of the same name if there is one, to `trash`: never a symbolic link,
-    /// and nothing while the session is running, checked now rather than when the list was read.
-    static func trash(_ id: UUID, folder: String, root: URL, isAlive: (pid_t) -> Bool, using trash: (URL) throws -> Void) throws {
-        guard !openIDs(root: root, isAlive: isAlive).contains(id) else { return }
+    /// Hands each session's file, and its folder of the same name if there is one, to `trash`: never a symbolic link,
+    /// and nothing for a session running now, checked here rather than when the list was read.
+    static func trash(_ ids: [UUID], folder: String, root: URL, isAlive: (pid_t) -> Bool, using trash: (URL) throws -> Void) throws {
+        let open = openIDs(root: root, isAlive: isAlive)
         let projects = projectFolder(for: folder, root: root)
-        let name = id.uuidString.lowercased()
         let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]
-        // Resource values describe a link itself, not what it points to.
-        let file = projects.appending(path: "\(name).jsonl", directoryHint: .notDirectory)
-        if let v = try? file.resourceValues(forKeys: keys), v.isSymbolicLink != true, v.isRegularFile == true { try trash(file) }
-        let directory = projects.appending(path: name, directoryHint: .notDirectory)
-        if let v = try? directory.resourceValues(forKeys: keys), v.isSymbolicLink != true, v.isDirectory == true { try trash(directory) }
-    }
-
-    /// Trashes every listed session that isn't open; returns how many.
-    static func trashAll(folder: String, root: URL, isAlive: (pid_t) -> Bool, using trash: (URL) throws -> Void) throws -> Int {
-        let closed = list(folder: folder, root: root, isAlive: isAlive).filter { !$0.isOpen }
-        for session in closed { try self.trash(session.id, folder: folder, root: root, isAlive: isAlive, using: trash) }
-        return closed.count
+        for id in ids where !open.contains(id) {
+            let name = id.uuidString.lowercased()
+            // Resource values describe a link itself, not what it points to.
+            let file = projects.appending(path: "\(name).jsonl", directoryHint: .notDirectory)
+            if let v = try? file.resourceValues(forKeys: keys), v.isSymbolicLink != true, v.isRegularFile == true { try trash(file) }
+            let directory = projects.appending(path: name, directoryHint: .notDirectory)
+            if let v = try? directory.resourceValues(forKeys: keys), v.isSymbolicLink != true, v.isDirectory == true { try trash(directory) }
+        }
     }
 
     /// The line typed into the tab's shell: only these two, with an id that parsed as a UUID.

@@ -336,7 +336,7 @@ private struct ConnectionImportExport: View {
     /// Takes off strings snippets use, then asks about conflicts or goes straight to the preview.
     private func stage(_ library: ConnectionLibrary, notes: [String]) {
         self.notes = notes
-        let (kept, taken) = ConnectionImport.removing(Set(snippets.library.groups.flatMap(\.snippets).map(\.keyword)), from: library)
+        let (kept, taken) = ConnectionImport.removing(snippets.library.keywords, from: library)
         self.taken = taken
         incoming = kept
         conflicts = ConnectionImport.conflicts(incoming: kept, existing: store.library)

@@ -33,6 +33,8 @@ import GhosttyKit
     /// process on top of the app's own.
     init?(runtime: GhosttyRuntime, command: String?, workingDirectory: String? = nil, environment: [String: String]) {
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        // A change made while no tab was on screen reached no surface's `apply`, so the shared config may be behind.
+        runtime.apply(AppSettings.shared.builtInTerminal)
         guard let app = runtime.app else { return nil }
         runtime.register(self, at: pointer)
         var config = ghostty_surface_config_new()

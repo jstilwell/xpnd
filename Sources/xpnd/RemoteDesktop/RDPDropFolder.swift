@@ -101,18 +101,22 @@ enum RDPDropFolder {
 
     /// `clear` on the copy queue: after any copy already queued (which would make the folder again), and off the
     /// main thread, since a big folder or a slow disk takes a while.
-    static func clearInTurn(folder: URL) async {
-        await withCheckedContinuation { continuation in
-            copies.async {
-                try? clear(folder: folder)
-                continuation.resume()
-            }
+    static func clearInTurn(folder: URL) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            copies.async { continuation.resume(with: Result { try clear(folder: folder) }) }
         }
     }
 
     static func clearAll() throws {
         guard FileManager.default.fileExists(atPath: root.path) else { return }
         try FileManager.default.removeItem(at: root)
+    }
+
+    /// `clearAll` on the copy queue, as `clearInTurn`.
+    static func clearAllInTurn() async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            copies.async { continuation.resume(with: Result { try clearAll() }) }
+        }
     }
 
     static func shouldClear(policy: DropFolderCleanup, lastUse: Date?, now: Date, disconnecting: Bool) -> Bool {

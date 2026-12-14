@@ -63,7 +63,7 @@ struct RDPConnectionInfo: Equatable {
     func dropFolderCount() -> Int
     /// Off the main thread: a big file from a NAS would otherwise freeze every tab and snippet expansion.
     func copyIntoDropFolder(_ urls: [URL]) async throws -> RDPDropFolder.CopyResult
-    func clearDropFolder() throws
+    func clearDropFolder() async throws
     func revealDropFolder()
     /// False when it couldn't be saved.
     func saveDisplayAsDefault(_ display: RDPOptions.Display) -> Bool
@@ -92,6 +92,8 @@ struct RDPConnectionInfo: Equatable {
     @ObservationIgnored private var latestPaste = 0
     /// The latest notch drop's copy. Internal for tests, which await it.
     @ObservationIgnored private(set) var copying: Task<Void, Never>?
+    /// The user's Clear: queued behind any copy, so a copy that's still running can't land in the cleared folder.
+    @ObservationIgnored private(set) var clearing: Task<Void, Never>?
 
     init(actions: any RDPNotchActions) {
         self.actions = actions
@@ -210,8 +212,10 @@ struct RDPConnectionInfo: Equatable {
     }
 
     func clearDropFolder() {
-        do { try actions?.clearDropFolder() } catch { notice = "Couldn't clear the drop folder." }
-        dropCount = actions?.dropFolderCount() ?? 0
+        clearing = Task { [weak self, weak actions] in
+            do { try await actions?.clearDropFolder() } catch { self?.notice = "Couldn't clear the drop folder." }
+            self?.dropCount = actions?.dropFolderCount() ?? 0
+        }
         actions?.restoreFocus()
     }
 

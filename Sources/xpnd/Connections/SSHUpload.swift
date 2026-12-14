@@ -15,8 +15,11 @@ enum SSHUpload {
     }
 
     /// `command` as the master of `socket`: first, since ssh keeps the first value it's given for an option.
+    /// `ControlPersist=no` beats a `ControlPersist` in the user's ssh config, which would keep the login alive in the
+    /// background after the tab, where a later ssh in the same shell tab would look like it owns the socket.
     static func multiplexed(_ command: SSHCommand, socket: String) -> SSHCommand {
-        SSHCommand(arguments: Array(command.arguments.prefix(1)) + ["-M", "-S", socket] + command.arguments.dropFirst())
+        SSHCommand(arguments: Array(command.arguments.prefix(1)) + ["-M", "-S", socket, "-o", "ControlPersist=no"]
+            + command.arguments.dropFirst())
     }
 
     /// ssh's arguments for another shell on the server a tab is logged in to, over that tab's `socket` (the shell

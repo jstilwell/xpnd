@@ -431,3 +431,18 @@ import xpndRDP
         #expect(fake.calls.last == "size 1280x720")
     }
 }
+
+struct RDPCertificatePromptTests {
+    private func prompt(_ kind: XPRDPCertificateKind, mismatch: Bool) -> RDPCertificatePrompt {
+        RDPCertificatePrompt(certificate: XPRDPCertificate(
+            host: "pc.corp", port: 3389, subject: "CN=other", issuer: "CN=CA", fingerprintSHA256: "aa", kind: kind,
+            hostMismatch: mismatch)) { _ in }
+    }
+
+    /// A certificate for another name is what an interceptor with a CA-valid certificate shows: never one Return trusts.
+    @MainActor @Test func aCertificateForAnotherHostWarns() {
+        #expect(!prompt(.unknown, mismatch: false).warns)
+        #expect(prompt(.unknown, mismatch: true).warns)
+        #expect(prompt(.changed, mismatch: false).warns)
+    }
+}

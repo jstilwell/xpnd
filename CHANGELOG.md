@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.20.0 - 12-14-2026
+
+### Changed
+- About xpnd links to www.xpnd.dev and the support address, contact@xpnd.dev, and its copyright names Jesse.ID.
+- Deleting a connection that other connections use as their jump host, or a folder holding one, asks first and says how many would stop connecting.
+
+### Fixed
+- Resume in the past sessions panel no longer opens a second copy of a Claude session that opened in another tab after the list was read.
+- Undoing a snippet import no longer removes an empty group you had before the import and renamed since.
+- Importing a connections export into a Mac that already has those connections no longer adds a second copy of each one that hasn't changed.
+- Removing a Choice variable's option while typing in it no longer risks quitting xpnd, or writing what you typed into the option below.
+- A remote desktop's Clear, and Settings → Remote Desktop → Clear now, wait for a copy into the drop folder that's still running and no longer hold up xpnd while a big folder is deleted.
+- While "As root" in the Files drawer waits for its sudo password, other tabs' idle file sessions still close, so `exit` in those tabs ends them.
+- Past sessions' Clear All moves to the Trash just the sessions its question counted, without reading the folder again first, which could hold up xpnd for seconds in a folder with many sessions.
+- A remote desktop with a fixed size (such as 1920 × 1080) on a Retina Mac gets that whole workspace. Before, Windows scaled it to 200%, which left half the width and height. Retina resolution applies to Fit.
+- Importing `~/.ssh/config` makes a connection for every name on a `Host` line, not just the first; keeps a pattern that shares a line with a name (`Host bastion *.corp`), so the hosts it covers still get its settings; makes one connection for a name on two `Host` lines; and drops a trailing `# comment` from a value, as ssh does.
+- Importing connections asks before an imported connection takes a string a folder gets from its name (`;prod` for "Prod"), as it already did for strings you typed.
+- A built-in terminal setting (font, theme, and so on), or a switch between light and dark, made while no tab was showing now applies to the next tab you open.
+- Skipping a file that's already on the server, after a slow answer, no longer stops the rest of a Files drawer upload with "The connection is no longer up."
+- Opening a file in the Files drawer whose server reports an impossibly large size no longer quits xpnd.
+- A remote desktop's certificate that names another host than the one you're connecting to is shown as a warning, and Return no longer trusts it.
+- A remote desktop through an RD Gateway that shows a logon message, or asks you to agree to a policy, shows it in a sheet. Before, the connect failed without showing it.
+- An SSH tab's login ends with the tab even when your ssh config has `ControlPersist`, so a later `ssh` typed in the same shell tab never gets drops or the Files drawer meant for the first server.
+
 ## 0.19.0 - 12-11-2026
 
 ### Added
