@@ -183,10 +183,10 @@ private let sudo = ref("sudo", .password)
             recordRecent: { [unowned self] in recorded.append($0) })
     }
 
-    func connect(_ connection: Connection, typedInto target: pid_t? = terminalPID, deleting: Int = 0, sudo: Bool = false,
+    func connect(_ connection: Connection, typedInto target: pid_t? = terminalPID, sudo: Bool = false,
                  preferBuiltIn: Bool = false, newTab: Bool = false) async {
         let service = service()
-        await service.connect(connection.id, typedInto: target, deletingCharacters: deleting, sudo: sudo, preferBuiltIn: preferBuiltIn,
+        await service.connect(connection.id, typedInto: target, sudo: sudo, preferBuiltIn: preferBuiltIn,
                               newTab: newTab)
         await service.passwordPhase?.value
         await service.tabPhase?.value
@@ -228,20 +228,6 @@ struct ConnectionServiceTests {
         try h.writeKey(key)
         await h.connect(aws)
         #expect(h.log.events == (try h.typed(aws)))
-    }
-
-    @Test func deletesTheTypedStringRightBeforeTyping() async throws {
-        let aws = Connection(name: "aws", host: "54.1.2.3", credential: key)
-        let h = try Harness(aws)
-        try h.writeKey(key)
-        await h.connect(aws, deleting: 4)
-        #expect(h.log.events == ["backspace x4"] + (try h.typed(aws)))
-        // With no terminal in front the string sits in whatever app it was typed in, so it is deleted there too.
-        let launched = try Harness(aws)
-        launched.front = inSafari
-        try launched.writeKey(key)
-        await launched.connect(aws, typedInto: otherPID, deleting: 4)
-        #expect(launched.log.events.first == "backspace x4")
     }
 
     @Test func passwordLoginCopiesAfterTyping() async throws {
@@ -657,15 +643,13 @@ struct ConnectionServiceTests {
     }
 
     /// The tab says so too; a password copied for an external terminal only gets the HUD (see loginThenSudo).
-    /// A pick may run in the shell you're in; a typed string's deletes are CGEvents still in flight, and Duplicate asks
-    /// for a tab, so neither may.
+    /// A pick may run in the shell you're in; a typed string and Duplicate ask for a tab, so neither may.
     @Test func onlyAPickMayRunInTheCurrentShell() async throws {
         let aws = Connection(name: "aws", host: "54.1.2.3")
         let h = try Harness(aws)
         await h.connect(aws, typedInto: nil, preferBuiltIn: true)
-        await h.connect(aws, typedInto: nil, deleting: 4, preferBuiltIn: true)
         await h.connect(aws, typedInto: nil, preferBuiltIn: true, newTab: true)
-        #expect(h.mayReuse == [true, false, false])
+        #expect(h.mayReuse == [true, false])
     }
 
     @Test func builtInTabShowsTheSudoCopyInTheTab() async throws {
@@ -808,11 +792,11 @@ struct ConnectionServiceTests {
         #expect(h.opened.isEmpty)
     }
 
-    @Test func rdpDeletesTheTypedStringAndGuardsTheFrontApp() async throws {
+    @Test func rdpGuardsTheFrontApp() async throws {
         let win = Connection(name: "win", type: .rdp, host: "win.example", credential: login)
         let h = try Harness(win)
-        await h.connect(win, deleting: 3, sudo: true)
-        #expect(h.log.events == ["backspace x3", "password login", "tab win (remoteDesktop)"])
+        await h.connect(win, sudo: true)
+        #expect(h.log.events == ["password login", "tab win (remoteDesktop)"])
         let moved = try Harness(win)
         moved.front = inSafari
         await moved.connect(win)

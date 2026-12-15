@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.22.1 - Unreleased
+
+### Fixed
+- Typing a folder's string, such as `;lan`, removes it from the terminal before the folder's menu opens, so closing the menu without picking leaves nothing behind.
+- With "Open connections in a new tab" off, typing a connection's string in a built-in shell opens it in a tab of its own, as documented, instead of running in that shell.
+
 ## 0.22.0 - 12-15-2026
 
 ### Added

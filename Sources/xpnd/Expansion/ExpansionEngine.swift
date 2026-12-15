@@ -1,14 +1,15 @@
 import Foundation
 
 /// Turns typed keys into expansions: matches the typing buffer against the library, evaluates the
-/// snippet, then plays it. A connection string deletes itself and hands off to `onActivate`; a folder
-/// string hands off undeleted, because its quick menu becomes the key window and keystrokes posted
-/// just before that land in the panel. The count tells the caller what to delete on pick.
+/// snippet, then plays it. A connection or folder string deletes itself and hands off to `onActivate`.
 /// Only one expansion or connection action runs at a time. Never log the buffer or any text.
 @MainActor final class ExpansionEngine {
     /// Tuning value: lets the keyword's last keystroke, which the listen-only tap sees before the
     /// target app does, land there before the backspaces that delete it.
     static let typedKeywordSettle: Duration = .milliseconds(20)
+    /// Tuning value: lets a folder string's backspaces reach the app before the quick menu becomes the key
+    /// window, which would swallow them.
+    static let folderDeleteSettle: Duration = .milliseconds(100)
     /// How many characters typed during an expansion are kept and typed again after it.
     static let keptLimit = 64
 
@@ -34,7 +35,7 @@ import Foundation
     private let makeContext: @MainActor (ExpansionTrigger) -> any EvaluationContext
     private let notify: @MainActor (String) -> Void
     private let frontmostPID: @MainActor () -> pid_t?
-    private let onActivate: @MainActor (ActivationTarget, pid_t?, _ typedCharacters: Int) async -> Void
+    private let onActivate: @MainActor (ActivationTarget, pid_t?) async -> Void
 
     /// The libraries `activations` and `candidates` were built from, as the stores last returned them: once an equal
     /// value is adopted, later compares share its storage and return at once instead of comparing every snippet's text
@@ -53,7 +54,7 @@ import Foundation
         makeContext: @escaping @MainActor (ExpansionTrigger) -> any EvaluationContext,
         notify: @escaping @MainActor (String) -> Void,
         frontmostPID: @escaping @MainActor () -> pid_t?,
-        onActivate: @escaping @MainActor (ActivationTarget, pid_t?, _ typedCharacters: Int) async -> Void
+        onActivate: @escaping @MainActor (ActivationTarget, pid_t?) async -> Void
     ) {
         self.store = store
         self.connections = connections
@@ -238,11 +239,10 @@ import Foundation
         defer { isExpanding = false }
         do throws(ExpansionError) {
             guard frontmostPID() == target else { throw .targetAppChanged }
-            if case .connection = action {
-                try await player.play([], deletingCharacters: deletingCharacters)
-                guard frontmostPID() == target else { throw .targetAppChanged }
-            }
-            await onActivate(action, target, deletingCharacters)
+            try await player.play([], deletingCharacters: deletingCharacters)
+            if case .folder = action { try? await Task.sleep(for: Self.folderDeleteSettle) }
+            guard frontmostPID() == target else { throw .targetAppChanged }
+            await onActivate(action, target)
         } catch {
             notify(error.message)
         }

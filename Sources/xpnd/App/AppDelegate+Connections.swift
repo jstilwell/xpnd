@@ -31,14 +31,14 @@ extension AppDelegate {
 
     var keysDirectory: URL { ConnectionStore.defaultURL.deletingLastPathComponent().appending(path: "keys") }
 
-    /// A typed activation string, already inside the engine's claim. `typed`: characters of a folder
-    /// string still in the app, deleted when a row is picked (Esc leaves them, like a cancelled form).
-    func activate(_ target: ActivationTarget, typedInto pid: pid_t?, typed: Int) async {
+    /// A typed activation string, already deleted and inside the engine's claim. `newTab`: a typed string never
+    /// connects in the selected shell, where a connection's deletes may still be on their way.
+    func activate(_ target: ActivationTarget, typedInto pid: pid_t?) async {
         let library = connections.library
         switch target {
         case .connection(let id):
             guard library.connection(id) != nil else { return hud.flash("That connection no longer exists.") }
-            await service.connect(id, typedInto: pid, preferBuiltIn: mainWindow?.terminalHasFocus == true)
+            await service.connect(id, typedInto: pid, preferBuiltIn: mainWindow?.terminalHasFocus == true, newTab: true)
         case .folder(let id):
             guard library.folder(id) != nil else { return hud.flash("That folder no longer exists.") }
             let preferBuiltIn = mainWindow?.terminalHasFocus == true
@@ -46,18 +46,18 @@ extension AppDelegate {
                 folder: id, library: library,
                 onOpenApp: { [weak self] in self?.showMainWindow(selecting: .folder(id)) },
                 connect: { [weak self] connection, pid, sudo in
-                    await self?.connectExclusively(connection, from: pid, deleting: typed, sudo: sudo, preferBuiltIn: preferBuiltIn)
+                    await self?.connectExclusively(connection, from: pid, sudo: sudo, preferBuiltIn: preferBuiltIn, newTab: true)
                 }
             )
         }
     }
 
     /// For the quick menu, the launcher and the main window. `pid`: the app to guard, nil for none.
-    func connectExclusively(_ id: Connection.ID, from pid: pid_t?, deleting: Int = 0, sudo: Bool = false,
+    func connectExclusively(_ id: Connection.ID, from pid: pid_t?, sudo: Bool = false,
                            preferBuiltIn: Bool = false, newTab: Bool = false) async {
         let service = service
         guard await engine.exclusive({
-            await service?.connect(id, typedInto: pid, deletingCharacters: deleting, sudo: sudo, preferBuiltIn: preferBuiltIn, newTab: newTab)
+            await service?.connect(id, typedInto: pid, sudo: sudo, preferBuiltIn: preferBuiltIn, newTab: newTab)
         }) else {
             return hud.flash(ExpansionError.busy.message)
         }
