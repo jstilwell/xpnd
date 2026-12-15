@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.22.0 - 12-15-2026
 
 ### Added
 - A copy in a built-in terminal shows how many characters were copied, at the terminal's bottom right, for two seconds. That includes copies made by programs in it, such as tmux or vim.
