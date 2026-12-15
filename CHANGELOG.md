@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.22.1 - Unreleased
+## 0.22.1 - 12-15-2026
 
 ### Fixed
 - Typing a folder's string, such as `;lan`, removes it from the terminal before the folder's menu opens, so closing the menu without picking leaves nothing behind.
