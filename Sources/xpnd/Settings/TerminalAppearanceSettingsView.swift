@@ -86,7 +86,7 @@ struct TerminalAppearanceSettingsView: View {
                     // Only how it looks: the Terminal pane's choices stay.
                     restored.scrollback = behavior.scrollback
                     restored.optionAsAlt = behavior.optionAsAlt
-                    restored.copyOnSelect = behavior.copyOnSelect
+                    restored.copiesSelection = behavior.copiesSelection
                     restored.hideMouseWhileTyping = behavior.hideMouseWhileTyping
                     restored.pasteProtection = behavior.pasteProtection
                     restored.showPastedImages = behavior.showPastedImages
