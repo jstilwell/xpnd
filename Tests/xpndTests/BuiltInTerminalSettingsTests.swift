@@ -32,6 +32,15 @@ struct BuiltInTerminalSettingsTests {
         #expect(try JSONDecoder().decode(BuiltInTerminalSettings.self, from: JSONEncoder().encode(s)) == s)
     }
 
+    /// Every stored value has the old key's false, chosen or not, so it can't be told from the old default.
+    @Test func oldCopyOnSelectIsIgnored() throws {
+        let old = #"{"fontSize":13,"copyOnSelect":false}"#
+        #expect(try JSONDecoder().decode(BuiltInTerminalSettings.self, from: Data(old.utf8)).copiesSelection)
+        var s = BuiltInTerminalSettings.standard
+        s.copiesSelection = false
+        #expect(try JSONDecoder().decode(BuiltInTerminalSettings.self, from: JSONEncoder().encode(s)) == s)
+    }
+
     @Test func startFolderAndLaunchTabRoundTrip() throws {
         var s = BuiltInTerminalSettings.standard
         s.startDirectory = "/tmp"

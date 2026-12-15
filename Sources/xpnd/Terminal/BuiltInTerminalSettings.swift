@@ -26,7 +26,8 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
     /// Space around the text, in points.
     var padding = 4
     var optionAsAlt = OptionAsAlt.automatic
-    var copyOnSelect = false
+    /// Selecting text copies it. A new key (0.22.0), so the default reached everyone; the old `copyOnSelect` isn't read.
+    var copiesSelection = true
     var hideMouseWhileTyping = false
     /// Asks before pasting text with a newline, which a shell would run.
     var pasteProtection = true
@@ -71,7 +72,7 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
         lineHeight = try c.decodeIfPresent(Int.self, forKey: .lineHeight) ?? s.lineHeight
         padding = try c.decodeIfPresent(Int.self, forKey: .padding) ?? s.padding
         optionAsAlt = try c.decodeIfPresent(OptionAsAlt.self, forKey: .optionAsAlt) ?? s.optionAsAlt
-        copyOnSelect = try c.decodeIfPresent(Bool.self, forKey: .copyOnSelect) ?? s.copyOnSelect
+        copiesSelection = try c.decodeIfPresent(Bool.self, forKey: .copiesSelection) ?? s.copiesSelection
         hideMouseWhileTyping = try c.decodeIfPresent(Bool.self, forKey: .hideMouseWhileTyping) ?? s.hideMouseWhileTyping
         pasteProtection = try c.decodeIfPresent(Bool.self, forKey: .pasteProtection) ?? s.pasteProtection
         showPastedImages = try c.decodeIfPresent(Bool.self, forKey: .showPastedImages) ?? s.showPastedImages

@@ -83,7 +83,7 @@ struct TerminalSettingsView: View {
                     Text("Right key").tag(BuiltInTerminalSettings.OptionAsAlt.right)
                     Text("Never").tag(BuiltInTerminalSettings.OptionAsAlt.off)
                 }
-                Toggle("Copy selected text", isOn: $settings.builtInTerminal.copyOnSelect)
+                Toggle("Copy selected text", isOn: $settings.builtInTerminal.copiesSelection)
                 Toggle("Hide the pointer while typing", isOn: $settings.builtInTerminal.hideMouseWhileTyping)
                 VStack(alignment: .leading) {
                     Toggle("Ask before pasting several lines", isOn: $settings.builtInTerminal.pasteProtection)

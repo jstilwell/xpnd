@@ -130,7 +130,8 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   copy, paste, select all, font size, clear and scrolling), and it answers libghostty's callbacks (paste, copy,
   child exited, cursor shape, scrollbar, web links only). `GhosttySurfaceView` is a surface's NSView (keys, input
   methods, mouse; trimmed from Ghostty's own), inside a `GhosttyScrollView`: the host's `view`, with an `NSScroller`
-  beside the surface (libghostty owns the surface's layer) that sends `scroll_to_row:N`; `TerminalHost.focusView` is
+  beside the surface (libghostty owns the surface's layer) that sends `scroll_to_row:N`, and the "Copied 42 characters"
+  label (`GhosttySurfaceView.onCopy`, after every clipboard write: ⌘C, a selection, OSC 52); `TerminalHost.focusView` is
   the surface. `GhosttyTerminalHost` starts a surface whose command is the fixed
   `SSHExec.command`: libghostty runs every command through `login(1)` and `bash -c`, and login reports 0 whatever
   happened, so the command starts xpnd itself with `--ssh-exec` (`main.swift`), which reads ssh's argv from the

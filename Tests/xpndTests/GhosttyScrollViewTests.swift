@@ -26,4 +26,10 @@ struct GhosttyScrollViewTests {
         #expect(GhosttyScrollView.row(for: .knob, value: 0.5, bar: full) == nil)
         #expect(GhosttyScrollView.row(for: .noPart, value: 0.5, bar: bar) == nil)
     }
+
+    @Test func copiedTextCountsCharacters() {
+        #expect(GhosttyScrollView.copiedText(1) == "Copied 1 character")
+        #expect(GhosttyScrollView.copiedText(42) == "Copied 42 characters")
+        #expect(GhosttyScrollView.copiedText(1234) == "Copied \(1234.formatted()) characters")
+    }
 }

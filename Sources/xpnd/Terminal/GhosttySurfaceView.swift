@@ -12,6 +12,8 @@ import GhosttyKit
     /// libghostty's scrollbar: `total` rows of scrollback and screen, `len` of them shown from row `offset` down.
     struct Scrollbar: Equatable, Sendable { var total, offset, len: UInt64 }
     var onScrollbar: ((Scrollbar) -> Void)?
+    /// Text went from this terminal to the clipboard: how many characters, never the text.
+    var onCopy: ((Int) -> Void)?
     /// A ⌘V with no text on the clipboard: true when it took the clipboard's image. Unset, such a paste pastes nothing.
     var onPasteImage: ((NSPasteboard) -> Bool)?
     /// The title the program set (OSC 0/2), cleaned (`AgentWatch.cleanTitle`); nil for none.

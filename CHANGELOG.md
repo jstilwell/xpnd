@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.22.0 - 12-15-2026
+
+### Added
+- A copy in a built-in terminal shows how many characters were copied, at the terminal's bottom right, for two seconds. That includes copies made by programs in it, such as tmux or vim.
+
+### Changed
+- Selecting text in a built-in terminal copies it, by default. This turns it on for everyone once, even if you had it off; Settings → Terminal → "Copy selected text" turns it off.
+
+### Fixed
+- Copying a selection of only blank space in a built-in terminal no longer empties the clipboard.
+
 ## 0.21.0 - 12-14-2026
 
 ### Added

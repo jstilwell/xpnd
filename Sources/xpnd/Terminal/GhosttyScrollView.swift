@@ -1,5 +1,6 @@
 import AppKit
 import GhosttyKit
+import SwiftUI
 
 /// A surface with a scroller over its right edge. libghostty draws no scrollbar: it reports one
 /// (`GHOSTTY_ACTION_SCROLLBAR`) and scrolls to a row when asked. The surface's layer is libghostty's, so the scroller
@@ -11,6 +12,7 @@ import GhosttyKit
     private var bar = GhosttySurfaceView.Scrollbar(total: 0, offset: 0, len: 0)
     private var hovering = false
     private var strip: NSTrackingArea?
+    private var copied: NSView?
     /// Whether a Finder drag may drop here now: an SSH tab whose login an upload can share, or a local shell.
     var acceptsFiles: () -> Bool = { false }
     var onDropFiles: (([URL]) -> Void)?
@@ -35,6 +37,7 @@ import GhosttyKit
             self?.bar = $0
             self?.refresh()
         }
+        surfaceView.onCopy = { [weak self] in self?.showCopied($0) }
     }
 
     @available(*, unavailable)
@@ -76,6 +79,29 @@ import GhosttyKit
         info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
 
+    /// "Copied 42 characters" at the bottom right for two seconds. The mouse goes through it to the terminal.
+    private func showCopied(_ count: Int) {
+        copied?.removeFromSuperview()
+        let text = Self.copiedText(count)
+        let label = ClickThroughHostingView(rootView: CopiedLabel(text: text))
+        let size = label.fittingSize
+        label.frame = NSRect(x: scroller.frame.minX - size.width - 6, y: 10, width: size.width, height: size.height)
+        label.autoresizingMask = [.minXMargin, .maxYMargin]
+        addSubview(label)
+        copied = label
+        // It's gone before VoiceOver would come across it.
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        Task { [weak label] in
+            try? await Task.sleep(for: .seconds(2))
+            label?.removeFromSuperview()
+        }
+    }
+
+    nonisolated static func copiedText(_ count: Int) -> String {
+        "Copied \(count.formatted()) character\(count == 1 ? "" : "s")"
+    }
+
     private func refresh() {
         let scrollable = bar.total > bar.len
         scroller.isHidden = !scrollable || !(bar.offset + bar.len < bar.total || hovering)
@@ -103,4 +129,25 @@ import GhosttyKit
         default: nil
         }
     }
+}
+
+/// Looks like the tab's other banners (`TerminalWorkspace.uploadBanner`).
+private struct CopiedLabel: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "doc.on.clipboard").foregroundStyle(.secondary)
+            Text(text).monospacedDigit()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(radius: 2)
+        .padding(4) // room for the shadow
+    }
+}
+
+private final class ClickThroughHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

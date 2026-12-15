@@ -74,8 +74,8 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
             confirm_read_clipboard_cb: { userdata, confirm, state, request in
                 GhosttyRuntime.confirmPaste(userdata, confirm: confirm, state: state, request: request)
             },
-            write_clipboard_cb: { _, location, content, count, confirm in
-                GhosttyRuntime.writeClipboard(location: location, content: content, count: count, confirm: confirm)
+            write_clipboard_cb: { userdata, location, content, count, confirm in
+                GhosttyRuntime.writeClipboard(userdata, location: location, content: content, count: count, confirm: confirm)
             },
             close_surface_cb: { _, _ in } // a tab closes from xpnd's own tab bar
         )
@@ -260,9 +260,11 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
         }
     }
 
-    /// Copy, and OSC 52 writes from the remote (`clipboard-write = allow`, as before). Text only.
+    /// Copy (⌘C or a selection), and OSC 52 writes from the remote (`clipboard-write = allow`, as before), which is how
+    /// tmux, vim and others that take the mouse copy what's selected in them. Text only.
     private nonisolated static func writeClipboard(
-        location: ghostty_clipboard_e, content: UnsafePointer<ghostty_clipboard_content_s>?, count: Int, confirm: Bool
+        _ userdata: UnsafeMutableRawPointer?, location: ghostty_clipboard_e,
+        content: UnsafePointer<ghostty_clipboard_content_s>?, count: Int, confirm: Bool
     ) {
         guard location == GHOSTTY_CLIPBOARD_STANDARD, !confirm, let content else { return }
         var text: String?
@@ -270,9 +272,13 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
             text = String(decoding: UnsafeRawBufferPointer(start: content[i].data, count: content[i].len), as: UTF8.self)
         }
         guard let text else { return }
+        // Selected blank cells (a copy comes with HTML too) mustn't empty the clipboard; a program's empty write may.
+        if text.isEmpty, count > 1 { return }
+        let view = userdata.map { GhosttyPointer(raw: $0) }
         onMain {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
+            if !text.isEmpty { GhosttyRuntime.shared.view(view?.raw)?.onCopy?(text.count) }
         }
     }
 }

@@ -166,11 +166,12 @@ import Testing
         #expect(!light.contains("theme =") && light.contains("background = #ffffff"))
         s.scheme = .dark
         #expect(s.ghosttyConfig(dark: false, themes: ["Nord"]).contains("theme = Nord\n"))
-        s.ligatures = false; s.optionAsAlt = .left; s.copyOnSelect = true; s.lineHeight = 110
+        s.ligatures = false; s.optionAsAlt = .left; s.copiesSelection = false; s.lineHeight = 110
         let text = s.ghosttyConfig(dark: true, themes: [])
         #expect(text.contains("font-feature = -calt\n") && text.contains("macos-option-as-alt = left\n"))
-        #expect(text.contains("copy-on-select = clipboard\n") && text.contains("adjust-cell-height = 10%\n"))
-        #expect(!BuiltInTerminalSettings.standard.ghosttyConfig(dark: true, themes: []).contains("macos-option-as-alt"))
+        #expect(text.contains("copy-on-select = false\n") && text.contains("adjust-cell-height = 10%\n"))
+        let standard = BuiltInTerminalSettings.standard.ghosttyConfig(dark: true, themes: [])
+        #expect(!standard.contains("macos-option-as-alt") && standard.contains("copy-on-select = clipboard\n"))
     }
 }
 

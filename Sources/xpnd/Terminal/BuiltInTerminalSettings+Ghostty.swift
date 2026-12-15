@@ -29,7 +29,7 @@ extension BuiltInTerminalSettings {
         set("cursor-style", cursor.rawValue)
         set("cursor-style-blink", String(cursorBlinks))
         set("scrollback-limit-lines", String(scrollback))
-        set("copy-on-select", copyOnSelect ? "clipboard" : "false")
+        set("copy-on-select", copiesSelection ? "clipboard" : "false")
         set("mouse-hide-while-typing", String(hideMouseWhileTyping))
         set("clipboard-paste-protection", String(pasteProtection))
         switch optionAsAlt {
