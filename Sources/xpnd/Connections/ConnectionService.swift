@@ -88,11 +88,10 @@ import Foundation
 
     /// `target`: the app the action was started from, which must still be in front to act.
     /// nil means the user clicked in xpnd itself, so there is nothing to guard.
-    /// `deletingCharacters`: a typed string still sitting in that app (a folder's), deleted right before acting.
     /// `sudo`: ⌘ was held on the pick, so this connect runs with auto-sudo on whatever the saved setting is
     /// (nothing for RDP).
-    /// `newTab`: Duplicate, which never runs in the selected shell.
-    func connect(_ id: Connection.ID, typedInto target: pid_t?, deletingCharacters: Int = 0, sudo: Bool = false,
+    /// `newTab`: Duplicate or a typed string, which never run in the selected shell.
+    func connect(_ id: Connection.ID, typedInto target: pid_t?, sudo: Bool = false,
                  preferBuiltIn: Bool = false, newTab: Bool = false) async {
         passwordPhase?.cancel()
         passwordPhase = nil
@@ -102,15 +101,11 @@ import Foundation
         guard let plan = plan(for: connection, in: library, preferBuiltIn: preferBuiltIn),
               await fetchMissingKeys(for: connection, in: library) else { return }
         if case .rdpTab(let config) = plan {
-            // The typed string goes now, from the app it was typed in; the tab is xpnd's own, so it can open later.
-            guard await prepareToAct(into: target, deletingCharacters: deletingCharacters) else { return }
+            guard stillInFront(target) else { return }
             tabPhase = Task { await openRemoteDesktop(config, for: connection, in: library) }
             return
         }
-        // A typed string's deletes are CGEvents still on their way to the shell, so only a pick may use it.
-        let mayReuse = deletingCharacters == 0 && !newTab
-        guard let launched = await launch(plan, for: connection, into: target, deletingCharacters: deletingCharacters,
-                                          mayReuseShell: mayReuse) else { return }
+        guard let launched = await launch(plan, for: connection, into: target, mayReuseShell: !newTab) else { return }
         recordRecent(connection.id)
         if case .tab(let tab) = launched, tabPasswords() != .clipboard {
             let automatic = tabPasswords() == .sendAutomatically
@@ -225,9 +220,8 @@ import Foundation
 
     /// Checks the front app here, after any Touch ID prompt for a key has had its chance to move focus.
     /// nil when nothing was launched.
-    private func launch(_ plan: LaunchPlan, for connection: Connection, into target: pid_t?, deletingCharacters: Int,
-                        mayReuseShell: Bool) async -> Launched? {
-        guard await prepareToAct(into: target, deletingCharacters: deletingCharacters) else { return nil }
+    private func launch(_ plan: LaunchPlan, for connection: Connection, into target: pid_t?, mayReuseShell: Bool) async -> Launched? {
+        guard stillInFront(target) else { return nil }
         if case .builtInTab(let command) = plan {
             return openTab(.terminal(command), connection, mayReuseShell).map(Launched.tab)
         }
@@ -245,12 +239,6 @@ import Foundation
             notify(error.message)
             return nil
         }
-    }
-
-    private func prepareToAct(into target: pid_t?, deletingCharacters: Int) async -> Bool {
-        guard stillInFront(target) else { return false }
-        if deletingCharacters > 0 { await sender.backspace(times: deletingCharacters) }
-        return true
     }
 
     private func stillInFront(_ target: pid_t?) -> Bool {

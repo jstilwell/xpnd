@@ -65,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             },
             notify: { hud.flash($0) },
             frontmostPID: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
-            onActivate: { [weak self] in await self?.activate($0, typedInto: $1, typed: $2) }
+            onActivate: { [weak self] in await self?.activate($0, typedInto: $1) }
         )
         engine.isEnabled = settings.expansionEnabled
         engine.defaultMatching = settings.defaultMatching
