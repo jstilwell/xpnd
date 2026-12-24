@@ -2,7 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.23.0 - 12-24-2026
+
+### Added
+- At a password prompt in a built-in tab (ssh, or sudo on your Mac), other apps can't see what you type, as with Secure Keyboard Entry in Terminal. It ends with the prompt, or when you leave the tab.
 
 ### Fixed
 - Importing connections no longer changes how your existing ones log in. A file's global or folder password went to every connection here without one, which turned off your SSH keys for them. Imported connections still get the login their file gave them.
@@ -14,7 +17,6 @@ All notable changes to this project will be documented in this file.
 - A folder whose name ends in a space opens in the Files drawer.
 - An upload from the Files drawer that stops partway names every file that wasn't sent, not only the one it stopped at, and a file your Mac can't read is no longer blamed on the server.
 - Save as Root says why it failed, such as no sudo password set, instead of that the server isn't connected.
-- At a password prompt in a built-in tab (ssh, or sudo on your Mac), other apps can't see what you type, as with Secure Keyboard Entry in Terminal. It ends with the prompt, or when you leave the tab.
 - Remote desktop: copying a password on your Mac, or turning clipboard sync off, no longer empties what you copied in Windows.
 - Remote desktop: text that came from Windows can be copied on the Mac again after something else and pasted in Windows. It pasted the something else.
 - Remote desktop: closing one of two tabs of a connection, clearing the drop folders in Settings, or reconnecting quickly no longer breaks the `xpnd` drive in the tab that's open.
