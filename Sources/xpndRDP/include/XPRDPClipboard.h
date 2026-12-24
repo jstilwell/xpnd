@@ -19,8 +19,8 @@ typedef NS_OPTIONS(NSUInteger, XPRDPClipboardFormats) {
 + (NSArray<NSURL *> *)fileURLsOnPasteboard:(NSPasteboard *)pasteboard;
 
 /// YES by default. NO withdraws what is on offer, so the server's requests for it fail, and from then on
-/// nothing is offered and the server's lists are answered but not fetched, until set back to YES. Windows
-/// keeps showing the old list: see `sendFormatList`.
+/// nothing is offered and the server's lists are answered but not fetched, until set back to YES. What Windows
+/// copied itself stays on its clipboard.
 @property BOOL enabled;
 /// Main thread: what the Mac clipboard now offers, nil for none. Announced at once if the channel is
 /// ready, otherwise when the server says it is (MonitorReady). Nothing while disabled.
