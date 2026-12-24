@@ -25,6 +25,7 @@ All notable changes to this project will be documented in this file.
 - Programs that ask a built-in terminal whether it's light or dark get the right answer, and hear about a change. The answer was always light.
 - Built-in tabs you aren't looking at no longer draw, which saves power while something prints in them.
 - Restore Defaults in Settings → Appearance changes only what that pane shows. It also reset where shells start, opening a shell at launch, connecting in a new tab, and asking before closing.
+- Uploads, downloads, and saves in the Files drawer are much faster to a server far away: up to 2 MB is on its way at once, where each 32 KB used to wait for the server's answer.
 
 ## 0.22.1 - 12-15-2026
 

@@ -102,6 +102,14 @@ enum SFTPReply: Equatable {
     case data(id: UInt32, Data)
     case name(id: UInt32, [SFTPEntry])
     case attrs(id: UInt32, SFTPAttributes)
+
+    /// The request it answers; none for VERSION.
+    var id: UInt32? {
+        switch self {
+        case .version: nil
+        case .status(let id, _, _), .handle(let id, _), .data(let id, _), .name(let id, _), .attrs(let id, _): id
+        }
+    }
 }
 
 /// Bounds-checked reads over server bytes: every length is checked against what remains before it is used.

@@ -161,6 +161,20 @@ import Testing
         await client.close()
     }
 
+    /// Several windows of requests each way, against the Mac's own sftp-server.
+    @Test func manyWindowsKeepEveryByteInPlace() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let bytes = Data((0 ..< 3_300_001).map { UInt8(truncatingIfNeeded: ($0 &* 31) ^ ($0 >> 13)) })
+        try bytes.write(to: tmp.appending(path: "big"))
+        let (client, _) = try await connect()
+        _ = try await client.download(tmp.path + "/big", to: tmp.appending(path: "copy"))
+        #expect(try Data(contentsOf: tmp.appending(path: "copy")) == bytes)
+        try await client.create(tmp.path + "/up", from: tmp.appending(path: "copy"))
+        #expect(try Data(contentsOf: tmp.appending(path: "up")) == bytes)
+        await client.close()
+    }
+
     @Test func folderAndRenameAndRemove() async throws {
         let tmp = try makeFolder()
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -210,6 +224,15 @@ import Testing
         #expect(try await process.read().isEmpty)
     }
 
+    /// A dead link leaves ssh not reading: the write into its full pipe has to end when the session closes.
+    @Test func closeReleasesABlockedWrite() async throws {
+        let process = try SFTPProcess(executable: URL(filePath: "/bin/sleep"), arguments: ["60"])
+        let write = Task { try await process.write(Data(count: 1_000_000)) }
+        try await Task.sleep(for: .milliseconds(200))
+        process.close()
+        await #expect(throws: SFTPError.self) { try await write.value }
+    }
+
     @Test func serverExitBecomesClosed() async throws {
         let tmp = try makeFolder()
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -237,6 +260,8 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
     /// The most requests written with no read in between: how many the client had in flight at once.
     private(set) var mostInFlight = 0
     private var inFlight = 0
+    /// Answers a READ by its offset and length, in place of `respond`; no bytes is the end of the file.
+    var read: (@Sendable (Int, Int) -> [UInt8])?
     private let respond: @Sendable (UInt8, UInt32, Int) -> Data
 
     init(_ respond: @escaping @Sendable (UInt8, UInt32, Int) -> Data) { self.respond = respond }
@@ -252,6 +277,12 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
             mostInFlight = max(mostInFlight, inFlight)
             let count = seen[type, default: 0]
             seen[type] = count + 1
+            if type == 5, let read {
+                let place = bytes.suffix(12).map(Int.init)
+                let found = read(place[0 ..< 8].reduce(0) { $0 << 8 | $1 }, place[8 ..< 12].reduce(0) { $0 << 8 | $1 })
+                out += found.isEmpty ? Self.status(id, SFTPStatus.eof) : Self.data(id, found)
+                return
+            }
             out += type == 1 ? Self.packet([2] + Self.u32(3)) : respond(type, id, count)
         }
     }
@@ -265,6 +296,8 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
     static func handle(_ id: UInt32) -> Data { packet([102] + u32(id) + u32(1) + [7]) }
     static func data(_ id: UInt32, _ bytes: [UInt8]) -> Data { packet([103] + u32(id) + u32(UInt32(bytes.count)) + bytes) }
     static func attrs(_ id: UInt32) -> Data { packet([105] + u32(id) + u32(0)) }
+    /// ATTRS carrying only the size (flag 0x1).
+    static func attrs(_ id: UInt32, size: Int) -> Data { packet([105] + u32(id) + u32(1) + u32(0) + u32(UInt32(size))) }
     /// ATTRS carrying only permissions (flag 0x4): `mode` holds the file type bits.
     static func attrs(_ id: UInt32, mode: UInt32) -> Data { packet([105] + u32(id) + u32(4) + u32(mode)) }
     /// NAME with each entry's permissions (flag 0x4) only, and an empty long name.
@@ -275,14 +308,20 @@ private final class ScriptedServer: SFTPTransport, @unchecked Sendable {
     }
 }
 
-/// A server that answers the handshake, then never again: its read waits until `close`.
+/// A server that answers the handshake, then never again: its read, or with `stallsWrites` a write, waits until `close`.
 private final class SilentServer: SFTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var out = Data()
     private var closed = false
+    private let stallsWrites: Bool
+
+    init(stallsWrites: Bool = false) { self.stallsWrites = stallsWrites }
 
     func write(_ data: Data) async throws(SFTPError) {
-        if data[data.startIndex + 4] == 1 { lock.withLock { out += ScriptedServer.packet([2] + ScriptedServer.u32(3)) } }
+        if data[data.startIndex + 4] == 1 { return lock.withLock { out += ScriptedServer.packet([2] + ScriptedServer.u32(3)) } }
+        guard stallsWrites else { return }
+        while !lock.withLock({ closed }) { try? await Task.sleep(for: .milliseconds(10)) }
+        throw .closed("")
     }
 
     func read() async throws(SFTPError) -> Data {
@@ -364,6 +403,56 @@ private final class SilentServer: SFTPTransport, @unchecked Sendable {
         let offsets = reads.map { $0[0 ..< 8].reduce(UInt64(0)) { $0 << 8 | UInt64($1) } }
         #expect(offsets == [0, 1000, 2000])
         #expect(reads.allSatisfy { $0[8 ..< 12].reduce(0) { $0 << 8 | Int($1) } == SFTPClient.readLength })
+    }
+
+    /// One round trip per window, not per 32 KiB: over a 100 ms link that was 300 KB a second at best.
+    @Test func writesArePipelined() async throws {
+        let server = ScriptedServer { type, id, _ in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 8: ScriptedServer.attrs(id)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let client = try await SFTPClient(transport: server)
+        _ = try await client.overwrite("/f", data: Data(count: 32768 * 70 + 5))
+        #expect(server.types.filter { $0 == 6 }.count == 71)
+        #expect(server.mostInFlight == SFTPClient.writeWindow)
+        #expect(server.types.suffix(2) == [8, 4])
+    }
+
+    /// Every reply of a refused window is read, so the session stays in step for the next request.
+    @Test func aRefusedWindowLeavesTheSessionInStep() async throws {
+        let server = ScriptedServer { type, id, count in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 6: ScriptedServer.status(id, count == 2 ? SFTPStatus.failure : SFTPStatus.ok)
+            case 17: ScriptedServer.attrs(id, mode: 0o040755)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        let client = try await SFTPClient(transport: server)
+        await #expect(throws: SFTPError.incompleteWrite("")) { _ = try await client.overwrite("/f", data: Data(count: 32768 * 5)) }
+        #expect(await !client.isBroken)
+        #expect(try await client.stat("/d").isDirectory)
+    }
+
+    /// OpenSSH before 8.x sends at most 64 KiB whatever is asked: the reads after a short one were for the wrong places.
+    @Test func pipelinedReadsSurviveAServerThatSendsLess() async throws {
+        let bytes = (0 ..< 1_500_000).map { UInt8(truncatingIfNeeded: ($0 &* 7) ^ ($0 >> 11)) }
+        let server = ScriptedServer { type, id, _ in
+            switch type {
+            case 3: ScriptedServer.handle(id)
+            case 8: ScriptedServer.attrs(id, size: bytes.count)
+            default: ScriptedServer.status(id, SFTPStatus.ok)
+            }
+        }
+        server.read = { offset, length in Array(bytes.dropFirst(offset).prefix(min(length, 65536))) }
+        let (_, url) = try await download(server)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try Data(contentsOf: url) == Data(bytes))
+        #expect(server.mostInFlight == SFTPClient.readWindow)
+        #expect(server.types.filter { $0 == 5 }.count < 40) // 23 pieces, one window wasted, and the end
     }
 
     @Test func listRefusesAnUnexpectedReply() async throws {
@@ -457,6 +546,12 @@ private final class SilentServer: SFTPTransport, @unchecked Sendable {
         let server = SilentServer()
         let client = try await SFTPClient(transport: server, replyTimeout: .milliseconds(200))
         await #expect(throws: SFTPError.closed("The server stopped answering.")) { _ = try await client.realpath("/") }
+        #expect(await client.isBroken)
+    }
+
+    @Test func aStalledWriteTimesOut() async throws {
+        let client = try await SFTPClient(transport: SilentServer(stallsWrites: true), replyTimeout: .milliseconds(200))
+        await #expect(throws: SFTPError.closed("The server stopped answering.")) { try await client.makeFolder("/d") }
         #expect(await client.isBroken)
     }
 

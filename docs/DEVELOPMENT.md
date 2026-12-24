@@ -250,7 +250,8 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
 - `Updates` wraps Sparkle. It stays off (no menu item, no toggle) unless Info.plist has both
   `SUFeedURL` and `SUPublicEDKey`. Debug builds check only when asked.
 - Files drawer (`Sources/xpnd/Files/`): `SFTPPacket` encodes SFTP v3 and frames server bytes (`SFTPFramer`, every
-  length bounded); `SFTPClient` is the request/reply client over an `SFTPProcess`. `SFTPLaunch` builds the argv of
+  length bounded); `SFTPClient` is the request/reply client over an `SFTPProcess`; reads,
+  writes, and symlink STATs go out in windows (`replies(to:)`), one round trip each. `SFTPLaunch` builds the argv of
   `/usr/bin/ssh` over a tab's own socket (`base`) and holds the two fixed remote commands (`rootCommand`, the sudo
   `sftp-server`; `shellFolderCommand`, the shell's folder); `SudoHandshake` sends the sudo password to stdin only after
   sudo's own prompt, and `SFTPConnector` starts either. `FileSessions` keeps one session per tab socket and mode.
