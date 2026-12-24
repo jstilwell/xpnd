@@ -39,6 +39,11 @@ private let controlValues = ["a\nb", "a\tb", "x\u{15}touch M\r", "\r", "\u{1b}[2
         #expect(try build(Connection(name: "a", host: "54.242.245.93")).arguments == ["ssh", "54.242.245.93"])
     }
 
+    /// `Host *` in ~/.ssh/config may set another port, so a port given here is always said.
+    @Test func aPortOf22IsSaidWhenTheConnectionSetsIt() throws {
+        #expect(try build(Connection(name: "a", host: "h", port: 22)).arguments == ["ssh", "-p", "22", "h"])
+    }
+
     @Test func portAndUser() throws {
         var c = Connection(name: "a", host: "host", port: 2222, username: "ubuntu", credential: ref("k", .login, username: "cred"))
         #expect(try build(c).arguments == ["ssh", "-p", "2222", "-o", "PubkeyAuthentication=no", "ubuntu@host"])

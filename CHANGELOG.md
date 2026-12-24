@@ -15,6 +15,11 @@ All notable changes to this project will be documented in this file.
 - An upload from the Files drawer that stops partway names every file that wasn't sent, not only the one it stopped at, and a file your Mac can't read is no longer blamed on the server.
 - Save as Root says why it failed, such as no sudo password set, instead of that the server isn't connected.
 - At a password prompt in a built-in tab (ssh, or sudo on your Mac), other apps can't see what you type, as with Secure Keyboard Entry in Terminal. It ends with the prompt, or when you leave the tab.
+- Remote desktop: copying a password on your Mac, or turning clipboard sync off, no longer empties what you copied in Windows.
+- Remote desktop: text that came from Windows can be copied on the Mac again after something else and pasted in Windows. It pasted the something else.
+- Remote desktop: closing one of two tabs of a connection, clearing the drop folders in Settings, or reconnecting quickly no longer breaks the `xpnd` drive in the tab that's open.
+- Importing `~/.ssh/config` keeps every IdentityFile of a host, not only the first, and connects by the host's own name when only that gives the same result as before: `ProxyJump none` under a general rule, `IdentityFile none`, or a `Host 10.*` entry that matches the address alone.
+- A connection whose port is set to 22 uses it even when `~/.ssh/config` sets another.
 
 ## 0.22.1 - 12-15-2026
 
