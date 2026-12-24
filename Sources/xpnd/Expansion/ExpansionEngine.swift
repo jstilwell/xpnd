@@ -215,7 +215,7 @@ import Foundation
             self.evaluation = nil
             guard !evaluation.isCancelled, frontmostPID() == target else { throw isEnabled ? .targetAppChanged : .expansionTurnedOff }
             let steps = try result.get()
-            try await player.play(steps, deletingCharacters: deletingCharacters) { [self] in
+            try await player.play(steps, deletingCharacters: deletingCharacters, tail: { [self] in
                 defer { kept = .off }
                 switch kept {
                 case .off: return ("", 0)
@@ -226,7 +226,7 @@ import Foundation
                     // After a trailing key (Enter), the boundary would land past it; the user's own keys still follow.
                     return ((steps.endsInText ? boundary ?? "" : "") + typed, typed.count)
                 }
-            }
+            }, targetInFront: { [self] in frontmostPID() == target })
             onExpanded()
         } catch {
             notify(error.message)

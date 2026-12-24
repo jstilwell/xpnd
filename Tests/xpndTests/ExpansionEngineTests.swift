@@ -408,6 +408,16 @@ private func snip(_ keyword: String, _ text: String) -> Snippet {
         #expect(h.notes.count == 2)
     }
 
+    @Test func leavingTheAppDuringADelayStopsTheRest() async throws {
+        let h = try Harness([snip(";d", "a#{delay:1}b")])
+        h.sender.onBackspace = { [unowned h] in h.front = 200 }
+        h.type(";", "d", " ")
+        await h.settle()
+        #expect(h.sender.log == ["bs 3", "paste a"])
+        #expect(h.notes == [ExpansionError.targetAppChanged.message])
+        #expect(!h.engine.isExpanding)
+    }
+
     @Test func turningExpansionOffCancelsAndSaysSo() async throws {
         let h = try Harness([snip(";tix", "Hi #{input:Name}")])
         h.type(";", "t", "i", "x", " ")

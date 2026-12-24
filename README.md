@@ -58,7 +58,7 @@ Written `#{name}` or `#{name:value}`. Names are case-sensitive, and unknown ones
 | `#{shell:<path>[:<timeoutMs>]}` | The output of the script at that path (10 seconds by default; `0` for no limit) |
 | `#{key:<name>[:<count>]}` | Presses a key: tab, enter, space, delete, arrows, home, end, f1 to f20, and more (up to 1000 times) |
 | `#{shortcut:<keys>}` | Sends a shortcut, such as `Cmd+Shift+J` |
-| `#{delay:<ms>}` | Waits, up to 60000 ms |
+| `#{delay:<ms>}` | Waits, up to 60000 ms; the rest is dropped if you switch to another app meanwhile, unless the snippet already sent a shortcut, opened an app or ran a Shortcut |
 | `#{openApp:<path>}` | Opens the app at that path |
 | `#{runShortcut:<name>}` | Runs a macOS Shortcut by name |
 
