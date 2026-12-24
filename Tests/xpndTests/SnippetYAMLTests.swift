@@ -186,3 +186,15 @@ groups:
     #expect(snippets[1].text == "\u{2014}")
     #expect(snippets[2].text == "A Name\nA Title")
 }
+
+/// The file is for reading and editing by hand: "é" stays "é", not "\\xE9".
+@Test func accentsStayReadableInSnippets() throws {
+    let text = "Café — señor"
+    let library = SnippetLibrary(groups: [SnippetGroup(name: "Größe", snippets: [Snippet(name: "日本", keyword: ";hi", text: text)])])
+    let yaml = SnippetYAML.encode(library)
+    #expect(yaml.contains(text) && yaml.contains("Größe") && yaml.contains("日本"))
+    #expect(try SnippetYAML.decode(yaml).groups.first?.snippets.first?.text == text)
+    // libyaml escapes emoji whatever the option says; they come back the same.
+    let wave = SnippetLibrary(groups: [SnippetGroup(name: "g", snippets: [Snippet(name: "n", keyword: ";w", text: "Hé 👋\nbye")])])
+    #expect(try SnippetYAML.decode(SnippetYAML.encode(wave)).groups.first?.snippets.first?.text == "Hé 👋\nbye")
+}

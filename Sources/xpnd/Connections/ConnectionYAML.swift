@@ -149,6 +149,7 @@ enum ConnectionYAML {
                         folders: library.folders.isEmpty ? nil : library.folders.map(dto))
         let encoder = YAMLEncoder()
         encoder.options.newLineScalarStyle = .literal
+        encoder.options.allowUnicode = true // the file is for reading too: é, not \xE9
         // Plain strings/bools/enums can't fail to encode, so the fallback is unreachable.
         return (try? encoder.encode(file)) ?? ""
     }

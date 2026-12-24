@@ -27,6 +27,7 @@ All notable changes to this project will be documented in this file.
 - Restore Defaults in Settings → Appearance changes only what that pane shows. It also reset where shells start, opening a shell at launch, connecting in a new tab, and asking before closing.
 - Uploads, downloads, and saves in the Files drawer are much faster to a server far away: up to 2 MB is on its way at once, where each 32 KB used to wait for the server's answer.
 - Connecting to a remote desktop whose saved password is no longer in the macOS Keychain asks for the password, as it does for 1Password, instead of failing.
+- `snippets.yaml` and `connections.yaml` keep accents and other alphabets readable (é, not \\xE9) the next time xpnd saves them. Emoji are still written as codes.
 
 ## 0.22.1 - 12-15-2026
 
