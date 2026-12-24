@@ -243,7 +243,7 @@ private struct TwoAccountProvider: CredentialProvider {
 
     @Test func portParsing() {
         #expect(EditorRules.parsePort("", type: .ssh) == (nil, nil))
-        #expect(EditorRules.parsePort(" 22 ", type: .ssh) == (nil, nil))
+        #expect(EditorRules.parsePort(" 22 ", type: .ssh) == (22, nil)) // ~/.ssh/config may set another for the host
         #expect(EditorRules.parsePort("22", type: .vnc) == (22, nil))
         #expect(EditorRules.parsePort("5900", type: .vnc) == (nil, nil))
         #expect(EditorRules.parsePort("2222", type: .ssh) == (2222, nil))
