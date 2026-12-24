@@ -45,7 +45,7 @@ enum CredentialError: Error, Equatable, Sendable {
         switch self {
         case .notInstalled: "1Password CLI (op) isn't installed."
         case .locked: "1Password is locked or not signed in."
-        case .notFound(let title): "\"\(title)\" wasn't found in 1Password."
+        case .notFound(let title): "\"\(title)\" wasn't found. It may have been deleted from where it was saved."
         case .noPassword(let title): "\"\(title)\" has no password."
         case .failed(let message): message
         }
