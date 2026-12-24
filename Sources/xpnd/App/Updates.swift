@@ -60,7 +60,7 @@ extension Updates: SPUUpdaterDelegate {
     }
 }
 
-/// Gentle reminders: a menu bar app is never the active app, so an update found in the background is
+/// Gentle reminders: xpnd is rarely the active app, so an update found in the background is
 /// offered in the menu (with a dot on the icon) rather than in a window that would open behind others.
 extension Updates: @preconcurrency SPUStandardUserDriverDelegate {
     var supportsGentleScheduledUpdateReminders: Bool { true }

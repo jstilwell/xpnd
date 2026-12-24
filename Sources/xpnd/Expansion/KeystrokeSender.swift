@@ -89,7 +89,7 @@ enum SyntheticEvent {
     }
 
     // shortcut: the list is the remote-desktop and VM apps known today; add a bundle id (prefix) when a
-    // user reports another, or turn on "always" in General settings meanwhile.
+    // user reports another, or turn on "Type snippets as keystrokes" in Text Expansion settings meanwhile.
     nonisolated static let remoteDesktopApps = [
         "com.apple.ScreenSharing", "com.apple.RemoteDesktop", "com.microsoft.rdc", "com.realvnc.vncviewer",
         "com.p5sys.jump", "com.edovia.screens", "com.lemonmojo.RoyalTSX", "com.parallels.desktop", "com.vmware.fusion", "com.utmapp.UTM",

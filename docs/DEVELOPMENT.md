@@ -68,7 +68,7 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   delay, Open App or Run Shortcut. Each paste is a promised string; xpnd waits until the app reads it (150 ms to 1 s).
   `SecretClipboard` waits for a set-aside clipboard to come back before clearing a password. It sends keys through `KeystrokeSender` (`SyntheticEvent`). In
   remote-desktop and VM apps (`CGEventKeystrokeSender.remoteDesktopApps`), or everywhere with the
-  General setting, text is typed instead: `KeyMap` finds each character's key on the current layout
+  Text Expansion setting, text is typed instead: `KeyMap` finds each character's key on the current layout
   and the modifier keys are pressed around it (CLAUDE.md explains why); it prefers main keys to the keypad,
   and follows a dead key with Space.
   `ActionRunner` opens apps and runs Shortcuts (`ShortcutsList` lists them), and `Player` has it `check` that every
@@ -242,7 +242,7 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
 - Tests never run `op` against an account: they inject a fake runner into `OnePasswordProvider` or a fake `CredentialProvider`.
   Keep it that way, because a real call prompts for Touch ID and reads a real vault.
 - The app is a Dock app (`LSUIElement` false) with `MainWindowController`; Settings has General,
-  Terminal, Files, Appearance, Remote Desktop, Passwords, and Import & Export.
+  Text Expansion, Terminal, Agents, Files, Appearance, Remote Desktop, Passwords, and Import & Export.
 - `./bin/run.sh --test-snippets` copies `Tests/Manual/test-snippets.yaml` (with `__MANUAL__` filled in)
   and `Tests/Manual/test-connections.yaml` into Application Support, first backing up any existing
   `snippets.yaml` and `connections.yaml` under a dated name. `manualTestSnippetsDecode` and
