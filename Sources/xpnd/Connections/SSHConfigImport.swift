@@ -110,9 +110,14 @@ enum SSHConfigImport {
         // A name on two Host lines is one host to ssh, which reads both blocks: its first block makes the connection.
         var seen = Set<String>()
         let parsed = blocks.enumerated().flatMap { index, block in
-            block.names.filter { seen.insert($0).inserted }.map { name in connection(name, block, index) }
+            block.names.filter { seen.insert($0).inserted }.map { name in
+                (connection(name, block, index), block.values["hostname"] ?? name)
+            }
         }
-        let connections = parsed.filter { !have.contains([$0.name, $0.host]) }
+        // By alias or by address: the same host may have been imported either way.
+        let connections = parsed.filter { new, hostName in
+            ![new.host, new.name, hostName].contains { have.contains([new.name, $0]) }
+        }.map(\.0)
         if parsed.count > connections.count {
             let n = parsed.count - connections.count
             notes.append("Skipped \(n == 1 ? "1 host" : "\(n) hosts") already in your connections.")

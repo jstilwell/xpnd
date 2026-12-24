@@ -102,6 +102,16 @@ import Testing
         #expect(SSHConfigImport.parse("# only comments\n").library.allConnections.isEmpty)
     }
 
+    /// Imported by address before, by alias now (another entry covers the address), or the other way round.
+    @Test func hostsImportedAnEarlierWayAreSkipped() {
+        let config = "Host web\n  HostName 10.0.0.5\nHost 10.*\n  User ops\nHost db\n  HostName db.example\n"
+        let existing = ConnectionLibrary(folders: [ConnectionFolder(name: "prod", connections: [
+            Connection(name: "web", host: "10.0.0.5"), Connection(name: "db", host: "db")])])
+        let result = SSHConfigImport.parse(config, existing: existing)
+        #expect(result.library.allConnections.isEmpty)
+        #expect(result.notes.contains("Skipped 2 hosts already in your connections."))
+    }
+
     @Test func hostsAlreadyThereAreSkipped() {
         let existing = ConnectionLibrary(folders: [ConnectionFolder(name: "prod", connections: [Connection(name: "web", host: "10.0.0.5")])])
         let result = SSHConfigImport.parse("Host web\n  HostName 10.0.0.5\nHost db\n", existing: existing)
