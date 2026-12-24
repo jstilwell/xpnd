@@ -229,12 +229,16 @@ enum ConnectionImport {
         let gateway: String?
         /// Verbatim, since they run on connect.
         let sshOptions: String
-        /// The password or key it logs in with, and whose it is; nil for none.
-        let signsIn: String?
-        /// The password its `sudo -i` gets on connect; nil when it runs none.
-        let sudo: String?
-        /// It gets a password or key saved here that the file didn't name.
-        let usesYours: Bool
+        /// Every saved password or key its servers could get.
+        let logins: [Login]
+    }
+
+    struct Login: Hashable {
+        /// What it's for: "Signs in with".
+        let label: String
+        /// The item's title, and whether the file picks it or it's inherited here. An item the file picks is still
+        /// looked up in this user's password manager and its title is the file's, so what's looked up is said too.
+        let text: String
     }
 
     /// `text` with every control and format character shown, so a newline, escape or bidi override
@@ -283,18 +287,22 @@ enum ConnectionImport {
             }
             let user = login.map { "\($0)@" } ?? ""
             let host = c.host.contains(":") && !c.host.hasPrefix("[") ? "[\(c.host)]" : c.host
-            var usesYours = false
-            func whose(_ ref: CredentialRef, named: CredentialRef?) -> String {
-                if ref != named { usesYours = true }
-                return "“\(ref.title)” " + (ref == named ? "(named in the file)" : "(yours)")
-            }
             let old = origin[c.id] ?? c.id
-            let signsIn = merged.loginCredential(for: c.id).map { whose($0.ref, named: incoming.loginCredential(for: old)?.ref) }
-            let sudo = !c.autoSudo ? nil
-                : merged.sudoCredential(for: c.id).map { whose($0.ref, named: incoming.sudoCredential(for: old)?.ref) } ?? "no saved password"
+            var logins: [Login] = []
+            func add(_ label: String, _ ref: CredentialRef, named: CredentialRef?) {
+                let whose = ref == named ? "the file picks item \(ref.item) in vault \(ref.vault)" : "yours"
+                logins.append(Login(label: label, text: "“\(ref.title)” (\(whose))"))
+            }
+            let own = merged.loginCredential(for: c.id)?.ref, named = incoming.loginCredential(for: old)?.ref
+            if let own { add("Signs in with", own, named: named) }
+            let gateway = c.type == .rdp ? c.rdp?.gateway.flatMap { $0.host.isEmpty ? nil : $0 } : nil
+            if let gateway, let ref = gateway.credential ?? own { add("Gateway signs in with", ref, named: gateway.credential ?? named) }
+            // Files asks for it too, for root, so one that runs no sudo by itself lists it unless it's the login again.
+            if c.type == .ssh, let sudo = merged.sudoCredential(for: c.id), sudo.ref.hasPassword, c.autoSudo || sudo.source != .login {
+                add(c.autoSudo ? "Runs sudo -i with" : "Sudo password, when you ask for root", sudo.ref, named: incoming.sudoCredential(for: old)?.ref)
+            }
             return PreviewRow(id: c.id, name: c.name, address: "\(user)\(host):\(c.effectivePort)",
-                              jumpHost: jump, gateway: c.type == .rdp ? c.rdp?.gateway.flatMap { $0.host.isEmpty ? nil : $0.host } : nil, sshOptions: c.sshOptions,
-                              signsIn: signsIn, sudo: sudo, usesYours: usesYours)
+                              jumpHost: jump, gateway: gateway?.host, sshOptions: c.sshOptions, logins: logins)
         }
         return Preview(added: added, removed: removed, rejumped: rejumped)
     }

@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - Importing connections no longer changes how your existing ones log in. A file's global or folder password went to every connection here without one, which turned off your SSH keys for them. Imported connections still get the login their file gave them.
-- The connection import preview shows the login and the sudo password each connection would use, and marks the ones that are yours. A file could add a server to a folder with the same name as yours, where it got your saved password without a word.
+- The connection import preview shows every saved login a connection could use, for the server, its gateway, and sudo, and whether the file picked it or it's yours. A file could add a server to a folder with the same name as yours, where it got your saved password without a word.
 - Snippets and connections no longer stay paused after a file that couldn't be read is back as it was, such as one saved as UTF-16 and then as UTF-8 again, or a link whose Dropbox or iCloud folder is there again. Every save failed until you quit xpnd.
 - A snippet with `#{delay:}` stops if you switch to another app during the wait. The rest of its text, and any Return, went to whatever app was in front.
 
