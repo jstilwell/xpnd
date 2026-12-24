@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 - A folder whose name ends in a space opens in the Files drawer.
 - An upload from the Files drawer that stops partway names every file that wasn't sent, not only the one it stopped at, and a file your Mac can't read is no longer blamed on the server.
 - Save as Root says why it failed, such as no sudo password set, instead of that the server isn't connected.
+- At a password prompt in a built-in tab (ssh, or sudo on your Mac), other apps can't see what you type, as with Secure Keyboard Entry in Terminal. It ends with the prompt, or when you leave the tab.
 
 ## 0.22.1 - 12-15-2026
 

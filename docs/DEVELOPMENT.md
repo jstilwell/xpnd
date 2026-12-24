@@ -128,7 +128,8 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   libghostty app: its config comes from `BuiltInTerminalSettings.ghosttyConfig` (fixed lines last, among them
   `clipboard-read = deny`, which refuses OSC 52 and Kitty reads inside libghostty, and a cleared keymap with only
   copy, paste, select all, font size, clear and scrolling), and it answers libghostty's callbacks (paste, copy,
-  child exited, cursor shape, scrollbar, web links only). `GhosttySurfaceView` is a surface's NSView (keys, input
+  child exited, cursor shape, scrollbar, web links only, and a password prompt, for which `SecureInput` hides typing
+  from other apps while that tab has the keyboard). `GhosttySurfaceView` is a surface's NSView (keys, input
   methods, mouse; trimmed from Ghostty's own), inside a `GhosttyScrollView`: the host's `view`, with an `NSScroller`
   beside the surface (libghostty owns the surface's layer) that sends `scroll_to_row:N`, and the "Copied 42 characters"
   label (`GhosttySurfaceView.onCopy`, after every clipboard write: ⌘C, a selection, OSC 52); `TerminalHost.focusView` is

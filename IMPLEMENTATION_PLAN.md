@@ -15,7 +15,7 @@ per fix. Stages 3 to 5 are a branch and a PR each, and their open design choices
 
 **Success Criteria**: Each case from the audit has a test that failed before its fix.
 **Tests**: `ConnectionImportTests`, `PlayerTests`, `ExpansionEngineTests`, `RemoteEditingTests`, `FilesDrawerModelTests`, `SnippetStoreTests`
-**Status**: In Progress
+**Status**: Complete
 
 ## Stage 2: The other fixes
 **Goal**: The remaining findings, and the smaller ones the report left out.
@@ -28,7 +28,7 @@ per fix. Stages 3 to 5 are a branch and a PR each, and their open design choices
 
 **Success Criteria**: `make test` and `make app` pass; `CHANGELOG.md`, `README.md`, and `CLAUDE.md` match.
 **Tests**: One per fix that a test can catch; the PR lists what to try by hand.
-**Status**: Not Started
+**Status**: In Progress
 
 ## Stage 3: Everyday terminal features
 **Goal**: Search in a tab's output, a mark on a tab that rang or notified, renaming tabs, ⌃Tab, and tabs restored after a relaunch.

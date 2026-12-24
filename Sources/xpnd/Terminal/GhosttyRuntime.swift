@@ -17,6 +17,7 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
     /// Live surface views by their userdata pointer, so a callback for a view that's gone does nothing.
     private var views: [UnsafeMutableRawPointer: Weak] = [:]
     private struct Weak { weak var view: GhosttySurfaceView? }
+    private let secureInput = SecureInput()
 
     /// The theme names the bundled themes folder offers.
     static let themes: [String] = {
@@ -50,10 +51,22 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
         ghostty_app_set_focus(app, NSApp.isActive)
         let center = NotificationCenter.default
         center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { if let app = GhosttyRuntime.shared.app { ghostty_app_set_focus(app, true) } }
+            MainActor.assumeIsolated {
+                if let app = GhosttyRuntime.shared.app { ghostty_app_set_focus(app, true) }
+                GhosttyRuntime.shared.updateSecureInput()
+            }
         }
         center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { if let app = GhosttyRuntime.shared.app { ghostty_app_set_focus(app, false) } }
+            MainActor.assumeIsolated {
+                if let app = GhosttyRuntime.shared.app { ghostty_app_set_focus(app, false) }
+                GhosttyRuntime.shared.secureInput.update(wanted: false) // it would keep the next app's keys from others
+            }
+        }
+        // A panel of xpnd's own (the launcher, a snippet's form) takes the keyboard without the app deactivating.
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { GhosttyRuntime.shared.updateSecureInput() }
+            }
         }
         center.addObserver(forName: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { if let app = GhosttyRuntime.shared.app { ghostty_app_keyboard_changed(app) } }
@@ -90,8 +103,16 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
     }
 
     func register(_ view: GhosttySurfaceView, at pointer: UnsafeMutableRawPointer) { views[pointer] = Weak(view: view) }
-    func unregister(_ pointer: UnsafeMutableRawPointer) { views[pointer] = nil }
+    func unregister(_ pointer: UnsafeMutableRawPointer) {
+        views[pointer] = nil
+        updateSecureInput()
+    }
     func view(_ pointer: UnsafeMutableRawPointer?) -> GhosttySurfaceView? { pointer.flatMap { views[$0]?.view } }
+
+    /// On while the tab with the keyboard is at a password prompt.
+    func updateSecureInput() {
+        secureInput.update(wanted: views.values.contains { $0.view?.wantsSecureInput == true })
+    }
 
     /// New settings, or the system appearance changed: every surface takes the new config.
     func apply(_ settings: BuiltInTerminalSettings) {
@@ -139,6 +160,11 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
         switch action.tag {
         case GHOSTTY_ACTION_SHOW_CHILD_EXITED:
             onMain { GhosttyRuntime.shared.view(view.raw)?.childExited() }
+            return true
+        case GHOSTTY_ACTION_SECURE_INPUT:
+            // libghostty saw the terminal's echo go off for a line of input (sudo, ssh, passwd), or come back.
+            let on = action.action.secure_input == GHOSTTY_SECURE_INPUT_ON
+            onMain { GhosttyRuntime.shared.view(view.raw)?.readsPassword = on }
             return true
         case GHOSTTY_ACTION_MOUSE_SHAPE:
             let shape = action.action.mouse_shape

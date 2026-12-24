@@ -29,7 +29,10 @@ import GhosttyKit
     /// See Ghostty's notes on `lastPerformKeyEvent`: a ⌘ or ⌃ key AppKit sends back through `doCommand`.
     private var lastPerformKeyEvent: TimeInterval?
     private var cursorShape = NSCursor.iBeam
-    private var focused = false
+    private var focused = false { didSet { GhosttyRuntime.shared.updateSecureInput() } }
+    /// The program here is reading a password: the terminal's echo is off for a line of input.
+    var readsPassword = false { didSet { GhosttyRuntime.shared.updateSecureInput() } }
+    var wantsSecureInput: Bool { readsPassword && focused && window?.isKeyWindow == true && NSApp.isActive }
 
     /// `command`: nil runs the user's login shell (libghostty's default). `environment`: variables for the surface's
     /// process on top of the app's own.
@@ -78,7 +81,10 @@ import GhosttyKit
         ghostty_surface_free(surface)
     }
 
-    func childExited() { onChildExited?() }
+    func childExited() {
+        readsPassword = false
+        onChildExited?()
+    }
 
     func setMouseShape(_ shape: ghostty_action_mouse_shape_e) {
         cursorShape = switch shape {
