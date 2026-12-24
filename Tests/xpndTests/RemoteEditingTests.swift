@@ -293,6 +293,21 @@ private let path = "/etc/nginx/nginx.conf"
     }
 
     /// A Retry while disconnected must not hide that the server's file may be incomplete.
+    /// Retry skips the question because the change is xpnd's own cut-off write, which only that machine had.
+    @Test func retryOverAnotherLoginAsksFirst() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.failWrite = "cut off"
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        h.other.put(path, "theirs\n")
+        h.logins = ["b"]
+        h.answer = false
+        await h.editing.retry(file.id)
+        #expect(h.asked.count == 1)
+        #expect(h.other.text(path) == "theirs\n")
+    }
+
     @Test func retryWhileDisconnectedKeepsTheIncompleteWarning() async throws {
         let h = Harness()
         let file = try await h.open()

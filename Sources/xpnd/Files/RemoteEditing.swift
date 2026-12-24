@@ -38,9 +38,9 @@ enum EditNotice: Equatable {
     /// Files with an upload running, and those saved again meanwhile: one more upload follows, never a second at once.
     @ObservationIgnored private var uploading: Set<UUID> = []
     @ObservationIgnored private var again: Set<UUID> = []
-    /// A write failed after the OPEN truncated the server file: its size and time are xpnd's own, so the next upload
-    /// rewrites without the conflict question.
-    @ObservationIgnored private var damaged: Set<UUID> = []
+    /// A write failed after the OPEN truncated the server file, and the login it was on: the size and time there are
+    /// xpnd's own, so the next upload over that login rewrites without the conflict question.
+    @ObservationIgnored private var damaged: [UUID: String] = [:]
 
     /// `login`: the socket to reach a connection over: the one given while it's up, else another of that connection's.
     /// `files`: a client over that socket, as root or not.
@@ -102,7 +102,7 @@ enum EditNotice: Equatable {
     func discard(_ connectionID: Connection.ID) {
         for file in edited.values where file.connectionID == connectionID {
             watchers.removeValue(forKey: file.id)?.cancel()
-            damaged.remove(file.id)
+            damaged[file.id] = nil
             edited[file.id] = nil
             EditFolder.clear(copy: file.localURL)
         }
@@ -126,7 +126,7 @@ enum EditNotice: Equatable {
             var remote = try await self.remote(for: file)
             let asked = edited[id]?.socket
             let now = try await remote.stat(file.remotePath)
-            if !damaged.contains(id), now.size != file.baseline.size || now.mtime != file.baseline.mtime {
+            if damaged[id] == nil || damaged[id] != asked, now.size != file.baseline.size || now.mtime != file.baseline.mtime {
                 guard await confirmOverwrite(file) else {
                     again.remove(id) // saves made while the question was up would only ask again
                     return notify(file.connectionID, .failed("Not saved: \(name) changed on \(server)", file: id, offerRoot: false))
@@ -138,17 +138,17 @@ enum EditNotice: Equatable {
             let attrs = try await remote.overwrite(file.remotePath, data: data)
             edited[id]?.baseline = attrs
             edited[id]?.uploadedHash = hash
-            damaged.remove(id)
+            damaged[id] = nil
             notify(file.connectionID, .saved("Saved \(name) to \(server)"))
         } catch {
             if case .incompleteWrite = error {
                 edited[id]?.uploadedHash = Data() // matches no hash, so the copy counts as unsent even if reverted
-                damaged.insert(id)
+                damaged[id] = edited[id]?.socket
             }
             // Sudo never started (no password, or a refused one): the server is up, and the next save tries as the user.
             if file.asRoot, case .closed(let reason) = error, !reason.isEmpty, reason != "not connected" {
                 edited[id]?.asRoot = false
-                let what = damaged.contains(id) ? "\(name) may be incomplete on \(server)" : "Not saved: \(name) on \(server)"
+                let what = damaged[id] != nil ? "\(name) may be incomplete on \(server)" : "Not saved: \(name) on \(server)"
                 return notify(file.connectionID, .failed("\(what): \(reason)", file: id, offerRoot: true))
             }
             let notice: EditNotice = switch error {
@@ -160,7 +160,7 @@ enum EditNotice: Equatable {
                 .failed("Not saved: no permission to write \(name) on \(server)", file: id, offerRoot: !file.asRoot)
             case .status(_, let message):
                 .failed("Not saved: \(name) on \(server): \(message)", file: id, offerRoot: false)
-            case .closed where damaged.contains(id): // a Retry can't reach the server: the cut-off file still stands
+            case .closed where damaged[id] != nil: // a Retry can't reach the server: the cut-off file still stands
                 .waiting("\(name) may be incomplete on \(server), and \(server) isn't connected", file: id)
             case .closed:
                 .waiting("Not uploaded: \(server) isn't connected", file: id)
