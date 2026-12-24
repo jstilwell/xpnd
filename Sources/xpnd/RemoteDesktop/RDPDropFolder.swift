@@ -92,15 +92,18 @@ enum RDPDropFolder {
         (try? FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !$0.hasPrefix(".") }.count) ?? 0
     }
 
-    /// Only a folder inside `root` is ever removed.
+    /// Empties a folder inside `root`, and keeps it: another tab, or a reconnect, may have it open as its drive.
     static func clear(folder: URL) throws {
+        let fm = FileManager.default
         guard folder.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path + "/"),
-              FileManager.default.fileExists(atPath: folder.path) else { return }
-        try FileManager.default.removeItem(at: folder)
+              fm.fileExists(atPath: folder.path) else { return }
+        // A link goes itself: what it points to isn't xpnd's to empty.
+        if (try? fm.destinationOfSymbolicLink(atPath: folder.path)) != nil { return try fm.removeItem(atPath: folder.path) }
+        for name in try fm.contentsOfDirectory(atPath: folder.path) { try fm.removeItem(at: folder.appending(path: name)) }
     }
 
-    /// `clear` on the copy queue: after any copy already queued (which would make the folder again), and off the
-    /// main thread, since a big folder or a slow disk takes a while.
+    /// `clear` on the copy queue: after any copy already queued, and off the main thread, since a big folder or a slow
+    /// disk takes a while.
     static func clearInTurn(folder: URL) async throws {
         try await withCheckedThrowingContinuation { continuation in
             copies.async { continuation.resume(with: Result { try clear(folder: folder) }) }
@@ -109,7 +112,9 @@ enum RDPDropFolder {
 
     static func clearAll() throws {
         guard FileManager.default.fileExists(atPath: root.path) else { return }
-        try FileManager.default.removeItem(at: root)
+        for name in try FileManager.default.contentsOfDirectory(atPath: root.path) {
+            if let id = UUID(uuidString: name) { try clear(folder: url(for: id)) }
+        }
     }
 
     /// `clearAll` on the copy queue, as `clearInTurn`.
@@ -144,7 +149,10 @@ enum RDPDropFolder {
         guard let folders = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
         for folder in folders {
             let modified = try? folder.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            if shouldClear(policy: policy, lastUse: modified, now: now, disconnecting: false) { try? clear(folder: folder) }
+            if shouldClear(policy: policy, lastUse: modified, now: now, disconnecting: false) {
+                try? clear(folder: folder)
+                try? fm.removeItem(at: folder) // nothing has it open yet
+            }
         }
     }
 }
