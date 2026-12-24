@@ -118,19 +118,37 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
     func apply(_ settings: BuiltInTerminalSettings) {
         let dark = Self.systemIsDark
         guard settings != self.settings || dark != self.dark else { return } // each tab asks; one update does them all
+        // Recorded only once it's made, so a config that couldn't be written is tried again.
+        guard let app, let next = Self.makeConfig(settings, dark: dark) else { return }
         self.settings = settings
         self.dark = dark
-        guard let app, let next = Self.makeConfig(settings, dark: dark) else { return }
-        ghostty_app_update_config(app, next)
-        if let config { ghostty_config_free(config) }
+        let old = config
         config = next
+        for surface in views.values.compactMap({ $0.view?.surface }) { setColorScheme(surface) }
+        ghostty_app_update_config(app, next)
+        if let old { ghostty_config_free(old) }
+    }
+
+    /// Which side of the config's theme pair a surface is on, and what a program hears when it asks (CSI ? 996 n) or
+    /// follows changes (mode 2031). A surface whose side changes asks for its config again (`reloadConfig`), so `config`
+    /// is set before this. Never `ghostty_app_set_color_scheme`: a surface made after it loses its command, and an ssh
+    /// tab runs a local shell instead (`GhosttySurfaceTests`).
+    func setColorScheme(_ surface: ghostty_surface_t) {
+        ghostty_surface_set_color_scheme(surface, settings.isDark(system: dark) ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
+    }
+
+    private func reloadConfig(_ surface: ghostty_surface_t) {
+        if let config { ghostty_surface_update_config(surface, config) }
     }
 
     /// A finalized config from the settings, read from a file since libghostty only parses files.
     private static func makeConfig(_ settings: BuiltInTerminalSettings, dark: Bool) -> ghostty_config_t? {
-        let text = settings.ghosttyConfig(dark: dark, themes: Set(themes))
-        let file = FileManager.default.temporaryDirectory.appending(path: "xpnd-ghostty-\(getpid()).conf")
+        let folder = FileManager.default.temporaryDirectory
+        let file = folder.appending(path: "xpnd-ghostty-\(getpid()).conf"), noTheme = folder.appending(path: "xpnd-no-theme").path
+        let text = settings.ghosttyConfig(dark: dark, themes: Set(themes), noTheme: noTheme)
         do {
+            // These two stay: every new surface loads its side again. With them gone it keeps the colors all the same.
+            for side in ["-light", "-dark"] { try Data().write(to: URL(filePath: noTheme + side)) }
             try text.write(to: file, atomically: true, encoding: .utf8)
         } catch {
             log.error("couldn't write the terminal config: \(error.localizedDescription, privacy: .public)")
@@ -160,6 +178,12 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
         switch action.tag {
         case GHOSTTY_ACTION_SHOW_CHILD_EXITED:
             onMain { GhosttyRuntime.shared.view(view.raw)?.childExited() }
+            return true
+        case GHOSTTY_ACTION_RELOAD_CONFIG:
+            // Answered at once: libghostty reports the new side to the program as soon as this returns.
+            guard Thread.isMainThread else { return false }
+            let pointer = GhosttyPointer(raw: surface)
+            MainActor.assumeIsolated { GhosttyRuntime.shared.reloadConfig(pointer.raw) }
             return true
         case GHOSTTY_ACTION_SECURE_INPUT:
             // libghostty saw the terminal's echo go off for a line of input (sudo, ssh, passwd), or come back.

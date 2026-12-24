@@ -138,7 +138,7 @@ import Testing
     @Test func configDeniesClipboardReadsLast() {
         var s = BuiltInTerminalSettings.standard
         s.fontName = "Menlo"
-        let lines = s.ghosttyConfig(dark: true, themes: []).split(separator: "\n").map(String.init)
+        let lines = s.ghosttyConfig(dark: true, themes: [], noTheme: "/none").split(separator: "\n").map(String.init)
         #expect(lines.contains("font-family = Menlo"))
         #expect(lines.contains("clipboard-read = deny") && lines.contains("term = xterm-256color"))
         // A later line wins, so nothing from the settings can come after the fixed lines.
@@ -146,11 +146,33 @@ import Testing
         #expect(Array(lines.suffix(fixed.count)) == fixed)
     }
 
+    /// The Appearance pane's button: every setting it doesn't show stays as it was.
+    @Test func defaultLookKeepsHowTheTerminalBehaves() {
+        var s = BuiltInTerminalSettings.standard
+        s.scrollback = 5; s.optionAsAlt = .left; s.copiesSelection = false; s.hideMouseWhileTyping = true
+        s.pasteProtection = false; s.showPastedImages = false; s.startDirectory = "/tmp"; s.openAtLaunch = false
+        s.connectsInNewTab = false; s.confirmsClose = false
+        let behavior = s
+        #expect(s.withDefaultLook() == s)
+        s.fontName = "Menlo"; s.fontSize = 20; s.scheme = .dark; s.cursor = .bar; s.cursorBlinks = false
+        s.lightTheme = "Nord"; s.darkTheme = "Nord"; s.ligatures = false; s.fontThicken = true; s.lineHeight = 120; s.padding = 10
+        #expect(s.withDefaultLook() == behavior)
+    }
+
+    @Test func theSchemeSettingWinsOverTheSystems() {
+        var s = BuiltInTerminalSettings.standard
+        #expect(s.isDark(system: true) && !s.isDark(system: false))
+        s.scheme = .dark
+        #expect(s.isDark(system: false))
+        s.scheme = .light
+        #expect(!s.isDark(system: true))
+    }
+
     @Test func configLeavesOutValuesThatWouldAddLines() {
         var s = BuiltInTerminalSettings.standard
         s.fontName = "Menlo\nclipboard-read = allow"
         s.darkTheme = "Nord\nclipboard-read = allow"
-        let text = s.ghosttyConfig(dark: true, themes: ["Nord", s.darkTheme!])
+        let text = s.ghosttyConfig(dark: true, themes: ["Nord", s.darkTheme!], noTheme: "/none")
         #expect(!text.contains("clipboard-read = allow"))
         #expect(!text.contains("Menlo"))
         #expect(!text.contains("theme ="))
@@ -160,17 +182,17 @@ import Testing
         var s = BuiltInTerminalSettings.standard
         s.darkTheme = "Nord"
         s.lightTheme = "Missing"
-        #expect(s.ghosttyConfig(dark: true, themes: ["Nord"]).contains("theme = Nord\n"))
+        #expect(s.ghosttyConfig(dark: true, themes: ["Nord"], noTheme: "/none").contains("theme = light:/none-light,dark:Nord\n"))
         // A theme that isn't bundled falls back to plain colors.
-        let light = s.ghosttyConfig(dark: false, themes: ["Nord"])
-        #expect(!light.contains("theme =") && light.contains("background = #ffffff"))
+        let light = s.ghosttyConfig(dark: false, themes: ["Nord"], noTheme: "/none")
+        #expect(light.contains("theme = light:/none-light,dark:/none-dark\n") && light.contains("background = #ffffff"))
         s.scheme = .dark
-        #expect(s.ghosttyConfig(dark: false, themes: ["Nord"]).contains("theme = Nord\n"))
+        #expect(s.ghosttyConfig(dark: false, themes: ["Nord"], noTheme: "/none").contains("theme = light:/none-light,dark:Nord\n"))
         s.ligatures = false; s.optionAsAlt = .left; s.copiesSelection = false; s.lineHeight = 110
-        let text = s.ghosttyConfig(dark: true, themes: [])
+        let text = s.ghosttyConfig(dark: true, themes: [], noTheme: "/none")
         #expect(text.contains("font-feature = -calt\n") && text.contains("macos-option-as-alt = left\n"))
         #expect(text.contains("copy-on-select = false\n") && text.contains("adjust-cell-height = 10%\n"))
-        let standard = BuiltInTerminalSettings.standard.ghosttyConfig(dark: true, themes: [])
+        let standard = BuiltInTerminalSettings.standard.ghosttyConfig(dark: true, themes: [], noTheme: "/none")
         #expect(!standard.contains("macos-option-as-alt") && standard.contains("copy-on-select = clipboard\n"))
     }
 }

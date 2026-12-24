@@ -80,19 +80,8 @@ struct TerminalAppearanceSettingsView: View {
                 }
             }
             Section {
-                Button("Restore Defaults") {
-                    let behavior = settings.builtInTerminal
-                    var restored = BuiltInTerminalSettings.standard
-                    // Only how it looks: the Terminal pane's choices stay.
-                    restored.scrollback = behavior.scrollback
-                    restored.optionAsAlt = behavior.optionAsAlt
-                    restored.copiesSelection = behavior.copiesSelection
-                    restored.hideMouseWhileTyping = behavior.hideMouseWhileTyping
-                    restored.pasteProtection = behavior.pasteProtection
-                    restored.showPastedImages = behavior.showPastedImages
-                    settings.builtInTerminal = restored
-                }
-                .disabled(Self.looksDefault(settings.builtInTerminal))
+                Button("Restore Defaults") { settings.builtInTerminal = settings.builtInTerminal.withDefaultLook() }
+                    .disabled(settings.builtInTerminal == settings.builtInTerminal.withDefaultLook())
             }
         }
         .formStyle(.grouped)
@@ -113,14 +102,6 @@ struct TerminalAppearanceSettingsView: View {
             }
             .accessibilityLabel("\(slot == .light ? "Light" : "Dark") theme: \(name ?? "Plain"). Choose…")
         }
-    }
-
-    private static func looksDefault(_ s: BuiltInTerminalSettings) -> Bool {
-        let d = BuiltInTerminalSettings.standard
-        return s.fontName == d.fontName && s.fontSize == d.fontSize && s.scheme == d.scheme && s.cursor == d.cursor
-            && s.cursorBlinks == d.cursorBlinks && s.lightTheme == d.lightTheme && s.darkTheme == d.darkTheme
-            && s.ligatures == d.ligatures && s.fontThicken == d.fontThicken && s.lineHeight == d.lineHeight
-            && s.padding == d.padding
     }
 
     /// Fixed-pitch family names, the values stored in `fontName`.

@@ -20,6 +20,11 @@ All notable changes to this project will be documented in this file.
 - Remote desktop: closing one of two tabs of a connection, clearing the drop folders in Settings, or reconnecting quickly no longer breaks the `xpnd` drive in the tab that's open.
 - Importing `~/.ssh/config` keeps every IdentityFile of a host, not only the first, and connects by the host's own name when only that gives the same result as before: `ProxyJump none` under a general rule, `IdentityFile none`, or a `Host 10.*` entry that matches the address alone.
 - A connection whose port is set to 22 uses it even when `~/.ssh/config` sets another.
+- In a built-in terminal, ⌘← and ⌘→ go to the ends of the line, ⌥← and ⌥→ move by word, and ⌘⌫ clears the line, as in other Mac terminals.
+- Right-clicking in a built-in terminal shows Copy, Paste, and Select All, and the Edit menu's items work there. With "Copy selected text" on, a right-click used to replace the clipboard with the word under the pointer.
+- Programs that ask a built-in terminal whether it's light or dark get the right answer, and hear about a change. The answer was always light.
+- Built-in tabs you aren't looking at no longer draw, which saves power while something prints in them.
+- Restore Defaults in Settings → Appearance changes only what that pane shows. It also reset where shells start, opening a shell at launch, connecting in a new tab, and asking before closing.
 
 ## 0.22.1 - 12-15-2026
 

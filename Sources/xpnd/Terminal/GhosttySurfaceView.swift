@@ -5,7 +5,7 @@ import GhosttyKit
 /// A libghostty surface: the view its Metal renderer draws into, and the keyboard, input-method and mouse events
 /// it turns into libghostty calls. A trimmed adaptation of Ghostty's SurfaceView_AppKit.swift (MIT, see
 /// "Ghostty License.txt"): no splits, search, inspector, drag and drop, QuickLook or services.
-@MainActor final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient {
+@MainActor final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient, NSMenuItemValidation {
     private(set) var surface: ghostty_surface_t?
     /// The process ended (libghostty's child-exited action).
     var onChildExited: (() -> Void)?
@@ -63,10 +63,11 @@ import GhosttyKit
             config.env_var_count = buffer.count
             return ghostty_surface_new(app, &config)
         }
-        guard surface != nil else {
+        guard let surface else {
             runtime.unregister(pointer)
             return nil
         }
+        runtime.setColorScheme(surface)
         updateTrackingAreas()
     }
 
@@ -130,6 +131,7 @@ import GhosttyKit
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateScale()
+        if let surface { ghostty_surface_set_occlusion(surface, window != nil) } // a tab that isn't shown isn't drawn
         if let surface, let id = window?.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 {
             ghostty_surface_set_display_id(surface, id)
         }
@@ -418,7 +420,7 @@ import GhosttyKit
         if let surface { ghostty_surface_mouse_pressure(surface, 0, 0) }
     }
     override func rightMouseDown(with event: NSEvent) {
-        if !button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, event) { super.rightMouseDown(with: event) }
+        if !programTakesMouse(event) || !button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, event) { super.rightMouseDown(with: event) }
     }
     override func rightMouseUp(with event: NSEvent) {
         if !button(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, event) { super.rightMouseUp(with: event) }
@@ -454,6 +456,12 @@ import GhosttyKit
                                      (precise ? 1 : 0) | momentum << 1)
     }
 
+    /// The program in the terminal (vim, tmux) reads the mouse; Shift keeps a click for the terminal, as in Ghostty.
+    private func programTakesMouse(_ event: NSEvent) -> Bool {
+        guard let surface else { return false }
+        return ghostty_surface_mouse_captured(surface) && !event.modifierFlags.contains(.shift)
+    }
+
     @discardableResult
     private func button(_ state: ghostty_input_mouse_state_e, _ button: ghostty_input_mouse_button_e, _ event: NSEvent) -> Bool {
         guard let surface else { return false }
@@ -464,6 +472,31 @@ import GhosttyKit
         guard let surface else { return }
         let point = convert(event.locationInWindow, from: nil)
         ghostty_surface_mouse_pos(surface, point.x, frame.height - point.y, Self.mods(event.modifierFlags))
+    }
+
+    // MARK: Edit menu and right-click menu
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard surface != nil, !programTakesMouse(event) else { return nil }
+        let menu = NSMenu()
+        for (title, action) in [("Copy", #selector(copySelection)), ("Paste", #selector(pasteClipboard)), ("Select All", #selector(selectAll))] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        return menu
+    }
+
+    @objc(copy:) func copySelection(_ sender: Any?) { perform("copy_to_clipboard") }
+    @objc(paste:) func pasteClipboard(_ sender: Any?) { perform("paste_from_clipboard") }
+    override func selectAll(_ sender: Any?) { perform("select_all") }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let surface else { return false }
+        return item.action != #selector(copySelection) || ghostty_surface_has_selection(surface)
+    }
+
+    /// One of libghostty's own actions, as its key would do it.
+    private func perform(_ action: String) {
+        if let surface { _ = ghostty_surface_binding_action(surface, action, UInt(action.utf8.count)) }
     }
 
     private static func otherButton(_ event: NSEvent) -> ghostty_input_mouse_button_e {

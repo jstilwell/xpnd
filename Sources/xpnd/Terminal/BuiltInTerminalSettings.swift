@@ -55,6 +55,25 @@ struct BuiltInTerminalSettings: Codable, Hashable, Sendable {
         self.scrollback = scrollback
     }
 
+    /// The Appearance pane's settings back to their defaults, and only those.
+    func withDefaultLook() -> Self {
+        var s = self
+        let d = Self.standard
+        (s.fontName, s.fontSize, s.ligatures, s.fontThicken, s.lineHeight) = (d.fontName, d.fontSize, d.ligatures, d.fontThicken, d.lineHeight)
+        (s.scheme, s.lightTheme, s.darkTheme) = (d.scheme, d.lightTheme, d.darkTheme)
+        (s.cursor, s.cursorBlinks, s.padding) = (d.cursor, d.cursorBlinks, d.padding)
+        return s
+    }
+
+    /// Whether the terminal is dark; `system`: whether the Mac is.
+    func isDark(system: Bool) -> Bool {
+        switch scheme {
+        case .system: system
+        case .light: false
+        case .dark: true
+        }
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let s = Self.standard
