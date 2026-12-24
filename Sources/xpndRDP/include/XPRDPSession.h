@@ -38,7 +38,7 @@ typedef NS_ENUM(NSInteger, XPRDPCertificateKind) {
 /// The server's measured round trip; nil if it reported none.
 @property (readonly, copy, nullable) NSNumber *latencyMs;
 @property (readonly, copy, nullable) NSDate *connectedSince;
-/// From FreeRDP's known hosts; "" for a certificate that isn't there (see `connectionInfo`).
+/// Of the certificate the server showed in this connect; "" before there is one.
 @property (readonly, copy) NSString *certificateSubject;
 /// Colon-separated hex SHA-256.
 @property (readonly, copy) NSString *certificateFingerprint;
@@ -141,6 +141,8 @@ NS_SWIFT_UI_ACTOR
 
 /// Test hook: as if the password sheet had been answered with this login, as the authenticate callback records it.
 - (void)testRememberUser:(NSString *)user domain:(NSString *)domain password:(NSString *)password gateway:(BOOL)gateway;
+/// Test hook: as if the server had shown this certificate (PEM). After `prepare`; NO for one that can't be read.
+- (BOOL)testSetServerCertificate:(NSString *)pem;
 /// Test hook: a question that is never answered, asked from a background thread as FreeRDP's callbacks ask:
 /// `asked` runs on main once it's shown, `done` on that thread once the wait ends.
 - (void)testAskInBackground:(void (^)(void))asked done:(void (^)(BOOL answeredNil))done;

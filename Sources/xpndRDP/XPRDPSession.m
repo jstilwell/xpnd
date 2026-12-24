@@ -6,8 +6,6 @@
 #include <freerdp/client/disp.h>
 #include <freerdp/client/rdpgfx.h>
 #include <freerdp/crypto/certificate.h>
-#include <freerdp/crypto/certificate_data.h>
-#include <freerdp/crypto/certificate_store.h>
 
 #import "XPRDPFitRect.h"
 #import "XPRDPSession.h"
@@ -123,7 +121,7 @@ static void XPPostDisconnect(freerdp *);
 - (nullable id)waitForAnswer:(void (^)(id<XPRDPSessionDelegate> delegate, void (^answer)(id _Nullable value)))ask;
 - (void)rememberLogin:(NSArray<NSString *> *)login secret:(NSMutableData *)secret gateway:(BOOL)gateway;
 - (void)setDisp:(nullable DispClientContext *)disp;
-- (void)didConnect:(rdpSettings *)settings;
+- (void)didConnect:(rdpContext *)context;
 - (void)noteDesktopSize:(rdpSettings *)settings;
 - (void)didDisconnectWithCode:(UINT32)code;
 - (BOOL)sendLayoutSize:(NSSize)size inViewPoints:(BOOL)points;
@@ -386,9 +384,9 @@ static BOOL XPAddDrive(rdpSettings *settings, NSString *name, NSString *path) {
     }
 }
 
-/// Main thread: the settings, while no client thread can free them. FreeRDP's thread never takes `_lock`, and a
+/// Main thread: the settings, while no client thread can change them. FreeRDP's thread never takes `_lock`, and a
 /// redirection (rdp_client_redirect, in any connection state and with no PostDisconnect) or a reconnect through the
-/// broker replaces them, so neither the lock nor `_connected` makes them safe to read from here.
+/// broker writes them again in place, freeing each string, so neither the lock nor `_connected` makes them safe to read.
 - (nullable rdpSettings *)idleSettings {
     return _context && !_started ? _context->settings : NULL;
 }
@@ -509,37 +507,31 @@ static NSString *_Nullable XPCodecName(int32_t codecId) {
     }
 }
 
-// shortcut: FreeRDP neither asks about nor stores a certificate that verifies against a CA, and keeps the peer's to
-// itself, so such a server shows none; and tls.c never updates the store, so a host whose self-signed certificate was
-// accepted earlier and which now has a CA-verified one shows the old subject and SHA-256. Upgrade if FreeRDP's API
-// ever hands the transport's certificate out.
-/// Known hosts rather than the certificate callback: that runs once per certificate, not per connect, and for a
-/// gateway's too. Whatever was accepted is there by now, as XPAskAboutCertificate answers "accept and store".
-static void XPReadCertificate(rdpSettings *settings, XPRDPConnectionInfo *info) {
-    const char *host = freerdp_settings_get_string(settings, FreeRDP_ServerHostname);
-    rdpCertificateStore *store = host ? freerdp_certificate_store_new(settings) : NULL;
-    if (!store)
+/// The server's own certificate, whoever vouches for it: FreeRDP keeps a copy in the remote settings, never a gateway's.
+static void XPReadCertificate(rdpContext *context, XPRDPConnectionInfo *info) {
+    const rdpSettings *remote = freerdp_get_remote_settings(context);
+    const rdpCertificate *certificate = remote ? freerdp_settings_get_pointer(remote, FreeRDP_RdpServerCertificate) : NULL;
+    if (!certificate)
         return;
-    const UINT32 port = freerdp_settings_get_uint32(settings, FreeRDP_ServerPort);
-    rdpCertificateData *data = freerdp_certificate_store_load_data(store, host, (UINT16)port);
-    if (data) {
-        info.certificateSubject = XPString(freerdp_certificate_data_get_subject(data));
-        info.certificateFingerprint = XPString(freerdp_certificate_data_get_fingerprint(data));
-    }
-    freerdp_certificate_data_free(data);
-    freerdp_certificate_store_free(store);
+    char *subject = freerdp_certificate_get_subject(certificate);
+    char *fingerprint = freerdp_certificate_get_fingerprint(certificate);
+    info.certificateSubject = XPString(subject);
+    info.certificateFingerprint = XPString(fingerprint);
+    free(subject);
+    free(fingerprint);
 }
 
 /// What holds for a whole connect. Only from FreeRDP's thread, or main with no such thread: see `idleSettings`.
 // shortcut: a redirection after PostConnect runs no PostConnect, so Info keeps the first server's certificate and
 // gateway until the next connect; upgrade if brokers turn out to redirect a running session.
-static XPRDPConnectionInfo *XPConnectionFrom(rdpSettings *settings) {
+static XPRDPConnectionInfo *XPConnectionFrom(rdpContext *context) {
+    rdpSettings *settings = context->settings;
     XPRDPConnectionInfo *info = [XPRDPConnectionInfo new];
     info.desktopWidth = freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth);
     info.desktopHeight = freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight);
     if (freerdp_settings_get_bool(settings, FreeRDP_GatewayEnabled))
         info.gatewayHost = XPString(freerdp_settings_get_string(settings, FreeRDP_GatewayHostname));
-    XPReadCertificate(settings, info);
+    XPReadCertificate(context, info);
     return info;
 }
 
@@ -549,10 +541,10 @@ static XPRDPConnectionInfo *XPConnectionFrom(rdpSettings *settings) {
     // rdpRdp's autodetect outlives redirections, unlike the settings. Written on FreeRDP's thread; only shown.
     const UINT32 latency = _context && _context->autodetect ? _context->autodetect->netCharAverageRTT : 0;
     info.latencyMs = latency ? @(latency) : nil;
-    rdpSettings *idle = self.idleSettings;
+    const BOOL idle = self.idleSettings != NULL;
     [_lock lock];
     if (!_connection && idle)
-        _connection = XPConnectionFrom(idle);
+        _connection = XPConnectionFrom(_context);
     info.connectedSince = _connectedSince;
     info.desktopWidth = _connection.desktopWidth;
     info.desktopHeight = _connection.desktopHeight;
@@ -567,6 +559,12 @@ static XPRDPConnectionInfo *XPConnectionFrom(rdpSettings *settings) {
 
 - (void)testRememberUser:(NSString *)user domain:(NSString *)domain password:(NSString *)password gateway:(BOOL)gateway {
     [self rememberLogin:@[ user, domain ] secret:XPSecret(password) gateway:gateway];
+}
+
+- (BOOL)testSetServerCertificate:(NSString *)pem {
+    rdpSettings *remote = (rdpSettings *)freerdp_get_remote_settings(_context);
+    rdpCertificate *certificate = freerdp_certificate_new_from_pem(pem.UTF8String);
+    return remote && certificate && freerdp_settings_set_pointer_len(remote, FreeRDP_RdpServerCertificate, certificate, 1);
 }
 
 - (void)testAskInBackground:(void (^)(void))asked done:(void (^)(BOOL answeredNil))done {
@@ -916,7 +914,7 @@ static BOOL XPPostConnect(freerdp *instance) {
     const BOOL ok = mac_post_connect(instance);
     [view unlockDrawing];
     if (ok)
-        [view.session didConnect:instance->context->settings];
+        [view.session didConnect:instance->context];
     return ok;
 }
 
@@ -989,8 +987,8 @@ static void XPPostDisconnect(freerdp *instance) {
     [_lock unlock];
 }
 
-- (void)didConnect:(rdpSettings *)settings {
-    XPRDPConnectionInfo *connection = XPConnectionFrom(settings);
+- (void)didConnect:(rdpContext *)context {
+    XPRDPConnectionInfo *connection = XPConnectionFrom(context);
     [_lock lock];
     _connected = YES;
     _connectedSince = [NSDate date];

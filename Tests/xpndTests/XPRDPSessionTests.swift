@@ -587,8 +587,8 @@ struct XPRDPSessionTests {
         #expect(s.connectionInfo.codec == "progressive")
     }
 
-    /// A throwaway self-signed certificate, for FreeRDP's known-hosts file; its key was discarded.
-    private static let knownHostPEM = """
+    /// A throwaway self-signed certificate; its key was discarded.
+    private static let serverPEM = """
         -----BEGIN CERTIFICATE-----
         MIIBYjCCAQigAwIBAgIUDs4KosPCJldl7ij4wSwWss+5GqMwCgYIKoZIzj0EAwIw
         FjEUMBIGA1UEAwwLd2luLmV4YW1wbGUwIBcNMjYxMTA1MTkwODQwWhgPMjEyNjEw
@@ -602,21 +602,14 @@ struct XPRDPSessionTests {
 
         """
 
-    /// The usual case: FreeRDP asks about a certificate once, and later connects find it in known hosts.
-    @MainActor @Test func connectionInfoFindsAKnownHostsCertificate() throws {
-        let dir = FileManager.default.temporaryDirectory.appending(path: "xpnd-config-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try FileManager.default.createDirectory(at: dir.appending(path: "server"), withIntermediateDirectories: true)
-        try Data(Self.knownHostPEM.utf8).write(to: dir.appending(path: "server/win.example_3389.pem"))
-        let s = XPRDPSession(settings: [["FreeRDP_ConfigPath", dir.path], ["FreeRDP_ServerHostname", "win.example"], ["FreeRDP_ServerPort", "3389"]],
-                             password: "p", gatewayPassword: nil, delegate: FakeDelegate())
+    /// The certificate the server showed, whoever vouches for it, not the one accepted for its name some time ago.
+    @MainActor @Test func connectionInfoShowsTheServersOwnCertificate() {
+        let s = XPRDPSession(settings: [["FreeRDP_ServerHostname", "win.example"]], password: "p", gatewayPassword: nil, delegate: FakeDelegate())
         #expect(s.prepare())
+        #expect(s.testSetServerCertificate(Self.serverPEM))
         let info = s.connectionInfo
         #expect(info.certificateSubject.contains("win.example"))
         #expect(info.certificateFingerprint.lowercased() == "20:c0:f6:d2:cc:0c:da:6d:01:8b:1e:72:14:2b:ab:44:5c:a8:ff:5a:05:4d:92:3b:cf:8c:a4:d9:98:72:5c:bf")
-        // Read once per connect: gone from disk, it is still what this connect had; a new context reads again.
-        try FileManager.default.removeItem(at: dir.appending(path: "server/win.example_3389.pem"))
-        #expect(s.connectionInfo.certificateSubject == info.certificateSubject)
         s.stop()
         #expect(s.prepare())
         #expect(s.connectionInfo.certificateSubject == "")

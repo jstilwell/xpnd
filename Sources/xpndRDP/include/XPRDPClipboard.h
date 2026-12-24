@@ -50,6 +50,8 @@ typedef NS_OPTIONS(NSUInteger, XPRDPClipboardFormats) {
 - (void)testServerRepliesWithText:(NSString *)text;
 /// Test hook: as if the server's text had just been written to the Mac pasteboard.
 - (void)testServerWroteText:(NSString *)text;
+/// Test hook: whether a Lock from the server would be acted on.
+@property (readonly) BOOL testServerMayLock;
 /// Test hook: the format lists that went out on the stand-in channel.
 @property (readonly) NSUInteger testListsOnWire;
 @end

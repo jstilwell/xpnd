@@ -107,6 +107,9 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
     // Sets cliprdr->custom to the file context, and the lock, unlock and FileContents callbacks.
     const BOOL ok = _clip && _fileClip && _file && cliprdr_file_context_init(_file, cliprdr);
     if (ok) {
+        // Locked files outlive cliprdr_file_context_clear, so a server that locked them could read on with sync off. xpnd
+        // never offers locking, but FreeRDP lets a server that announces its capabilities twice turn it on.
+        cliprdr->ServerLockClipboardData = NULL;
         cliprdr->MonitorReady = XPMonitorReady;
         cliprdr->ServerCapabilities = XPServerCapabilities;
         cliprdr->ServerFormatList = XPServerFormatList;
@@ -411,9 +414,6 @@ static BOOL XPSetText(wClipboard *clip, NSString *text) {
         _text = nil;
         _uriList = nil;
         _requestedFormatId = 0;  // a reply still on its way stays off the Mac pasteboard
-        // shortcut: local_stream_discard skips locked streams and a Lock PDU isn't capability-checked, so a hostile
-        // server that sent Lock first may keep reading files already offered; upgrade by failing FileContents
-        // requests here while disabled if offers to untrusted servers matter.
         if (_file)
             (void)cliprdr_file_context_clear(_file);
         // An empty list empties Windows' clipboard: right for the Mac's own offer, wrong for what Windows copied.
@@ -525,6 +525,10 @@ static UINT XPTestFormatDataRequest(CliprdrClientContext *cliprdr, const CLIPRDR
     CliprdrClientContext *cliprdr = _cliprdr;
     [self detachChannel:cliprdr];
     free(cliprdr);
+}
+
+- (BOOL)testServerMayLock {
+    return _cliprdr->ServerLockClipboardData != NULL;
 }
 
 - (void)testServerReady {

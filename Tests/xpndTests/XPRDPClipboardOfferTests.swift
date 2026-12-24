@@ -90,6 +90,11 @@ import xpndRDP
         }
     }
 
+    /// Locked files stay readable after sync is turned off, so a server that locks them could go on reading.
+    @Test func aServerCantLockTheMacsFiles() async {
+        await inSync { c in #expect(!c.testServerMayLock) }
+    }
+
     /// A reconnect's MonitorReady announces what's on offer: once Windows has copied, that's nothing of the Mac's.
     @Test func aReconnectDoesNotAnnounceWhatWindowsReplaced() async {
         await inSync { c in

@@ -33,6 +33,8 @@ All notable changes to this project will be documented in this file.
 - Closing a tab while the Files drawer is uploading asks first, even with "Ask before closing a running tab" off: only part of the file would be on the server.
 - Using the Files drawer just as its idle connection closes no longer fails with an error.
 - Images pasted into a built-in terminal are deleted the next time xpnd opens, once they're a day old.
+- Remote desktop: connection info shows the certificate the server really presented. It showed the last one you accepted for that name, and nothing for a server a certificate authority vouches for.
+- Remote desktop: a server can no longer keep reading files you copied on your Mac after you turn clipboard sync off.
 
 ## 0.22.1 - 12-15-2026
 

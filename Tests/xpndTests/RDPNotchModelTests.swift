@@ -370,7 +370,6 @@ import xpndRDP
         #expect(info.connectedForText(at: Date()) == "—")
         #expect(info.subjectText == "—")
         #expect(info.fingerprintText == "—")
-        #expect(info.certificateNote == "Verified by a certificate authority, or not yet accepted")
     }
 
     @Test func infoWordsForWhatIsKnown() {
@@ -388,9 +387,6 @@ import xpndRDP
         #expect(info.connectedForText(at: Date(timeIntervalSince1970: 3725)) == "1:02:05")
         #expect(info.subjectText == "CN=win")
         #expect(info.fingerprintText == "AA:BB")
-        #expect(info.certificateNote == nil)
-        info.certificateFingerprint = nil
-        #expect(info.certificateNote != nil)
     }
 
     @Test func disconnectAndFullScreenGoToTheHost() {
