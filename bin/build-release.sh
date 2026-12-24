@@ -309,8 +309,15 @@ if [ "$UPLOAD" = true ]; then
     gh release edit "v${VERSION}" --draft=false --latest --repo "$REPO"
     # Last, because this is what offers the update. Not cached, so it reaches installed copies at once.
     echo -e "${YELLOW}Publishing the appcast...${NC}"
-    $WRANGLER r2 object put "${UPDATES_BUCKET}/appcast.xml" --remote --file "$APPCAST" \
-        --content-type application/xml --cache-control "no-cache"
+    PUT_APPCAST=($WRANGLER r2 object put "${UPDATES_BUCKET}/appcast.xml" --remote --file "$APPCAST"
+        --content-type application/xml --cache-control "no-cache")
+    if ! "${PUT_APPCAST[@]}"; then
+        # The release is out, so this script would stop at its tag: only this step is left.
+        echo -e "${RED}Error: version ${VERSION} is on GitHub, but installed copies aren't offered it yet.${NC}"
+        echo "Run this from ${PWD} to finish the release:"
+        echo "CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID}$(printf ' %q' "${PUT_APPCAST[@]}")"
+        exit 1
+    fi
     echo -e "${GREEN}Released: https://github.com/${REPO}/releases/tag/v${VERSION}${NC}"
 else
     echo -e "${YELLOW}Next:${NC} ./bin/build-release.sh --upload builds and publishes it."
