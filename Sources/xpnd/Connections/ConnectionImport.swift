@@ -47,8 +47,9 @@ enum ConnectionImport {
 
     /// Folders merge by exact name, recursively. `.replace` removes the existing owner of a
     /// conflicting string (a folder owner keeps its contents but loses its string). The file's global and folder
-    /// credentials fill levels that have none here; an incoming connection that would then inherit another
-    /// credential than the file gave it keeps the file's as its own.
+    /// credentials fill levels that have none here and no connection either, since one would inherit it and log in
+    /// differently; an incoming connection that would then inherit another credential than the file gave it keeps the
+    /// file's as its own.
     static func merge(_ incoming: ConnectionLibrary, into existing: ConnectionLibrary, choice: ConflictChoice) -> ConnectionLibrary {
         let existingIDs = Set(existing.allFolders.flatMap { [$0.id] + $0.connections.map(\.id) })
         var renamed: [UUID: UUID] = [:]
@@ -116,8 +117,10 @@ enum ConnectionImport {
             for f in new {
                 if let i = target.firstIndex(where: { $0.name == f.name }) {
                     target[i].connections += dropBlocked(f.connections.filter { !alreadyHere($0) })
-                    if target[i].credential == nil { target[i].credential = f.credential }
-                    if target[i].sudoCredential == nil { target[i].sudoCredential = f.sudoCredential }
+                    if !target[i].allConnections.contains(where: { existingIDs.contains($0.id) }) {
+                        if target[i].credential == nil { target[i].credential = f.credential }
+                        if target[i].sudoCredential == nil { target[i].sudoCredential = f.sudoCredential }
+                    }
                     if let a = custom(f.activation), custom(target[i].activation) != a {
                         let clashes = activations(existing).contains(a)
                         if clashes ? choice == .replace : custom(target[i].activation) == nil {
@@ -132,8 +135,10 @@ enum ConnectionImport {
             }
         }
         var result = existing
-        if result.credential == nil { result.credential = incoming.credential }
-        if result.sudoCredential == nil { result.sudoCredential = incoming.sudoCredential }
+        if existing.allConnections.isEmpty {
+            if result.credential == nil { result.credential = incoming.credential }
+            if result.sudoCredential == nil { result.sudoCredential = incoming.sudoCredential }
+        }
         mergeFolders(&result.folders, incomingFolders)
 
         if choice == .replace {

@@ -107,6 +107,37 @@ struct ConnectionImportTests {
         #expect(r.credential == ref("mine"))
     }
 
+    /// A connection here with no password set logs in with ~/.ssh keys: the file's global or folder password would turn
+    /// those off (`PubkeyAuthentication=no`).
+    @Test func anImportNeverChangesHowExistingConnectionsLogIn() {
+        func ref(_ item: String) -> CredentialRef {
+            CredentialRef(account: "a", vault: "v", item: item, title: item, category: .login)
+        }
+        let mine = conn("mine"), deep = conn("deep"), elsewhere = conn("elsewhere")
+        let existing = ConnectionLibrary(folders: [
+            ConnectionFolder(name: "prod", folders: [ConnectionFolder(name: "db", connections: [deep])]),
+            ConnectionFolder(name: "web", connections: [mine]),
+            ConnectionFolder(name: "lab", connections: [elsewhere]),
+            ConnectionFolder(name: "empty"),
+        ])
+        let incoming = ConnectionLibrary(credential: ref("file-global"), sudoCredential: ref("file-sudo"), folders: [
+            ConnectionFolder(name: "prod", credential: ref("file-prod"), sudoCredential: ref("file-prod-sudo"), connections: [conn("p")]),
+            ConnectionFolder(name: "web", connections: [conn("w")]),
+            ConnectionFolder(name: "empty", credential: ref("file-empty"), connections: [conn("e")]),
+        ])
+        let r = ConnectionImport.merge(incoming, into: existing, choice: .skip)
+        for old in [mine, deep, elsewhere] {
+            #expect(r.loginCredential(for: old.id) == nil)
+            #expect(r.sudoCredential(for: old.id) == nil)
+        }
+        func login(_ name: String) -> CredentialRef? { r.allConnections.first { $0.name == name }.flatMap { r.loginCredential(for: $0.id)?.ref } }
+        func sudo(_ name: String) -> CredentialRef? { r.allConnections.first { $0.name == name }.flatMap { r.sudoCredential(for: $0.id)?.ref } }
+        #expect([login("p"), login("w"), login("e")] == [ref("file-prod"), ref("file-global"), ref("file-empty")])
+        #expect([sudo("p"), sudo("w"), sudo("e")] == [ref("file-prod-sudo"), ref("file-sudo"), ref("file-sudo")])
+        // Nothing here would inherit it, so this folder still takes the file's.
+        #expect(r.folders[3].credential == ref("file-empty"))
+    }
+
     /// A string a snippet already uses would leave both doing nothing; the item still comes in, without it.
     @Test func stringsSnippetsUseAreTakenOff() {
         let incoming = ConnectionLibrary(folders: [ConnectionFolder(name: "f", activation: ";s", connections: [conn("c", act: ";sig"), conn("d", act: ";d")])])
