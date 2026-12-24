@@ -61,7 +61,7 @@ enum EditNotice: Equatable {
               editor: String?) async throws(SFTPError) {
         let url: URL
         do { url = try EditFolder.newCopyURL(connectionID: connectionID, remoteName: Self.name(remotePath), root: root) } catch {
-            throw .status(code: SFTPStatus.failure, message: "cannot create local file")
+            throw .cannotSaveCopy
         }
         let attrs: SFTPAttributes
         do throws(SFTPError) {
@@ -145,6 +145,12 @@ enum EditNotice: Equatable {
                 edited[id]?.uploadedHash = Data() // matches no hash, so the copy counts as unsent even if reverted
                 damaged.insert(id)
             }
+            // Sudo never started (no password, or a refused one): the server is up, and the next save tries as the user.
+            if file.asRoot, case .closed(let reason) = error, !reason.isEmpty, reason != "not connected" {
+                edited[id]?.asRoot = false
+                let what = damaged.contains(id) ? "\(name) may be incomplete on \(server)" : "Not saved: \(name) on \(server)"
+                return notify(file.connectionID, .failed("\(what): \(reason)", file: id, offerRoot: true))
+            }
             let notice: EditNotice = switch error {
             case .incompleteWrite:
                 .failed("\(name) may be incomplete on \(server): the upload was cut off", file: id, offerRoot: false)
@@ -158,6 +164,8 @@ enum EditNotice: Equatable {
                 .waiting("\(name) may be incomplete on \(server), and \(server) isn't connected", file: id)
             case .closed:
                 .waiting("Not uploaded: \(server) isn't connected", file: id)
+            case .local(let reason):
+                .failed("Not saved: \(name): \(reason)", file: id, offerRoot: false)
             case .protocolError:
                 .failed("Not uploaded: \(server) stopped responding properly", file: id, offerRoot: false)
             }

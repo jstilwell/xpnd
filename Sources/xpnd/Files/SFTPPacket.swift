@@ -26,6 +26,11 @@ enum SFTPError: Error, Equatable {
     case closed(String)
     /// A write failed after its OPEN (which truncates) was granted or got no answer: the server file may be partial.
     case incompleteWrite(String)
+    /// This Mac's side failed, not the server's: a sentence to show as it is.
+    case local(String)
+
+    static let cannotRead = SFTPError.local("Couldn't read that file on this Mac.")
+    static let cannotSaveCopy = SFTPError.local("Couldn't save a copy on this Mac.")
 }
 
 enum SFTPStatus {

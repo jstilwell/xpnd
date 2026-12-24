@@ -87,13 +87,13 @@ struct FilesDrawerModelTests {
         let m = h.model()
         await m.go(to: "/d")
         await m.toggle(m.rows[0])
-        #expect(m.rows.map(\.id) == ["/d/sub", "/d/sub/f", "/d/z"])
+        #expect(m.rows.map(\.path) == ["/d/sub", "/d/sub/f", "/d/z"])
         #expect(m.rows.map(\.depth) == [0, 1, 0])
         #expect(m.rows[0].expanded)
         await m.refresh()
-        #expect(m.rows.map(\.id) == ["/d/sub", "/d/sub/f", "/d/z"])
+        #expect(m.rows.map(\.path) == ["/d/sub", "/d/sub/f", "/d/z"])
         await m.toggle(m.rows[0])
-        #expect(m.rows.map(\.id) == ["/d/sub", "/d/z"])
+        #expect(m.rows.map(\.path) == ["/d/sub", "/d/z"])
         #expect(!m.rows[0].expanded)
     }
 
@@ -106,15 +106,15 @@ struct FilesDrawerModelTests {
         h.user.put("/d/file", "")
         let m = h.model()
         await m.go(to: "/d")
-        await m.delete(m.rows.first { $0.id == "/d/full" }!)
+        await m.delete(m.rows.first { $0.path == "/d/full" }!)
         #expect(m.problem == "“full” isn't empty.")
         #expect(h.user.files["/d/full"] != nil)
         #expect(h.user.calls.contains("isEmpty /d/full") && !h.user.calls.contains("list /d/full"))
-        await m.delete(m.rows.first { $0.id == "/d/empty" }!)
-        await m.delete(m.rows.first { $0.id == "/d/file" }!)
+        await m.delete(m.rows.first { $0.path == "/d/empty" }!)
+        await m.delete(m.rows.first { $0.path == "/d/file" }!)
         #expect(h.user.files["/d/empty"] == nil && h.user.files["/d/file"] == nil)
         #expect(m.problem == nil)
-        #expect(m.rows.map(\.id) == ["/d/full"])
+        #expect(m.rows.map(\.path) == ["/d/full"])
     }
 
     @Test func rootSwitchRelists() async {
@@ -127,7 +127,7 @@ struct FilesDrawerModelTests {
         #expect(m.rows.isEmpty)
         await m.setRoot(true)
         #expect(m.asRoot)
-        #expect(m.rows.map(\.id) == ["/d/secret"])
+        #expect(m.rows.map(\.path) == ["/d/secret"])
         #expect(h.root.calls.contains("list /d"))
     }
 
@@ -141,7 +141,7 @@ struct FilesDrawerModelTests {
         await m.setRoot(true)
         #expect(!m.asRoot)
         #expect(m.problem != nil)
-        #expect(m.rows.map(\.id) == ["/d/f"])
+        #expect(m.rows.map(\.path) == ["/d/f"])
     }
 
     @Test func uploadRefusesFolders() async throws {
@@ -158,7 +158,7 @@ struct FilesDrawerModelTests {
         let file = try url("up.txt", "hello")
         await m.upload([file], into: "/d", replace: { _, _ in Issue.record("nothing to replace"); return .skip })
         #expect(h.user.text("/d/up.txt") == "hello")
-        #expect(m.rows.map(\.id) == ["/d/up.txt"])
+        #expect(m.rows.map(\.path) == ["/d/up.txt"])
         #expect(m.problem == nil)
     }
 
@@ -205,6 +205,70 @@ struct FilesDrawerModelTests {
         #expect(h.user.text("/d/a") == "new" && h.user.text("/d/b") == "new" && h.user.text("/d/new") == "new")
     }
 
+    /// Linux keeps "é" as one character and as "e" with an accent apart; Swift's == doesn't.
+    @Test func namesThatOnlyLookAlikeAreTwoRows() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        let one = "r\u{E9}sum\u{E9}.pdf", two = "re\u{301}sume\u{301}.pdf"
+        h.user.listing = [one, two].map { SFTPEntry(name: $0, attributes: SFTPAttributes(size: 1, permissions: 0o100644)) }
+        let m = h.model()
+        await m.go(to: "/d")
+        try #require(m.rows.count == 2)
+        for row in m.rows {
+            let picked = try #require(m.rows.first { $0.id == row.id })
+            #expect(Array(picked.path.utf8) == Array(row.path.utf8))
+        }
+    }
+
+    /// Finder names can arrive with accents split off, which Linux tools and people don't type.
+    @Test func uploadsUseTheUsualFormOfAnAccent() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        let m = h.model()
+        await m.go(to: "/d")
+        await m.upload([try url("re\u{301}.txt")], into: "/d", replace: { _, _ in .replace })
+        let sent = try #require(h.user.calls.first { $0.hasPrefix("create") })
+        #expect(Array(sent.utf8) == Array("create /d/r\u{E9}.txt".utf8))
+    }
+
+    @Test func aFolderEndingInASpaceOpens() async {
+        let h = Harness()
+        h.user.folder("/d")
+        h.user.folder("/d/Reports ")
+        h.user.folder("/d/Reports /old")
+        let m = h.model()
+        await m.go(to: "/d/Reports ")
+        #expect(m.path == "/d/Reports ")
+        await m.go(to: "/d/Reports /old")
+        await m.up()
+        #expect(m.path == "/d/Reports ")
+        // Typed or pasted, the spaces around it are a slip.
+        await m.go(typed: " /d ")
+        #expect(m.path == "/d")
+    }
+
+    /// The server's disk fills during the first: the others were never tried, so they're named too.
+    @Test func anUploadThatStopsNamesEveryFileNotSent() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        h.user.failures["create"] = .incompleteWrite("no space")
+        let m = h.model()
+        await m.go(to: "/d")
+        await m.upload([try url("a"), try url("b"), try url("c")], into: "/d", replace: { _, _ in .replace })
+        #expect(h.user.calls.filter { $0.hasPrefix("create") }.count == 1)
+        for name in ["“a”", "“b”", "“c”"] { #expect(m.problem?.contains(name) == true) }
+    }
+
+    @Test func aFileThisMacCantReadDoesntStopTheRestOrBlameTheServer() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        let m = h.model()
+        await m.go(to: "/d")
+        await m.upload([URL(filePath: "/nonexistent/gone.txt"), try url("b")], into: "/d", replace: { _, _ in .replace })
+        #expect(h.user.text("/d/b") == "x")
+        #expect(m.problem == "Couldn't upload “gone.txt”: Couldn't read that file on this Mac.")
+    }
+
     /// The idle sweep may close the session while the question is up; the next file's lookup needs a fresh one.
     @Test func skipGoesOnInAFreshSession() async throws {
         let h = Harness()
@@ -229,7 +293,7 @@ struct FilesDrawerModelTests {
         await m.go(to: "/d")
         await m.upload([try url("a"), try url("b"), try url("c")], into: "/d", replace: { _, _ in .replace })
         #expect(h.user.text("/d/a") == "x" && h.user.text("/d/c") == "x")
-        #expect(m.rows.map(\.id) == ["/d/a", "/d/c"])
+        #expect(m.rows.map(\.path) == ["/d/a", "/d/c"])
         #expect(m.problem == "Couldn't upload “b”: Permission denied.")
     }
 
@@ -310,8 +374,8 @@ struct FilesDrawerModelTests {
         let m = h.model()
         await m.go(to: "/d")
         await m.newFolder(named: "made", in: "/d")
-        await m.rename(m.rows.first { $0.id == "/d/old" }!, to: "new")
-        #expect(m.rows.map(\.id) == ["/d/made", "/d/new"])
+        await m.rename(m.rows.first { $0.path == "/d/old" }!, to: "new")
+        #expect(m.rows.map(\.path) == ["/d/made", "/d/new"])
         await m.newFolder(named: "a/b", in: "/d")
         #expect(m.problem != nil)
         #expect(h.user.files["/d/a/b"] == nil)
@@ -329,7 +393,7 @@ struct FilesDrawerModelTests {
         async let refreshed: Void = m.refresh()
         _ = await (toggled, refreshed)
         // Whatever order they finished in, each row's children appear once, under their folder.
-        let ids = m.rows.map(\.id)
+        let ids = m.rows.map(\.path)
         #expect(ids == ["/d/sub"] || ids == ["/d/sub", "/d/sub/f"])
         #expect(m.rows[0].expanded == (ids.count == 2))
     }
@@ -343,21 +407,21 @@ struct FilesDrawerModelTests {
         h.user.folder("/d/sub")
         h.user.put("/d/f", "")
         let m = h.model()
-        await m.go(to: "~/x")
+        await m.go(typed: "~/x")
         #expect(m.path == "/home/me/x")
-        await m.go(to: "~")
+        await m.go(typed: "~")
         #expect(m.path == "/home/me")
-        await m.go(to: "/d/")
+        await m.go(typed: "/d/")
         #expect(m.path == "/d")
-        #expect(m.rows.map(\.id) == ["/d/sub", "/d/f"])
-        await m.go(to: "sub")
+        #expect(m.rows.map(\.path) == ["/d/sub", "/d/f"])
+        await m.go(typed: "sub")
         #expect(m.path == "/d/sub")
         await m.up()
         #expect(m.path == "/d")
-        await m.go(to: "  ")
+        await m.go(typed: "  ")
         #expect(m.path == "/d")
         #expect(m.problem == nil)
-        await m.go(to: "nope")
+        await m.go(typed: "nope")
         #expect(m.path == "/d")
         #expect(m.problem == "No such folder.")
     }
@@ -389,6 +453,6 @@ struct FilesDrawerModelTests {
         async let a: Void = m.toggle(row)
         async let b: Void = m.toggle(row)
         _ = await (a, b)
-        #expect(m.rows.map(\.id) == ["/d/sub", "/d/sub/f"])
+        #expect(m.rows.map(\.path) == ["/d/sub", "/d/sub/f"])
     }
 }

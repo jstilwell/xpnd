@@ -10,6 +10,10 @@ All notable changes to this project will be documented in this file.
 - Snippets and connections no longer stay paused after a file that couldn't be read is back as it was, such as one saved as UTF-16 and then as UTF-8 again, or a link whose Dropbox or iCloud folder is there again. Every save failed until you quit xpnd.
 - A snippet with `#{delay:}` stops if you switch to another app during the wait. The rest of its text, and any Return, went to whatever app was in front.
 - Saving a file opened from the Files drawer goes to the server it came from, over that tab's login. With two tabs of one connection it went through the selected one, which can be another machine behind the same name.
+- In the Files drawer, deleting, renaming, or opening one of two files whose names only look alike (an é typed as one character, or as an e with an accent) acts on the one you picked, not always the first. Uploads use the usual form, so they no longer make such a twin.
+- A folder whose name ends in a space opens in the Files drawer.
+- An upload from the Files drawer that stops partway names every file that wasn't sent, not only the one it stopped at, and a file your Mac can't read is no longer blamed on the server.
+- Save as Root says why it failed, such as no sudo password set, instead of that the server isn't connected.
 
 ## 0.22.1 - 12-15-2026
 

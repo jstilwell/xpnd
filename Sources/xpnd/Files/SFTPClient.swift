@@ -426,7 +426,7 @@ actor SFTPClient: RemoteFiles {
 
     func download(_ path: String, to url: URL) async throws(SFTPError) -> SFTPAttributes {
         let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard fd >= 0 else { throw .status(code: SFTPStatus.failure, message: "cannot create local file") }
+        guard fd >= 0 else { throw .cannotSaveCopy }
         let local = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         do {
             return try await withHandle(.open(path, flags: SFTPOpenFlag.read)) { (h) throws(SFTPError) in
@@ -438,7 +438,7 @@ actor SFTPClient: RemoteFiles {
                     switch try await self.request(.read(h, offset: offset, length: UInt32(Self.readLength))) {
                     case .data(_, let bytes) where !bytes.isEmpty:
                         do { try local.write(contentsOf: bytes) } catch {
-                            throw .status(code: SFTPStatus.failure, message: "cannot write local file")
+                            throw .cannotSaveCopy
                         }
                         offset += UInt64(bytes.count)
                     case .status(_, SFTPStatus.eof, _): return baseline
@@ -462,12 +462,12 @@ actor SFTPClient: RemoteFiles {
 
     func create(_ path: String, from url: URL) async throws(SFTPError) {
         guard let local = try? FileHandle(forReadingFrom: url) else {
-            throw .status(code: SFTPStatus.failure, message: "cannot read local file")
+            throw .cannotRead
         }
         defer { try? local.close() }
         _ = try await upload(path, flags: SFTPOpenFlag.write | SFTPOpenFlag.create | SFTPOpenFlag.truncate) { () throws(SFTPError) -> Data in
             do { return try local.read(upToCount: Self.chunk) ?? Data() } catch {
-                throw .status(code: SFTPStatus.failure, message: "cannot read local file")
+                throw .cannotRead
             }
         }
     }
@@ -489,7 +489,8 @@ actor SFTPClient: RemoteFiles {
             // An OPEN never sent, or answered with a status, truncated nothing; anything later, or no answer, may have.
             switch error {
             case .status where !opened, .closed where !sent, .incompleteWrite: throw error
-            case .status(_, let message), .protocolError(let message), .closed(let message): throw .incompleteWrite(message)
+            case .status(_, let message), .protocolError(let message), .closed(let message), .local(let message):
+                throw .incompleteWrite(message)
             }
         }
     }

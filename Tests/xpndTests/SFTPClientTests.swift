@@ -153,6 +153,7 @@ import Testing
         let up = tmp.appending(path: "big-up")
         try await client.create(up.path, from: local)
         #expect(try Data(contentsOf: up) == bytes)
+        await #expect(throws: SFTPError.cannotRead) { try await client.create(up.path + "-2", from: tmp.appending(path: "missing")) }
         let reversed = Data(bytes.reversed())
         let written = try await client.overwrite(up.path, data: reversed)
         #expect(try Data(contentsOf: up) == reversed)

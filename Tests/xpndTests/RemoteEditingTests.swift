@@ -20,6 +20,8 @@ private let path = "/etc/nginx/nginx.conf"
     let other = FakeRemoteFiles()
     /// The logins up now, the selected tab's first.
     var logins = ["a"]
+    /// Why sudo's `sftp-server` doesn't start.
+    var rootError: SFTPError?
     let connection = UUID()
     let folder = FileManager.default.temporaryDirectory.appending(path: "xpnd-remote-\(UUID().uuidString)")
     var notices: [(Connection.ID, EditNotice)] = []
@@ -40,6 +42,7 @@ private let path = "/etc/nginx/nginx.conf"
             login: { [unowned self] _, last in last.flatMap { logins.contains($0) ? $0 : nil } ?? logins.first },
             files: { [unowned self] socket, id, asRoot throws(SFTPError) -> any RemoteFiles in
                 requested.append(id)
+                if asRoot, let rootError { throw rootError }
                 let fake = socket == "b" ? other : asRoot ? root : user
                 guard id == connection, fake.live else { throw .closed("not connected") }
                 return fake
@@ -364,6 +367,19 @@ private let path = "/etc/nginx/nginx.conf"
         #expect(h.root.text(path) == "mine\n")
         #expect(h.editing.edited[file.id]?.asRoot == true)
         #expect(h.lastNotice == .saved("Saved nginx.conf to web1"))
+    }
+
+    /// The tab is plainly up: "isn't connected" would hide why, and the next save would try as root again.
+    @Test func rootThatCantStartSaysWhy() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.user.denied = [path]
+        h.rootError = .closed("No sudo password set")
+        try h.edit(file, "mine\n")
+        await h.editing.retry(file.id, asRoot: true)
+        #expect(h.lastNotice == .failed("Not saved: nginx.conf on web1: No sudo password set", file: file.id, offerRoot: true))
+        #expect(h.editing.edited[file.id]?.asRoot == false)
+        #expect(h.editing.hasUnsent(h.connection))
     }
 
     @Test func permissionDeniedAsRootOffersNothing() async throws {
