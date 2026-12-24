@@ -447,9 +447,11 @@ extension TerminalHost {
     /// The tabs with an agent (or watched), in tab order.
     var agentTabs: [TerminalSession] { sessions.filter { $0.agentState != nil } }
 
-    /// A live socket for `connection`: the preferred tab's when it matches, else any tab's.
-    func fileSocket(for connection: Connection.ID, preferring: TerminalSession.ID?) -> String? {
+    /// A live socket for `connection`: `last` while a tab of it still has that one, else the preferred tab's when it
+    /// matches, else any tab's.
+    func fileSocket(for connection: Connection.ID, over last: String? = nil, preferring: TerminalSession.ID?) -> String? {
         let mine = sessions.filter { $0.filesConnectionID == connection }
+        if let last, mine.contains(where: { $0.host.uploadSocket == last }) { return last }
         return (mine.first { $0.id == preferring } ?? mine.first)?.host.uploadSocket
     }
 

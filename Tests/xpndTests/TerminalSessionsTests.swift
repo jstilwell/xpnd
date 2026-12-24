@@ -112,6 +112,18 @@ import Testing
         #expect(TerminalSessions.lastTab(of: a.id, closing: shell, in: sessions.sessions))
     }
 
+    @Test func aFilesLoginIsUsedWhileItsTabIsUp() {
+        let web = Connection(name: "web", host: "web")
+        let first = sessions.open(.terminal(SSHCommand(arguments: ["ssh", "web"])), for: web, color: nil)
+        let second = sessions.open(.terminal(SSHCommand(arguments: ["ssh", "web"])), for: web, color: nil)
+        hosts.all[0].uploadSocket = "/tmp/1.sock"
+        hosts.all[1].uploadSocket = "/tmp/2.sock"
+        #expect(first != second)
+        #expect(sessions.fileSocket(for: web.id, over: "/tmp/1.sock", preferring: second) == "/tmp/1.sock")
+        hosts.all[0].uploadSocket = nil
+        #expect(sessions.fileSocket(for: web.id, over: "/tmp/1.sock", preferring: second) == "/tmp/2.sock")
+    }
+
     @Test func drawerOpensOncePerLogin() throws {
         let shell = sessions.openLocal(URL(filePath: "/tmp"))
         hosts.all[0].takesLines = true

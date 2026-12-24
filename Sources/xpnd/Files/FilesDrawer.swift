@@ -176,7 +176,7 @@ private struct FilesList: View {
     }
 
     private func open(_ row: FilesDrawerModel.Row, editor: String?) {
-        guard row.isUsable else { return }
+        guard row.isUsable, let socket = session.filesSocket else { return }
         let asRoot = model.asRoot
         Task {
             if FilesDrawerModel.needsSizeWarning(row.entry.attributes) {
@@ -189,7 +189,7 @@ private struct FilesList: View {
                 guard await ask(alert, in: window) == .alertFirstButtonReturn else { return }
             }
             do throws(SFTPError) {
-                try await editing.open(row.id, connectionID: connectionID, connectionName: connectionName, asRoot: asRoot, editor: editor)
+                try await editing.open(row.id, over: socket, connectionID: connectionID, connectionName: connectionName, asRoot: asRoot, editor: editor)
             } catch {
                 model.problem = FilesDrawerModel.text(error, missing: "That file is gone.")
             }

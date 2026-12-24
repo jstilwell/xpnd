@@ -6,6 +6,9 @@ struct EditedFile: Identifiable, Equatable {
     let id: UUID
     let connectionID: Connection.ID
     let connectionName: String
+    /// The login (its socket) it was opened over, or moved to once that was gone. Another tab of the same connection can
+    /// reach another machine.
+    var socket: String
     let remotePath: String
     var asRoot: Bool
     let localURL: URL
@@ -25,7 +28,8 @@ enum EditNotice: Equatable {
 /// server stays on disk. Never logs file contents or paths.
 @MainActor @Observable final class RemoteEditing {
     private(set) var edited: [UUID: EditedFile] = [:]
-    @ObservationIgnored private let files: @MainActor (Connection.ID, Bool) async throws(SFTPError) -> any RemoteFiles
+    @ObservationIgnored private let login: @MainActor (Connection.ID, String?) -> String?
+    @ObservationIgnored private let files: @MainActor (String, Connection.ID, Bool) async throws(SFTPError) -> any RemoteFiles
     @ObservationIgnored private let confirmOverwrite: @MainActor (EditedFile) async -> Bool
     @ObservationIgnored private let notify: @MainActor (Connection.ID, EditNotice) -> Void
     @ObservationIgnored private let openApp: @MainActor (URL, String?) -> Void
@@ -38,10 +42,14 @@ enum EditNotice: Equatable {
     /// rewrites without the conflict question.
     @ObservationIgnored private var damaged: Set<UUID> = []
 
-    init(files: @escaping @MainActor (Connection.ID, Bool) async throws(SFTPError) -> any RemoteFiles,
+    /// `login`: the socket to reach a connection over: the one given while it's up, else another of that connection's.
+    /// `files`: a client over that socket, as root or not.
+    init(login: @escaping @MainActor (Connection.ID, String?) -> String?,
+         files: @escaping @MainActor (String, Connection.ID, Bool) async throws(SFTPError) -> any RemoteFiles,
          confirmOverwrite: @escaping @MainActor (EditedFile) async -> Bool,
          notify: @escaping @MainActor (Connection.ID, EditNotice) -> Void,
          openApp: @escaping @MainActor (URL, String?) -> Void, root: URL = EditFolder.root()) {
+        self.login = login
         self.files = files
         self.confirmOverwrite = confirmOverwrite
         self.notify = notify
@@ -49,21 +57,22 @@ enum EditNotice: Equatable {
         self.root = root
     }
 
-    func open(_ remotePath: String, connectionID: Connection.ID, connectionName: String, asRoot: Bool, editor: String?) async throws(SFTPError) {
+    func open(_ remotePath: String, over socket: String, connectionID: Connection.ID, connectionName: String, asRoot: Bool,
+              editor: String?) async throws(SFTPError) {
         let url: URL
         do { url = try EditFolder.newCopyURL(connectionID: connectionID, remoteName: Self.name(remotePath), root: root) } catch {
             throw .status(code: SFTPStatus.failure, message: "cannot create local file")
         }
         let attrs: SFTPAttributes
         do throws(SFTPError) {
-            attrs = try await files(connectionID, asRoot).download(remotePath, to: url)
+            attrs = try await files(socket, connectionID, asRoot).download(remotePath, to: url)
         } catch {
             try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
             throw error
         }
         EditFolder.quarantine(url)
         let id = UUID()
-        edited[id] = EditedFile(id: id, connectionID: connectionID, connectionName: connectionName, remotePath: remotePath,
+        edited[id] = EditedFile(id: id, connectionID: connectionID, connectionName: connectionName, socket: socket, remotePath: remotePath,
                                 asRoot: asRoot, localURL: url, baseline: attrs, uploadedHash: Self.hash(url) ?? Data())
         watchers[id] = SaveWatcher(file: url) { [weak self] in Task { await self?.saved(id) } }
         openApp(url, editor)
@@ -99,6 +108,13 @@ enum EditNotice: Equatable {
         }
     }
 
+    /// A client over the login `file` belongs to, and moves it to another of its connection's when that one is gone.
+    private func remote(for file: EditedFile) async throws(SFTPError) -> any RemoteFiles {
+        guard let socket = login(file.connectionID, file.socket) else { throw .closed("not connected") }
+        edited[file.id]?.socket = socket
+        return try await files(socket, file.connectionID, file.asRoot)
+    }
+
     private func upload(_ id: UUID) async {
         // Missing or unreadable mid-replace: the watcher fires again once the editor's save lands.
         // Read once: the bytes hashed are the bytes sent, even if the editor saves again mid-upload.
@@ -107,14 +123,17 @@ enum EditNotice: Equatable {
         guard hash != file.uploadedHash else { return }
         let name = Self.name(file.remotePath), server = file.connectionName
         do throws(SFTPError) {
-            var remote = try await files(file.connectionID, file.asRoot)
+            var remote = try await self.remote(for: file)
+            let asked = edited[id]?.socket
             let now = try await remote.stat(file.remotePath)
             if !damaged.contains(id), now.size != file.baseline.size || now.mtime != file.baseline.mtime {
                 guard await confirmOverwrite(file) else {
                     again.remove(id) // saves made while the question was up would only ask again
                     return notify(file.connectionID, .failed("Not saved: \(name) changed on \(server)", file: id, offerRoot: false))
                 }
-                remote = try await files(file.connectionID, file.asRoot) // the question may outlast an idle session
+                // The question may outlast an idle session, or the login: the answer was about that machine only.
+                guard login(file.connectionID, asked) == asked else { throw .closed("not connected") }
+                remote = try await self.remote(for: edited[id] ?? file)
             }
             let attrs = try await remote.overwrite(file.remotePath, data: data)
             edited[id]?.baseline = attrs

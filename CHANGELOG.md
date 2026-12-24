@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - The connection import preview shows every saved login a connection could use, for the server, its gateway, and sudo, and whether the file picked it or it's yours. A file could add a server to a folder with the same name as yours, where it got your saved password without a word.
 - Snippets and connections no longer stay paused after a file that couldn't be read is back as it was, such as one saved as UTF-16 and then as UTF-8 again, or a link whose Dropbox or iCloud folder is there again. Every save failed until you quit xpnd.
 - A snippet with `#{delay:}` stops if you switch to another app during the wait. The rest of its text, and any Return, went to whatever app was in front.
+- Saving a file opened from the Files drawer goes to the server it came from, over that tab's login. With two tabs of one connection it went through the selected one, which can be another machine behind the same name.
 
 ## 0.22.1 - 12-15-2026
 

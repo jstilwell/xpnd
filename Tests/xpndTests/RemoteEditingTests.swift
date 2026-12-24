@@ -16,6 +16,10 @@ private let path = "/etc/nginx/nginx.conf"
 @MainActor private final class Harness {
     let user = FakeRemoteFiles()
     let root = FakeRemoteFiles()
+    /// The same connection's other login, "b": another machine behind the same name.
+    let other = FakeRemoteFiles()
+    /// The logins up now, the selected tab's first.
+    var logins = ["a"]
     let connection = UUID()
     let folder = FileManager.default.temporaryDirectory.appending(path: "xpnd-remote-\(UUID().uuidString)")
     var notices: [(Connection.ID, EditNotice)] = []
@@ -33,9 +37,10 @@ private let path = "/etc/nginx/nginx.conf"
         user.put(path, "server text\n")
         root.files = user.files
         editing = RemoteEditing(
-            files: { [unowned self] id, asRoot throws(SFTPError) -> any RemoteFiles in
+            login: { [unowned self] _, last in last.flatMap { logins.contains($0) ? $0 : nil } ?? logins.first },
+            files: { [unowned self] socket, id, asRoot throws(SFTPError) -> any RemoteFiles in
                 requested.append(id)
-                let fake = asRoot ? root : user
+                let fake = socket == "b" ? other : asRoot ? root : user
                 guard id == connection, fake.live else { throw .closed("not connected") }
                 return fake
             },
@@ -59,7 +64,7 @@ private let path = "/etc/nginx/nginx.conf"
 
     /// Opens `path` and returns its record.
     func open(asRoot: Bool = false) async throws -> EditedFile {
-        try await editing.open(path, connectionID: connection, connectionName: "web1", asRoot: asRoot, editor: "com.barebones.bbedit")
+        try await editing.open(path, over: "a", connectionID: connection, connectionName: "web1", asRoot: asRoot, editor: "com.barebones.bbedit")
         return try #require(editing.edited.values.first { $0.remotePath == path })
     }
 
@@ -88,7 +93,7 @@ private let path = "/etc/nginx/nginx.conf"
         let h = Harness()
         h.user.live = false
         await #expect(throws: SFTPError.closed("not connected")) {
-            try await h.editing.open(path, connectionID: h.connection, connectionName: "web1", asRoot: false, editor: nil)
+            try await h.editing.open(path, over: "a", connectionID: h.connection, connectionName: "web1", asRoot: false, editor: nil)
         }
         #expect(h.editing.edited.isEmpty)
         #expect(h.opened.isEmpty)
@@ -175,6 +180,51 @@ private let path = "/etc/nginx/nginx.conf"
         await h.editing.retry(file.id)
         #expect(h.user.text(path) == "mine\n")
         #expect(h.lastNotice == .saved("Saved nginx.conf to web1"))
+    }
+
+    /// Two tabs of one connection can reach different machines (round-robin DNS, or the host edited meanwhile).
+    @Test func aSaveGoesToTheLoginTheFileWasOpenedOver() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.other.files = h.user.files
+        h.logins = ["b", "a"] // the other tab is selected
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.user.text(path) == "mine\n")
+        #expect(h.other.text(path) == "server text\n")
+    }
+
+    @Test func onceItsLoginIsGoneAFileStaysWithTheOneItMovedTo() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.other.files = h.user.files
+        h.logins = ["b"]
+        try h.edit(file, "one\n")
+        await h.editing.saved(file.id)
+        h.logins = ["a", "b"]
+        try h.edit(file, "two\n")
+        await h.editing.saved(file.id)
+        #expect(h.other.text(path) == "two\n")
+        #expect(h.user.text(path) == "server text\n")
+    }
+
+    /// The yes was about the machine that was asked about.
+    @Test func aLoginGoneDuringTheQuestionOverwritesNothingElsewhere() async throws {
+        let h = Harness()
+        let file = try await h.open()
+        h.other.files = h.user.files
+        h.user.touch(path)
+        h.hold = true
+        try h.edit(file, "mine\n")
+        let editing = h.editing!
+        let save = Task { @MainActor in await editing.saved(file.id) }
+        #expect(await eventually { h.isHolding })
+        h.logins = ["b"]
+        h.answerHeld(true)
+        await save.value
+        #expect(h.other.text(path) == "server text\n")
+        #expect(h.lastNotice == .waiting("Not uploaded: web1 isn't connected", file: file.id))
+        #expect(h.editing.hasUnsent(h.connection))
     }
 
     /// Gone before the OPEN went out: nothing was truncated, so the save just waits.
@@ -390,7 +440,7 @@ private let path = "/etc/nginx/nginx.conf"
         let h = Harness()
         h.user.put("/etc/hosts", "hosts\n")
         let file = try await h.open()
-        try await h.editing.open("/etc/hosts", connectionID: h.connection, connectionName: "web1", asRoot: false, editor: nil)
+        try await h.editing.open("/etc/hosts", over: "a", connectionID: h.connection, connectionName: "web1", asRoot: false, editor: nil)
         #expect(h.editing.edited.count == 2)
 
         h.editing.discard(h.connection)

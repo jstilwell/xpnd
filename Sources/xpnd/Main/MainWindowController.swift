@@ -105,9 +105,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         self.fileSessions = fileSessions
         weak var edits: RemoteEditing? // set below, for notify
         let remoteEditing = RemoteEditing(
-            files: { id, asRoot throws(SFTPError) in
-                guard let socket = sessions.fileSocket(for: id, preferring: sessions.selected) else { throw .closed("not connected") }
-                return try await fileSessions.client(socket: socket, asRoot: asRoot, connectionID: id)
+            login: { id, last in sessions.fileSocket(for: id, over: last, preferring: sessions.selected) },
+            files: { socket, id, asRoot throws(SFTPError) in
+                try await fileSessions.client(socket: socket, asRoot: asRoot, connectionID: id)
             },
             confirmOverwrite: { file in
                 let alert = NSAlert()
