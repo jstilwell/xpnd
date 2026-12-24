@@ -162,6 +162,19 @@ struct FilesDrawerModelTests {
         #expect(m.problem == nil)
     }
 
+    /// OpenSSH answers a taken name with a bare "Failure", and some servers replace the file.
+    @Test func aTakenNameIsRefusedByName() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        h.user.put("/d/a.txt", "a")
+        h.user.put("/d/b.txt", "b")
+        let m = h.model()
+        await m.go(to: "/d")
+        await m.rename(try #require(m.rows.first { $0.path == "/d/a.txt" }), to: "b.txt")
+        #expect(m.problem == "“b.txt” already exists.")
+        #expect(h.user.text("/d/a.txt") == "a" && h.user.text("/d/b.txt") == "b")
+    }
+
     /// Closing the tab asks while this is true, whatever the settings say: a cut upload leaves half a file.
     @Test func anUploadShowsWhileItRuns() async throws {
         let h = Harness()

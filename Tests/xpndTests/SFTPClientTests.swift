@@ -186,6 +186,20 @@ import Testing
         await client.close()
     }
 
+    @Test func renamingOntoAFileLeavesBothAsTheyWere() async throws {
+        let tmp = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try Data("a".utf8).write(to: tmp.appending(path: "a"))
+        try Data("b".utf8).write(to: tmp.appending(path: "b"))
+        let (client, _) = try await connect()
+        await #expect(throws: SFTPError.status(code: SFTPStatus.failure, message: "Failure")) {
+            try await client.rename(tmp.path + "/a", to: tmp.path + "/b")
+        }
+        #expect(try String(contentsOf: tmp.appending(path: "a"), encoding: .utf8) == "a")
+        #expect(try String(contentsOf: tmp.appending(path: "b"), encoding: .utf8) == "b")
+        await client.close()
+    }
+
     @Test func concurrentCallsAreSerialized() async throws {
         let tmp = try makeFolder()
         defer { try? FileManager.default.removeItem(at: tmp) }

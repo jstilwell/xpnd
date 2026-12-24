@@ -138,13 +138,21 @@ import Observation
     // MARK: File operations
 
     func newFolder(named name: String, in folder: String) async {
-        await act(checking: name) { files in try await files.makeFolder(Self.child(folder, name)); return nil }
+        await act(checking: name) { files in
+            let target = Self.child(folder, name)
+            guard try await !Self.exists(target, files) else { return "“\(name)” already exists." }
+            try await files.makeFolder(target)
+            return nil
+        }
     }
 
     func rename(_ row: Row, to name: String) async {
         guard row.isUsable else { return problem = Self.unusable }
         await act(checking: name) { files in
-            try await files.rename(row.path, to: Self.child(Self.parent(of: row.path), name))
+            // Asked first: OpenSSH says only "Failure" to a taken name, and some servers replace the file.
+            let target = Self.child(Self.parent(of: row.path), name)
+            guard try await !Self.exists(target, files) else { return "“\(name)” already exists." }
+            try await files.rename(row.path, to: target)
             return nil
         }
     }
