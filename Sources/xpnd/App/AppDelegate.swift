@@ -55,7 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         connections.startWatching()
         let policy = AppSettings.shared.remoteDesktop.dropFolderCleanup
         Task { await RDPDropFolder.applyLaunchCleanupInTurn(policy: policy, now: Date()) }
-        Task.detached(priority: .utility) { EditFolder.cleanUp(root: EditFolder.root(), now: Date()) }
+        Task.detached(priority: .utility) {
+            EditFolder.cleanUp(root: EditFolder.root(), now: Date())
+            PastedImage.cleanUp(now: Date())
+        }
         let store = store, hud = hud
         let sender = CGEventKeystrokeSender(focusedSessionKind: { [weak self] in self?.mainWindow?.focusedSessionKind })
         self.sender = sender

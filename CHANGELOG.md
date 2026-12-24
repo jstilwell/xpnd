@@ -32,6 +32,7 @@ All notable changes to this project will be documented in this file.
 - Quitting xpnd in the middle of an expansion puts your clipboard back.
 - Closing a tab while the Files drawer is uploading asks first, even with "Ask before closing a running tab" off: only part of the file would be on the server.
 - Using the Files drawer just as its idle connection closes no longer fails with an error.
+- Images pasted into a built-in terminal are deleted the next time xpnd opens, once they're a day old.
 
 ## 0.22.1 - 12-15-2026
 
