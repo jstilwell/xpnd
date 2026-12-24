@@ -135,7 +135,7 @@ struct FilesDrawerModelTests {
         let h = Harness()
         h.user.folder("/d")
         h.user.put("/d/f", "")
-        h.rootError = .closed("sudo: a password is required")
+        h.rootError = .sudo("sudo: a password is required")
         let m = h.model()
         await m.go(to: "/d")
         await m.setRoot(true)
@@ -255,6 +255,24 @@ struct FilesDrawerModelTests {
         await m.upload([try url("re\u{301}.txt")], into: "/d", replace: { _, _ in .replace })
         let sent = try #require(h.user.calls.first { $0.hasPrefix("create") })
         #expect(Array(sent.utf8) == Array("create /d/r\u{E9}.txt".utf8))
+    }
+
+    /// Earlier versions sent the split form: sending the file again must find that one, not make its twin.
+    @Test func anUploadReplacesTheLookAlikeAlreadyThere() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        h.user.put("/d/re\u{301}.txt", "old")
+        let m = h.model()
+        await m.go(to: "/d")
+        for (answer, creates) in [(FilesDrawerModel.ReplaceChoice.skip, 0), (.replaceAll, 1)] {
+            let answers = Answers()
+            answers.answer = answer
+            await m.upload([try url("r\u{E9}.txt", "new")], into: "/d", replace: answers.ask)
+            #expect(answers.asked.count == 1)
+            let sent = h.user.calls.filter { $0.hasPrefix("create") }
+            #expect(sent.count == creates)
+            #expect(sent.allSatisfy { $0.utf8.elementsEqual("create /d/re\u{301}.txt".utf8) })
+        }
     }
 
     @Test func aFolderEndingInASpaceOpens() async {

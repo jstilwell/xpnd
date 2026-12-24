@@ -95,7 +95,7 @@ import Testing
 
     @Test func connectRefusesWrongPassword() async {
         let calls = Calls()
-        await #expect(throws: SFTPError.closed("The sudo password was refused.")) {
+        await #expect(throws: SFTPError.sudo("The sudo password was refused.")) {
             _ = try await SFTPConnector.connect(
                 executable: URL(filePath: "/bin/sh"), arguments: ["-c", Self.script], asRoot: true,
                 password: { await calls.hit(); return "nope" })
@@ -104,14 +104,14 @@ import Testing
     }
 
     @Test func connectWithoutPasswordFails() async {
-        await #expect(throws: SFTPError.closed("No sudo password set")) {
+        await #expect(throws: SFTPError.sudo("No sudo password set")) {
             _ = try await SFTPConnector.connect(
                 executable: URL(filePath: "/bin/sh"), arguments: ["-c", Self.script], asRoot: true, password: { nil })
         }
     }
 
     @Test func connectRefusesPasswordWithNewline() async {
-        await #expect(throws: SFTPError.closed("The sudo password has a character that can't be sent.")) {
+        await #expect(throws: SFTPError.sudo("The sudo password has a character that can't be sent.")) {
             _ = try await SFTPConnector.connect(
                 executable: URL(filePath: "/bin/sh"), arguments: ["-c", Self.script], asRoot: true, password: { "secret\nx" })
         }
@@ -119,7 +119,7 @@ import Testing
 
     @Test func connectReportsSingleTryRefusal() async {
         let script = #"printf 'xpnd-sudo-prompt:' >&2; read pw; echo 'sudo: 1 incorrect password attempt' >&2; exit 1"#
-        await #expect(throws: SFTPError.closed("The sudo password was refused.")) {
+        await #expect(throws: SFTPError.sudo("The sudo password was refused.")) {
             _ = try await SFTPConnector.connect(
                 executable: URL(filePath: "/bin/sh"), arguments: ["-c", script], asRoot: true, password: { "nope" })
         }
@@ -128,15 +128,25 @@ import Testing
     /// stdout ends first and sudo's complaint reaches stderr after it: the reason still comes from stderr.
     @Test func connectWaitsForStderrAfterStdoutEnds() async {
         let script = #"printf 'xpnd-sudo-prompt:' >&2; read pw; exec 1>&-; sleep 0.05; echo 'sudo: 1 incorrect password attempt' >&2; exit 1"#
-        await #expect(throws: SFTPError.closed("The sudo password was refused.")) {
+        await #expect(throws: SFTPError.sudo("The sudo password was refused.")) {
             _ = try await SFTPConnector.connect(
                 executable: URL(filePath: "/bin/sh"), arguments: ["-c", script], asRoot: true, password: { "nope" })
         }
     }
 
+    /// 255 is ssh's own: the tab's login is gone, and sudo never came into it. Any other status is sudo's.
+    @Test func onlySSHsOwnFailureIsTheConnections() async {
+        for (status, expected) in [(255, SFTPError.closed("why")), (1, SFTPError.sudo("why"))] {
+            await #expect(throws: expected) {
+                _ = try await SFTPConnector.connect(
+                    executable: URL(filePath: "/bin/sh"), arguments: ["-c", "echo why >&2; exit \(status)"], asRoot: true, password: { "secret" })
+            }
+        }
+    }
+
     @Test func connectTimesOut() async {
         let start = ContinuousClock.now
-        await #expect(throws: SFTPError.closed("sudo didn't finish starting the file server.")) {
+        await #expect(throws: SFTPError.sudo("sudo didn't finish starting the file server.")) {
             _ = try await SFTPConnector.connect(
                 executable: URL(filePath: "/bin/sh"), arguments: ["-c", "exec sleep 60"], asRoot: true,
                 password: { "secret" }, readyTimeout: .milliseconds(300))

@@ -50,7 +50,9 @@ import Foundation
     }
 
     private func existing(_ path: String) throws(SFTPError) -> (Data, SFTPAttributes) {
-        guard let entry = files[path] else { throw .status(code: SFTPStatus.noSuchFile, message: "No such file") }
+        // By bytes, as Linux does: to Swift an é in one character equals an e with an accent.
+        guard let entry = files.first(where: { $0.key.utf8.elementsEqual(path.utf8) })?.value
+        else { throw .status(code: SFTPStatus.noSuchFile, message: "No such file") }
         return entry
     }
 

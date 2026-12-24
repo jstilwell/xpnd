@@ -210,6 +210,15 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
         }
     }
 
+    /// Its exit status, waiting up to `limit` for the process to end; nil if it's still running then.
+    func exitStatus(within limit: Duration) async -> Int32? {
+        let deadline = ContinuousClock.now + limit
+        while process.isRunning, ContinuousClock.now < deadline {
+            do { try await Task.sleep(for: .milliseconds(10)) } catch { break }
+        }
+        return process.isRunning ? nil : process.terminationStatus
+    }
+
     func close() {
         lock.lock()
         let already = closed
@@ -536,7 +545,7 @@ actor SFTPClient: RemoteFiles {
             // An OPEN never sent, or answered with a status, truncated nothing; anything later, or no answer, may have.
             switch error {
             case .status where !opened, .closed where !sent, .incompleteWrite: throw error
-            case .status(_, let message), .protocolError(let message), .closed(let message), .local(let message):
+            case .status(_, let message), .protocolError(let message), .closed(let message), .local(let message), .sudo(let message):
                 throw .incompleteWrite(message)
             }
         }

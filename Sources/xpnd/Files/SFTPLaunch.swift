@@ -124,13 +124,16 @@ enum SFTPConnector {
             while true {
                 let bytes = try await process.read()
                 if bytes.isEmpty {
-                    if let failure = state.failure { throw .closed(failure) }
+                    if let failure = state.failure { throw .sudo(failure) }
                     await process.stderrEnd(within: .milliseconds(500))
-                    throw .closed(state.failure ?? endReason(process))
+                    if let failure = state.failure { throw .sudo(failure) }
+                    // 255 is ssh's own status: the login went, and sudo may be fine.
+                    let reason = endReason(process), status = await process.exitStatus(within: .milliseconds(500))
+                    throw status == 255 || reason.isEmpty ? .closed(reason) : .sudo(reason)
                 }
                 switch state.stdout(bytes) {
                 case .ready(let pending): return pending
-                case .failed(let message): throw .closed(message)
+                case .failed(let message): throw .sudo(message)
                 case .waiting, .sendPassword: continue
                 }
             }

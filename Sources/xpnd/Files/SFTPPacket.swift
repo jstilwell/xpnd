@@ -24,6 +24,8 @@ enum SFTPError: Error, Equatable {
     case protocolError(String)
     /// The sftp process ended; carries stderr's last line.
     case closed(String)
+    /// sudo didn't start the root session, and why: the login itself is up.
+    case sudo(String)
     /// A write failed after its OPEN (which truncates) was granted or got no answer: the server file may be partial.
     case incompleteWrite(String)
     /// This Mac's side failed, not the server's: a sentence to show as it is.

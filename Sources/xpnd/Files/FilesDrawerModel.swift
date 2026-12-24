@@ -187,14 +187,20 @@ import Observation
             var replaceAll = false
             files: for (index, url) in urls.enumerated() {
                 let name = url.lastPathComponent.precomposedStringWithCanonicalMapping // as Linux tools and people type é
-                let target = Self.child(folder, name)
+                var target = Self.child(folder, name)
                 if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                     refusal = "“\(name)” is a folder. Use Upload File… to send files."
                 } else if !Self.isSendable(name) {
                     refusal = Self.unusable
                 } else {
                     do throws(SFTPError) {
-                        if !replaceAll, try await Self.exists(target, files) {
+                        var taken = try await Self.exists(target, files)
+                        // Earlier versions, and other Macs, send the accents split off: that file is this one, not a twin.
+                        let split = Self.child(folder, name.decomposedStringWithCanonicalMapping)
+                        if !taken, !split.utf8.elementsEqual(target.utf8), try await Self.exists(split, files) {
+                            (target, taken) = (split, true)
+                        }
+                        if taken, !replaceAll {
                             let choice = await replace(name, index < urls.count - 1)
                             files = try await client(asRoot) // the question may outlast an idle session, Skip too
                             switch choice {
@@ -357,7 +363,7 @@ import Observation
             }
         case .protocolError: "The server sent a reply xpnd couldn't read."
         case let .closed(detail): detail.isEmpty || detail == "not connected" ? "The connection is no longer up." : detail
-        case let .local(message): message
+        case let .local(message), let .sudo(message): message
         case .incompleteWrite: "The upload didn't finish, so the server's file may be incomplete."
         }
     }

@@ -145,8 +145,8 @@ enum EditNotice: Equatable {
                 edited[id]?.uploadedHash = Data() // matches no hash, so the copy counts as unsent even if reverted
                 damaged[id] = edited[id]?.socket
             }
-            // Sudo never started (no password, or a refused one): the server is up, and the next save tries as the user.
-            if file.asRoot, case .closed(let reason) = error, !reason.isEmpty, reason != "not connected" {
+            // No password, or a refused one: the server is up, and the next save tries as the user.
+            if case .sudo(let reason) = error {
                 edited[id]?.asRoot = false
                 let what = damaged[id] != nil ? "\(name) may be incomplete on \(server)" : "Not saved: \(name) on \(server)"
                 return notify(file.connectionID, .failed("\(what): \(reason)", file: id, offerRoot: true))
@@ -164,7 +164,7 @@ enum EditNotice: Equatable {
                 .waiting("\(name) may be incomplete on \(server), and \(server) isn't connected", file: id)
             case .closed:
                 .waiting("Not uploaded: \(server) isn't connected", file: id)
-            case .local(let reason):
+            case .local(let reason), .sudo(let reason): // .sudo returned above
                 .failed("Not saved: \(name): \(reason)", file: id, offerRoot: false)
             case .protocolError:
                 .failed("Not uploaded: \(server) stopped responding properly", file: id, offerRoot: false)

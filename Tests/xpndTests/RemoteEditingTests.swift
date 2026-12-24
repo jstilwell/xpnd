@@ -389,12 +389,26 @@ private let path = "/etc/nginx/nginx.conf"
         let h = Harness()
         let file = try await h.open()
         h.user.denied = [path]
-        h.rootError = .closed("No sudo password set")
+        h.rootError = .sudo("No sudo password set")
         try h.edit(file, "mine\n")
         await h.editing.retry(file.id, asRoot: true)
         #expect(h.lastNotice == .failed("Not saved: nginx.conf on web1: No sudo password set", file: file.id, offerRoot: true))
         #expect(h.editing.edited[file.id]?.asRoot == false)
         #expect(h.editing.hasUnsent(h.connection))
+    }
+
+    /// The network went, not sudo: the next save still goes as root.
+    @Test func aStalledRootSaveStaysARootSave() async throws {
+        let h = Harness()
+        let file = try await h.open(asRoot: true)
+        h.root.failures["stat"] = .closed("The server stopped answering.")
+        try h.edit(file, "mine\n")
+        await h.editing.saved(file.id)
+        #expect(h.lastNotice == .waiting("Not uploaded: web1 isn't connected", file: file.id))
+        #expect(h.editing.edited[file.id]?.asRoot == true)
+        h.root.failures = [:]
+        await h.editing.retry(file.id)
+        #expect(h.root.text(path) == "mine\n")
     }
 
     @Test func permissionDeniedAsRootOffersNothing() async throws {
