@@ -108,6 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self?.warnedSecureInput = false
                 // xpnd itself comes forward for a snippet's form; any other app ends the expansion.
                 if pid != ProcessInfo.processInfo.processIdentifier { self?.engine.cancelEvaluation() }
+                self?.store.retryIfBroken()
+                self?.connections.retryIfBroken()
             }
         }
 

@@ -77,7 +77,9 @@ final class YAMLFileStore<Value: Sendable & Equatable> {
             value = empty
             loadError = nil
             lastText = nil
-        case .unreadable(let reason): loadError = reason
+        case .unreadable(let reason):
+            loadError = reason
+            lastText = nil // or the same text coming back would look unchanged and keep the error
         case .text(let text):
             lastText = text
             do {
@@ -130,6 +132,14 @@ final class YAMLFileStore<Value: Sendable & Equatable> {
         watcher = nil
         fileWatcher?.cancel()
         fileWatcher = nil
+    }
+
+    /// Looks again at a file that couldn't be used. A link's target coming back (Dropbox, iCloud) sends no event here:
+    /// only the link's folder is watched, and a missing target can't be.
+    func retryIfBroken() {
+        guard loadError != nil else { return }
+        reloadIfChanged()
+        if watcher != nil { armFileWatcher() }
     }
 
     /// Directory events miss in-place edits, so also watch the file itself.

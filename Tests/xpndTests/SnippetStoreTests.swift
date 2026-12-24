@@ -209,6 +209,46 @@ struct SnippetStoreTests {
         }
     }
 
+    /// Saved as UTF-16 by mistake, then as UTF-8 again: the text is what was last read, but the error must still go.
+    @Test func theSameTextComingBackRecovers() async throws {
+        try await withTempDir { dir in
+            let url = dir.appending(path: "snippets.yaml")
+            let text = SnippetYAML.encode(SnippetLibrary(groups: [group(";a")]))
+            try Data(text.utf8).write(to: url)
+            let store = SnippetStore(fileURL: url)
+            store.load()
+            try #require(text.data(using: .utf16)).write(to: url)
+            store.load()
+            #expect(store.loadError != nil)
+            try Data(text.utf8).write(to: url)
+            try store.update { $0.groups.append(group(";b")) }
+            #expect(store.loadError == nil)
+            #expect(store.library.groups.flatMap(\.snippets).map(\.keyword) == [";a", ";b"])
+        }
+    }
+
+    @Test func aLinksTargetComingBackRecoversAndIsWatched() async throws {
+        try await withTempDir { dir in
+            let offline = dir.appending(path: "offline"), real = offline.appending(path: "snippets.yaml")
+            let home = dir.appending(path: "home"), link = home.appending(path: "snippets.yaml")
+            for folder in [offline, home] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+            let store = SnippetStore(fileURL: link)
+            store.load()
+            store.startWatching()
+            defer { store.stopWatching() }
+            #expect(store.loadError != nil)
+
+            try Data(SnippetYAML.encode(SnippetLibrary(groups: [group(";a")])).utf8).write(to: real)
+            store.retryIfBroken()
+            #expect(store.loadError == nil)
+            #expect(store.library.groups.first?.snippets.first?.keyword == ";a")
+
+            try Data(SnippetYAML.encode(SnippetLibrary(groups: [group(";b")])).utf8).write(to: real)
+            #expect(await eventually { store.library.groups.first?.snippets.first?.keyword == ";b" })
+        }
+    }
+
     @Test func updateReloadsExternalEditFirst() async throws {
         try await withTempDir { dir in
             let url = dir.appending(path: "snippets.yaml")
