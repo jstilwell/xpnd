@@ -147,10 +147,7 @@ struct TerminalWorkspace: View {
                         }
                         .controlSize(.small)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.regularMaterial, in: Capsule())
-                    .shadow(radius: 2)
+                    .bannerStyle()
                     .padding(.top, 6)
                     .accessibilityElement(children: .combine)
                 }
@@ -243,10 +240,7 @@ struct TerminalWorkspace: View {
                 }
             }
             .controlSize(.small)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.regularMaterial, in: Capsule())
-            .shadow(radius: 2)
+            .bannerStyle()
             .accessibilityElement(children: .combine)
             .task(id: notice) {
                 guard case .done = notice, (try? await Task.sleep(for: .seconds(5))) != nil else { return }
@@ -274,10 +268,7 @@ struct TerminalWorkspace: View {
                 }
             }
             .controlSize(.small)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.regularMaterial, in: Capsule())
-            .shadow(radius: 2)
+            .bannerStyle()
             .accessibilityElement(children: .combine)
             .task(id: notice) {
                 guard case .saved = notice, (try? await Task.sleep(for: .seconds(5))) != nil else { return }
@@ -670,6 +661,13 @@ struct TabMenu: View {
     alert.showsSuppressionButton = suppressible
     alert.suppressionButton?.title = "Don't ask again"
     return alert
+}
+
+extension View {
+    /// The capsule every banner over a tab sits in.
+    func bannerStyle() -> some View {
+        padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: Capsule()).shadow(radius: 2)
+    }
 }
 
 /// Hosts a session's terminal view, and makes it first responder when it joins the window, which

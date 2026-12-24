@@ -25,8 +25,6 @@ protocol RemoteFiles: AnyObject, Sendable {
     func remove(_ path: String) async throws(SFTPError)
     func removeFolder(_ path: String) async throws(SFTPError)
     func rename(_ path: String, to: String) async throws(SFTPError)
-    /// Stays async and non-throwing.
-    func close() async
 }
 
 /// Chunks from a reader thread, handed to one consumer at a time; empty `Data` once the stream has ended.
@@ -548,5 +546,5 @@ actor SFTPClient: RemoteFiles {
     func remove(_ path: String) async throws(SFTPError) { try await expectOK(.remove(path)) }
     func removeFolder(_ path: String) async throws(SFTPError) { try await expectOK(.rmdir(path)) }
     func rename(_ path: String, to new: String) async throws(SFTPError) { try await expectOK(.rename(path, new)) }
-    func close() async { transport.close() }
+    func close() { transport.close() }
 }

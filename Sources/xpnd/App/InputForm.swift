@@ -3,9 +3,6 @@ import SwiftUI
 
 /// The one form that asks for a snippet's `#{input:}` values, floating near the window being typed in.
 @MainActor enum InputForm {
-    /// How long to wait for the app typed in to come back in front before pasting into it.
-    static let refocusTimeout: Duration = .seconds(1)
-
     private static var current: InputFormPanel?
 
     /// The value given for each field's label, or nil when cancelled. Either way, it tries to bring back the app
@@ -28,17 +25,8 @@ import SwiftUI
             Task { @MainActor in current?.cancel() }
         }
         // Cancelled that way, the user chose the app now in front.
-        if !Task.isCancelled, let previous, previous != .current { await refocus(previous) }
+        if !Task.isCancelled, let previous, previous != .current { await previous.returnToFront() }
         return values
-    }
-
-    private static func refocus(_ app: NSRunningApplication) async {
-        NSApp.yieldActivation(to: app)
-        app.activate()
-        let deadline = ContinuousClock.now + refocusTimeout
-        while NSWorkspace.shared.frontmostApplication != app, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
     }
 
     /// The app's frontmost on-screen window, in AppKit's bottom-left-origin screen coordinates.
@@ -115,13 +103,7 @@ private struct InputFormView: View {
         self.fields = fields
         self.submit = submit
         self.cancel = cancel
-        _values = State(initialValue: fields.map {
-            switch $0.kind {
-            case .text(let def): def
-            case .choice(let options): options.first ?? ""
-            case .multiline: ""
-            }
-        })
+        _values = State(initialValue: fields.map(\.kind.initialValue))
     }
 
     var body: some View {

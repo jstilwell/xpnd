@@ -147,5 +147,4 @@ import Foundation
         files[path] = nil
     }
 
-    func close() async { calls.append("close") }
 }

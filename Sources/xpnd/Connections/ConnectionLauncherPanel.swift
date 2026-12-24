@@ -17,16 +17,7 @@ final class ConnectionLauncherPanel: LauncherPanel {
         present(ConnectionLauncherView(
             library: library,
             recents: recents,
-            choose: { [weak self] id, sudo in
-                guard let self else { return }
-                close()
-                // Guarded against the app that was in front when the panel opened, not whatever is in front after refocusing.
-                let target = previousApp?.processIdentifier
-                Task {
-                    await self.refocusPrevious()
-                    await connect(id, target, sudo)
-                }
-            },
+            choose: { [weak self] in self?.choose($0, sudo: $1, connect: connect) },
             cancel: { [weak self] in self?.close() },
             openApp: { [weak self] in self?.close(); onOpenApp() }
         ))

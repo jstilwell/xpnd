@@ -1,4 +1,5 @@
 import Foundation
+import xpndRDP
 
 /// A field the sidebar's Rename and Set Activation… ask the Details editor to focus.
 enum EditorFocus: Hashable {
@@ -34,7 +35,7 @@ enum EditorRules {
 
     /// A password manager's item, or xpnd's own copied password.
     static func isConcealed(_ types: [String]) -> Bool {
-        types.contains { $0 == "org.nspasteboard.ConcealedType" || $0.hasPrefix(SecretClipboard.secretTypePrefix) }
+        !XPRDPClipboardFilter.shouldOfferPasteboardTypes(types) // one rule: what a remote desktop never sees
     }
 
     /// Where a drop between rows of a folder (or group) list lands when the dragged item can't sit
