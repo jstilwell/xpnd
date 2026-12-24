@@ -51,9 +51,15 @@ enum ConnectionImport {
     /// differently; an incoming connection that would then inherit another credential than the file gave it keeps the
     /// file's as its own.
     static func merge(_ incoming: ConnectionLibrary, into existing: ConnectionLibrary, choice: ConflictChoice) -> ConnectionLibrary {
+        merging(incoming, into: existing, choice: choice).result
+    }
+
+    /// `merge`, and each incoming connection's ID in the result -> its ID in `incoming`.
+    private static func merging(
+        _ incoming: ConnectionLibrary, into existing: ConnectionLibrary, choice: ConflictChoice
+    ) -> (result: ConnectionLibrary, origin: [UUID: UUID]) {
         let existingIDs = Set(existing.allFolders.flatMap { [$0.id] + $0.connections.map(\.id) })
         var renamed: [UUID: UUID] = [:]
-        /// Each incoming connection's ID in the result -> its ID in `incoming`.
         var origin: [UUID: UUID] = [:]
         func fresh(_ id: UUID) -> UUID {
             guard existingIDs.contains(id) else { return id }
@@ -193,7 +199,7 @@ enum ConnectionImport {
             for i in f.folders.indices { pin(&f.folders[i]) }
         }
         for i in result.folders.indices { pin(&result.folders[i]) }
-        return result
+        return (result, origin)
     }
 
     /// What the import confirmation shows: what's added, and what happens to existing connections.
@@ -223,6 +229,12 @@ enum ConnectionImport {
         let gateway: String?
         /// Verbatim, since they run on connect.
         let sshOptions: String
+        /// The password or key it logs in with, and whose it is; nil for none.
+        let signsIn: String?
+        /// The password its `sudo -i` gets on connect; nil when it runs none.
+        let sudo: String?
+        /// It gets a password or key saved here that the file didn't name.
+        let usesYours: Bool
     }
 
     /// `text` with every control and format character shown, so a newline, escape or bidi override
@@ -250,7 +262,7 @@ enum ConnectionImport {
     static func preview(incoming: ConnectionLibrary, existing: ConnectionLibrary, choice: ConflictChoice) -> Preview {
         let have = Set(existing.allConnections.map(\.id))
         // Colliding incoming IDs are re-keyed, so every added connection is outside `have`.
-        let merged = merge(incoming, into: existing, choice: choice)
+        let (merged, origin) = merging(incoming, into: existing, choice: choice)
         let removed = existing.allConnections.filter { merged.connection($0.id) == nil }.map(\.name)
         let rejumped = existing.allConnections.compactMap { old -> Rejump? in
             // Also catches an old dangling jump whose id an incoming connection brings.
@@ -271,8 +283,18 @@ enum ConnectionImport {
             }
             let user = login.map { "\($0)@" } ?? ""
             let host = c.host.contains(":") && !c.host.hasPrefix("[") ? "[\(c.host)]" : c.host
+            var usesYours = false
+            func whose(_ ref: CredentialRef, named: CredentialRef?) -> String {
+                if ref != named { usesYours = true }
+                return "“\(ref.title)” " + (ref == named ? "(named in the file)" : "(yours)")
+            }
+            let old = origin[c.id] ?? c.id
+            let signsIn = merged.loginCredential(for: c.id).map { whose($0.ref, named: incoming.loginCredential(for: old)?.ref) }
+            let sudo = !c.autoSudo ? nil
+                : merged.sudoCredential(for: c.id).map { whose($0.ref, named: incoming.sudoCredential(for: old)?.ref) } ?? "no saved password"
             return PreviewRow(id: c.id, name: c.name, address: "\(user)\(host):\(c.effectivePort)",
-                              jumpHost: jump, gateway: c.type == .rdp ? c.rdp?.gateway.flatMap { $0.host.isEmpty ? nil : $0.host } : nil, sshOptions: c.sshOptions)
+                              jumpHost: jump, gateway: c.type == .rdp ? c.rdp?.gateway.flatMap { $0.host.isEmpty ? nil : $0.host } : nil, sshOptions: c.sshOptions,
+                              signsIn: signsIn, sudo: sudo, usesYours: usesYours)
         }
         return Preview(added: added, removed: removed, rejumped: rejumped)
     }

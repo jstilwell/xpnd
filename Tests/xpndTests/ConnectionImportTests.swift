@@ -201,6 +201,35 @@ struct ConnectionImportTests {
             == ["web", "v6", "gone", "clash"])
     }
 
+    /// A file can add a host to a folder of the user's, where it inherits a password it never named: the row says so.
+    @Test func previewRowsSayWhosePasswordAConnectionUses() {
+        func ref(_ item: String) -> CredentialRef {
+            CredentialRef(account: "a", vault: "v", item: item, title: item, category: .login)
+        }
+        var bait = conn("bait"), own = conn("own"), ownSudo = conn("own sudo")
+        bait.autoSudo = true
+        own.credential = ref("theirs")
+        ownSudo.credential = ref("theirs")
+        ownSudo.autoSudo = true
+        let incoming = ConnectionLibrary(folders: [
+            ConnectionFolder(name: "prod", connections: [bait, own, ownSudo]), ConnectionFolder(name: "new", connections: [conn("other")])])
+        let existing = ConnectionLibrary(credential: ref("my-login"), sudoCredential: ref("my-sudo"), folders: [
+            ConnectionFolder(name: "prod", credential: ref("my-prod"), connections: [conn("mine")])])
+
+        let rows = ConnectionImport.preview(incoming: incoming, existing: existing, choice: .skip).added
+        #expect(rows.map(\.name) == ["bait", "own", "own sudo", "other"])
+        #expect(rows.map(\.signsIn) == ["“my-prod” (yours)", "“theirs” (named in the file)", "“theirs” (named in the file)", "“my-login” (yours)"])
+        // The file meant its own login for sudo too, but the sudo password here comes first.
+        #expect(rows.map(\.sudo) == ["“my-sudo” (yours)", nil, "“my-sudo” (yours)", nil])
+        #expect(rows.map(\.usesYours) == [true, false, true, true])
+
+        let plain = ConnectionImport.preview(incoming: ConnectionLibrary(folders: [ConnectionFolder(name: "prod", connections: [bait])]),
+                                             existing: .empty, choice: .skip).added
+        #expect(plain.map(\.signsIn) == [nil])
+        #expect(plain.map(\.sudo) == ["no saved password"])
+        #expect(plain.map(\.usesYours) == [false])
+    }
+
     /// Replace changes existing connections too, so the preview names them.
     @Test func previewShowsRemovedAndRepointedExisting() {
         let old = conn("old", act: ";x"), user = conn("user", jump: .connection(old.id)), plain = conn("plain", jump: .text("j"))

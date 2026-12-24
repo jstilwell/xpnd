@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Fixed
+- Importing connections no longer changes how your existing ones log in. A file's global or folder password went to every connection here without one, which turned off your SSH keys for them. Imported connections still get the login their file gave them.
+- The connection import preview shows the login and the sudo password each connection would use, and marks the ones that are yours. A file could add a server to a folder with the same name as yours, where it got your saved password without a word.
+
 ## 0.22.1 - 12-15-2026
 
 ### Fixed

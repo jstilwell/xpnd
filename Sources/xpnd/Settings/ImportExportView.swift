@@ -400,6 +400,8 @@ private struct ConnectionPreviewSheet: View {
                             if let jump = row.jumpHost { field("Jump host", jump) }
                             if let gateway = row.gateway { field("Gateway", gateway) }
                             if !row.sshOptions.isEmpty { field("SSH options", row.sshOptions) }
+                            if let signsIn = row.signsIn { field("Signs in with", signsIn) }
+                            if let sudo = row.sudo { field("Runs sudo -i with", sudo) }
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -429,6 +431,10 @@ private struct ConnectionPreviewSheet: View {
             ForEach(Array(notes.enumerated()), id: \.offset) { Text(ConnectionImport.visible($1)).font(.callout).foregroundStyle(.secondary) }
             Text("SSH options and jump hosts run when you connect, so check them before importing.")
                 .font(.callout).foregroundStyle(.secondary)
+            if preview.added.contains(where: \.usesYours) {
+                Text("“Yours” is a login saved in xpnd that the file didn't name: connecting offers it to that server. Import only if you trust the address.")
+                    .font(.callout)
+            }
             HStack {
                 Spacer()
                 // No default button, so Return doesn't import by accident.
