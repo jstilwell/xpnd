@@ -30,6 +30,8 @@ All notable changes to this project will be documented in this file.
 - `snippets.yaml` and `connections.yaml` keep accents and other alphabets readable (é, not `\xE9`) the next time xpnd saves them. Emoji are still written as codes.
 - A key typed right after a connection's or folder's string stays in the app. It was deleted in the string's place, which left the string's first letter behind.
 - Quitting xpnd in the middle of an expansion puts your clipboard back.
+- Closing a tab while the Files drawer is uploading asks first, even with "Ask before closing a running tab" off: only part of the file would be on the server.
+- Using the Files drawer just as its idle connection closes no longer fails with an error.
 
 ## 0.22.1 - 12-15-2026
 

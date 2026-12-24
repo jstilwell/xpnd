@@ -574,7 +574,9 @@ private final class SilentServer: SFTPTransport, @unchecked Sendable {
         try await client.makeFolder("/d")
         #expect(await !client.closeIfIdle(after: .seconds(60)))
         #expect(await !client.isBroken)
+        #expect(await client.touch())
         #expect(await client.closeIfIdle(after: .zero))
+        #expect(await !client.touch()) // so nobody is handed a session the sweep just closed
         #expect(await client.isBroken)
     }
 

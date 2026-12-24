@@ -23,6 +23,8 @@ import Observation
     private(set) var asRoot = false
     var problem: String?
     private(set) var loading = false
+    @ObservationIgnored private var uploads = 0
+    var isUploading: Bool { uploads > 0 }
 
     @ObservationIgnored private let client: @MainActor (Bool) async throws(SFTPError) -> any RemoteFiles
     @ObservationIgnored private let shellFolder: @MainActor () async -> String?
@@ -168,6 +170,8 @@ import Observation
     /// whether more files follow) says so: OpenSSH answers an exclusive create of an existing file with a bare FAILURE,
     /// so each target is looked up first. A file the server refuses doesn't stop the rest; the problem names it.
     func upload(_ urls: [URL], into folder: String, replace: (_ name: String, _ more: Bool) async -> ReplaceChoice) async {
+        uploads += 1
+        defer { uploads -= 1 }
         await act { first in
             var files = first
             var refusal: String?

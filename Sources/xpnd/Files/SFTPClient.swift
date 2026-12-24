@@ -301,8 +301,12 @@ actor SFTPClient: RemoteFiles {
 
     private var lastUsed = ContinuousClock.now
 
-    /// Marks the session as just used, so `closeIfIdle` leaves it to whoever was handed it.
-    func touch() { lastUsed = .now }
+    /// Marks the session as just used, so `closeIfIdle` leaves it to whoever was handed it; false once it's broken or
+    /// closed. One step, so the sweep can't close it between the check and the mark.
+    @discardableResult func touch() -> Bool {
+        lastUsed = .now
+        return !isBroken
+    }
 
     /// Ends the session once nothing has used it for `limit`. The tab's ssh master waits for every channel it shares
     /// before it exits, so a session left open kept the tab running after `exit`. The next use starts a new one.

@@ -162,6 +162,19 @@ struct FilesDrawerModelTests {
         #expect(m.problem == nil)
     }
 
+    /// Closing the tab asks while this is true, whatever the settings say: a cut upload leaves half a file.
+    @Test func anUploadShowsWhileItRuns() async throws {
+        let h = Harness()
+        h.user.folder("/d")
+        h.user.put("/d/a.txt", "theirs")
+        let m = h.model()
+        await m.go(to: "/d")
+        var during = false
+        await m.upload([try url("a.txt", "mine")], into: "/d", replace: { [unowned m] _, _ in during = m.isUploading; return .skip })
+        #expect(during)
+        #expect(!m.isUploading)
+    }
+
     @MainActor final class Answers {
         var asked: [String] = []
         var answer = FilesDrawerModel.ReplaceChoice.skip

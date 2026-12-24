@@ -39,7 +39,8 @@ import Foundation
 
     func client(socket: String, asRoot: Bool, connectionID: Connection.ID) async throws(SFTPError) -> any RemoteFiles {
         let key = Key(socket: socket, asRoot: asRoot)
-        if let cached = clients[key], case .success(let client) = await cached.value, await client.isBroken {
+        if let cached = clients[key], case .success(let client) = await cached.value {
+            if await client.touch() { return client }
             if clients[key] == cached { clients[key] = nil }
             await client.close()
         }
