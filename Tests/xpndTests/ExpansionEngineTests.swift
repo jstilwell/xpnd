@@ -490,6 +490,16 @@ private func snip(_ keyword: String, _ text: String) -> Snippet {
         #expect(h.activated.count == 1)
     }
 
+    /// A key that lands before the string is deleted would be deleted in its place, and leave the string's first letter.
+    @Test func aKeyTypedBeforeTheStringIsDeletedIsKept() async throws {
+        let dev = ConnectionFolder(name: "dev")
+        let h = try Harness([], folders: [dev])
+        h.type(";", "d", "e", "v", "x")
+        await h.settle()
+        #expect(h.sender.log == ["bs 5", "paste x"])
+        #expect(h.activated == [Activation(target: .folder(dev.id), pid: 100)])
+    }
+
     @Test func perFileGating() async throws {
         let dev = ConnectionFolder(name: "dev")
         let h = try Harness([snip(";sig", "Best")], folders: [dev])
@@ -616,7 +626,7 @@ private func snip(_ keyword: String, _ text: String) -> Snippet {
         await first.value
         #expect(!h.engine.isExpanding)
         #expect(h.activated.count == 1)
-        #expect(h.sender.log == ["bs 4"])
+        #expect(h.sender.log == ["bs 8", "paste ;aws"]) // the second one, typed before the delete, stays in the app
     }
 
     @Test func frontAppChangedCancelsActivation() async throws {

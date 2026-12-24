@@ -66,6 +66,7 @@ enum SyntheticEvent {
         let continuing = held.flatMap { pasteboard.changeCount == $0.written ? $0 : nil }
         let snapshot = continuing?.snapshot ?? Self.setAside(pasteboard)
         let result = await Self.write(text, to: pasteboard, floor: Self.pasteFloor, cap: Self.pasteCap, margin: Self.pasteReadMargin) {
+            held = (snapshot, pasteboard.changeCount, false) // quitting before the app reads it still puts it back
             post(CGKeyCode(kVK_ANSI_V), flags: .maskCommand, times: 1)
         }
         held = (snapshot, result.written, (continuing?.read ?? true) && result.read)
@@ -81,7 +82,7 @@ enum SyntheticEvent {
         return await SelectionCopy.read(on: .general) { post(CGKeyCode(kVK_ANSI_C), flags: .maskCommand, times: 1) }
     }
 
-    func restoreClipboard() async {
+    func restoreClipboard() {
         guard let held else { return }
         self.held = nil
         Self.restore(held.snapshot, ifStill: held.written, on: .general, read: held.read)
