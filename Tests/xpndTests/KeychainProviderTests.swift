@@ -48,7 +48,7 @@ private struct Named: CredentialProvider {
 
         var gone = ref
         gone.item = UUID().uuidString
-        await #expect(throws: CredentialError.failed("“Web Box” wasn't found in the keychain.")) {
+        await #expect(throws: CredentialError.notFound("Web Box")) {
             try await keychain.password(for: gone)
         }
     }

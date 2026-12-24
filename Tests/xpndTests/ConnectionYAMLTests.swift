@@ -170,4 +170,11 @@ import Testing
         let back = try #require(try ConnectionYAML.decode(yaml).connection(c.id))
         #expect(back.notes == nil && !back.favorite)
     }
+
+    @Test func accentsStayReadable() throws {
+        let library = ConnectionLibrary(folders: [ConnectionFolder(name: "Zürich", connections: [Connection(name: "Büro", host: "h")])])
+        let yaml = ConnectionYAML.encode(library)
+        #expect(yaml.contains("Zürich") && yaml.contains("Büro"))
+        #expect(try ConnectionYAML.decode(yaml).allConnections.first?.name == "Büro")
+    }
 }

@@ -105,9 +105,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         self.fileSessions = fileSessions
         weak var edits: RemoteEditing? // set below, for notify
         let remoteEditing = RemoteEditing(
-            files: { id, asRoot throws(SFTPError) in
-                guard let socket = sessions.fileSocket(for: id, preferring: sessions.selected) else { throw .closed("not connected") }
-                return try await fileSessions.client(socket: socket, asRoot: asRoot, connectionID: id)
+            login: { id, last in sessions.fileSocket(for: id, over: last, preferring: sessions.selected) },
+            files: { socket, id, asRoot throws(SFTPError) in
+                try await fileSessions.client(socket: socket, asRoot: asRoot, connectionID: id)
             },
             confirmOverwrite: { file in
                 let alert = NSAlert()
@@ -405,10 +405,11 @@ private struct MainView: View {
     @State private var deleting: SidebarItem?
     @Environment(\.undoManager) private var undoManager
 
-    private var sidebar: some View {
+    /// `floating`: over the terminal, with its own search field (a `.sidebar` search needs a split view column).
+    private func sidebar(floating: Bool = false) -> some View {
         Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
                 searchPresented: $model.searching, expandedFolders: $model.expandedFolders, expandedGroups: $model.expandedGroups,
-                openSettings: openSettings, delete: askDelete, showTab: showTab, duplicate: duplicate, closeTab: closeTab)
+                openSettings: openSettings, delete: askDelete, showTab: showTab, duplicate: duplicate, closeTab: closeTab, floating: floating)
     }
 
     /// The sidebar's Terminals list closes a tab as the tab bar does.
@@ -423,13 +424,6 @@ private struct MainView: View {
         sessions.focusSelected()
     }
 
-    /// The same sidebar over the terminal, with its own search field (a `.sidebar` search needs a split view column).
-    private var floatingSidebar: some View {
-        Sidebar(connections: connections, editing: editing, sessions: sessions, selection: $model.selection, focus: $model.focus,
-                searchPresented: $model.searching, expandedFolders: $model.expandedFolders, expandedGroups: $model.expandedGroups,
-                openSettings: openSettings, delete: askDelete, showTab: showTab, duplicate: duplicate, closeTab: closeTab, floating: true)
-    }
-
     var body: some View {
         let question = deleting.flatMap { EditorRules.deleteQuestion(for: $0, connections: connections.library, snippets: editing.store.library) }
         let mode = AppSettings.shared.sidebarMode
@@ -437,7 +431,7 @@ private struct MainView: View {
         NavigationSplitView(columnVisibility: Binding(
             get: { model.sidebarColumnShown(hasTabs: hasTabs, mode: mode) ? .all : .detailOnly },
             set: { if mode == .always { model.sidebarShown = $0 != .detailOnly } })) {
-            sidebar.navigationSplitViewColumnWidth(min: 220, ideal: 260)
+            sidebar().navigationSplitViewColumnWidth(min: 220, ideal: 260)
         } detail: {
             Group {
                 // With no tabs, a selection shows its Details; with none, the tab bar's + over the start page.
@@ -479,7 +473,7 @@ private struct MainView: View {
 
     /// At the terminal's left edge: the sliding sidebar in mouse-over mode, else a tab that shows the hidden column.
     private func edgeOverlay(_ mode: SidebarMode) -> AnyView? {
-        if mode == .hover { return AnyView(HoverEdge(edge: .leading, width: 260, shown: $model.overlayShown) { floatingSidebar }) }
+        if mode == .hover { return AnyView(HoverEdge(edge: .leading, width: 260, shown: $model.overlayShown) { sidebar(floating: true) }) }
         return model.sidebarShown ? nil : AnyView(SidebarEdgeTab { model.toggleSidebar(hasTabs: true, mode: mode) })
     }
 

@@ -147,10 +147,7 @@ struct TerminalWorkspace: View {
                         }
                         .controlSize(.small)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.regularMaterial, in: Capsule())
-                    .shadow(radius: 2)
+                    .bannerStyle()
                     .padding(.top, 6)
                     .accessibilityElement(children: .combine)
                 }
@@ -243,10 +240,7 @@ struct TerminalWorkspace: View {
                 }
             }
             .controlSize(.small)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.regularMaterial, in: Capsule())
-            .shadow(radius: 2)
+            .bannerStyle()
             .accessibilityElement(children: .combine)
             .task(id: notice) {
                 guard case .done = notice, (try? await Task.sleep(for: .seconds(5))) != nil else { return }
@@ -274,10 +268,7 @@ struct TerminalWorkspace: View {
                 }
             }
             .controlSize(.small)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.regularMaterial, in: Capsule())
-            .shadow(radius: 2)
+            .bannerStyle()
             .accessibilityElement(children: .combine)
             .task(id: notice) {
                 guard case .saved = notice, (try? await Task.sleep(for: .seconds(5))) != nil else { return }
@@ -636,21 +627,23 @@ struct TabMenu: View {
 }
 
 /// Closes a tab. The last tab of a connection with edits the server hasn't got asks about those; else a running tab
-/// asks to be terminated, unless Settings → Terminal says not to.
+/// asks to be terminated, unless Settings → Terminal says not to and no upload would be cut off.
 @MainActor func confirmClose(_ session: TerminalSession, in sessions: TerminalSessions, editing: RemoteEditing, window: NSWindow?) {
     let servers = session.connections
         .filter { TerminalSessions.lastTab(of: $0, closing: session.id, in: sessions.sessions) && editing.hasUnsent($0) }
         .map { id in editing.edited.values.first { $0.connectionID == id }?.connectionName ?? session.name }
     if !servers.isEmpty { return confirmUnsentEdits(on: servers.sorted(), in: window) { sessions.close(session.id) } }
-    guard session.isLive, AppSettings.shared.builtInTerminal.confirmsClose else { return sessions.close(session.id) }
-    confirmTerminate(count: 1, in: window, suppressible: true) { sessions.close(session.id) }
+    let asks = AppSettings.shared.builtInTerminal.confirmsClose, uploading = session.files?.isUploading == true
+    guard session.isLive, asks || uploading else { return sessions.close(session.id) }
+    confirmTerminate(count: 1, in: window, suppressible: asks, uploading: uploading) { sessions.close(session.id) }
 }
 
 /// "Terminate N sessions?" with Terminate / Cancel, as a sheet on `window` when there is one. `suppressible` (closing
 /// one tab) adds "Don't ask again", which a Terminate turns into Settings → Terminal's "Ask before closing" off.
-@MainActor func confirmTerminate(count: Int, in window: NSWindow?, suppressible: Bool = false,
+@MainActor func confirmTerminate(count: Int, in window: NSWindow?, suppressible: Bool = false, uploading: Bool = false,
                                  then terminate: @escaping @MainActor () -> Void) {
     let alert = terminateAlert(count: count, suppressible: suppressible)
+    if uploading { alert.informativeText = "A file is still uploading. Only part of it would be on the server." }
     let answered = { (response: NSApplication.ModalResponse) in
         guard response == .alertFirstButtonReturn else { return }
         if suppressible, alert.suppressionButton?.state == .on { AppSettings.shared.builtInTerminal.confirmsClose = false }
@@ -668,6 +661,13 @@ struct TabMenu: View {
     alert.showsSuppressionButton = suppressible
     alert.suppressionButton?.title = "Don't ask again"
     return alert
+}
+
+extension View {
+    /// The capsule every banner over a tab sits in.
+    func bannerStyle() -> some View {
+        padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: Capsule()).shadow(radius: 2)
+    }
 }
 
 /// Hosts a session's terminal view, and makes it first responder when it joins the window, which

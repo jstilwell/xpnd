@@ -6,6 +6,9 @@ struct EditedFile: Identifiable, Equatable {
     let id: UUID
     let connectionID: Connection.ID
     let connectionName: String
+    /// The login (its socket) it was opened over, or moved to once that was gone. Another tab of the same connection can
+    /// reach another machine.
+    var socket: String
     let remotePath: String
     var asRoot: Bool
     let localURL: URL
@@ -25,7 +28,8 @@ enum EditNotice: Equatable {
 /// server stays on disk. Never logs file contents or paths.
 @MainActor @Observable final class RemoteEditing {
     private(set) var edited: [UUID: EditedFile] = [:]
-    @ObservationIgnored private let files: @MainActor (Connection.ID, Bool) async throws(SFTPError) -> any RemoteFiles
+    @ObservationIgnored private let login: @MainActor (Connection.ID, String?) -> String?
+    @ObservationIgnored private let files: @MainActor (String, Connection.ID, Bool) async throws(SFTPError) -> any RemoteFiles
     @ObservationIgnored private let confirmOverwrite: @MainActor (EditedFile) async -> Bool
     @ObservationIgnored private let notify: @MainActor (Connection.ID, EditNotice) -> Void
     @ObservationIgnored private let openApp: @MainActor (URL, String?) -> Void
@@ -34,14 +38,18 @@ enum EditNotice: Equatable {
     /// Files with an upload running, and those saved again meanwhile: one more upload follows, never a second at once.
     @ObservationIgnored private var uploading: Set<UUID> = []
     @ObservationIgnored private var again: Set<UUID> = []
-    /// A write failed after the OPEN truncated the server file: its size and time are xpnd's own, so the next upload
-    /// rewrites without the conflict question.
-    @ObservationIgnored private var damaged: Set<UUID> = []
+    /// A write failed after the OPEN truncated the server file, and the login it was on: the size and time there are
+    /// xpnd's own, so the next upload over that login rewrites without the conflict question.
+    @ObservationIgnored private var damaged: [UUID: String] = [:]
 
-    init(files: @escaping @MainActor (Connection.ID, Bool) async throws(SFTPError) -> any RemoteFiles,
+    /// `login`: the socket to reach a connection over: the one given while it's up, else another of that connection's.
+    /// `files`: a client over that socket, as root or not.
+    init(login: @escaping @MainActor (Connection.ID, String?) -> String?,
+         files: @escaping @MainActor (String, Connection.ID, Bool) async throws(SFTPError) -> any RemoteFiles,
          confirmOverwrite: @escaping @MainActor (EditedFile) async -> Bool,
          notify: @escaping @MainActor (Connection.ID, EditNotice) -> Void,
          openApp: @escaping @MainActor (URL, String?) -> Void, root: URL = EditFolder.root()) {
+        self.login = login
         self.files = files
         self.confirmOverwrite = confirmOverwrite
         self.notify = notify
@@ -49,21 +57,22 @@ enum EditNotice: Equatable {
         self.root = root
     }
 
-    func open(_ remotePath: String, connectionID: Connection.ID, connectionName: String, asRoot: Bool, editor: String?) async throws(SFTPError) {
+    func open(_ remotePath: String, over socket: String, connectionID: Connection.ID, connectionName: String, asRoot: Bool,
+              editor: String?) async throws(SFTPError) {
         let url: URL
         do { url = try EditFolder.newCopyURL(connectionID: connectionID, remoteName: Self.name(remotePath), root: root) } catch {
-            throw .status(code: SFTPStatus.failure, message: "cannot create local file")
+            throw .cannotSaveCopy
         }
         let attrs: SFTPAttributes
         do throws(SFTPError) {
-            attrs = try await files(connectionID, asRoot).download(remotePath, to: url)
+            attrs = try await files(socket, connectionID, asRoot).download(remotePath, to: url)
         } catch {
             try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
             throw error
         }
         EditFolder.quarantine(url)
         let id = UUID()
-        edited[id] = EditedFile(id: id, connectionID: connectionID, connectionName: connectionName, remotePath: remotePath,
+        edited[id] = EditedFile(id: id, connectionID: connectionID, connectionName: connectionName, socket: socket, remotePath: remotePath,
                                 asRoot: asRoot, localURL: url, baseline: attrs, uploadedHash: Self.hash(url) ?? Data())
         watchers[id] = SaveWatcher(file: url) { [weak self] in Task { await self?.saved(id) } }
         openApp(url, editor)
@@ -93,10 +102,17 @@ enum EditNotice: Equatable {
     func discard(_ connectionID: Connection.ID) {
         for file in edited.values where file.connectionID == connectionID {
             watchers.removeValue(forKey: file.id)?.cancel()
-            damaged.remove(file.id)
+            damaged[file.id] = nil
             edited[file.id] = nil
             EditFolder.clear(copy: file.localURL)
         }
+    }
+
+    /// A client over the login `file` belongs to, and moves it to another of its connection's when that one is gone.
+    private func remote(for file: EditedFile) async throws(SFTPError) -> any RemoteFiles {
+        guard let socket = login(file.connectionID, file.socket) else { throw .closed("not connected") }
+        edited[file.id]?.socket = socket
+        return try await files(socket, file.connectionID, file.asRoot)
     }
 
     private func upload(_ id: UUID) async {
@@ -107,24 +123,33 @@ enum EditNotice: Equatable {
         guard hash != file.uploadedHash else { return }
         let name = Self.name(file.remotePath), server = file.connectionName
         do throws(SFTPError) {
-            var remote = try await files(file.connectionID, file.asRoot)
+            var remote = try await self.remote(for: file)
+            let asked = edited[id]?.socket
             let now = try await remote.stat(file.remotePath)
-            if !damaged.contains(id), now.size != file.baseline.size || now.mtime != file.baseline.mtime {
+            if damaged[id] == nil || damaged[id] != asked, now.size != file.baseline.size || now.mtime != file.baseline.mtime {
                 guard await confirmOverwrite(file) else {
                     again.remove(id) // saves made while the question was up would only ask again
                     return notify(file.connectionID, .failed("Not saved: \(name) changed on \(server)", file: id, offerRoot: false))
                 }
-                remote = try await files(file.connectionID, file.asRoot) // the question may outlast an idle session
+                // The question may outlast an idle session, or the login: the answer was about that machine only.
+                guard login(file.connectionID, asked) == asked else { throw .closed("not connected") }
+                remote = try await self.remote(for: edited[id] ?? file)
             }
             let attrs = try await remote.overwrite(file.remotePath, data: data)
             edited[id]?.baseline = attrs
             edited[id]?.uploadedHash = hash
-            damaged.remove(id)
+            damaged[id] = nil
             notify(file.connectionID, .saved("Saved \(name) to \(server)"))
         } catch {
             if case .incompleteWrite = error {
                 edited[id]?.uploadedHash = Data() // matches no hash, so the copy counts as unsent even if reverted
-                damaged.insert(id)
+                damaged[id] = edited[id]?.socket
+            }
+            // No password, or a refused one: the server is up, and the next save tries as the user.
+            if case .sudo(let reason) = error {
+                edited[id]?.asRoot = false
+                let what = damaged[id] != nil ? "\(name) may be incomplete on \(server)" : "Not saved: \(name) on \(server)"
+                return notify(file.connectionID, .failed("\(what): \(reason)", file: id, offerRoot: true))
             }
             let notice: EditNotice = switch error {
             case .incompleteWrite:
@@ -135,10 +160,12 @@ enum EditNotice: Equatable {
                 .failed("Not saved: no permission to write \(name) on \(server)", file: id, offerRoot: !file.asRoot)
             case .status(_, let message):
                 .failed("Not saved: \(name) on \(server): \(message)", file: id, offerRoot: false)
-            case .closed where damaged.contains(id): // a Retry can't reach the server: the cut-off file still stands
+            case .closed where damaged[id] != nil: // a Retry can't reach the server: the cut-off file still stands
                 .waiting("\(name) may be incomplete on \(server), and \(server) isn't connected", file: id)
             case .closed:
                 .waiting("Not uploaded: \(server) isn't connected", file: id)
+            case .local(let reason), .sudo(let reason): // .sudo returned above
+                .failed("Not saved: \(name): \(reason)", file: id, offerRoot: false)
             case .protocolError:
                 .failed("Not uploaded: \(server) stopped responding properly", file: id, offerRoot: false)
             }

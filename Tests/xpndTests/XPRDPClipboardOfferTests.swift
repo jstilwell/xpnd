@@ -90,6 +90,11 @@ import xpndRDP
         }
     }
 
+    /// Locked files stay readable after sync is turned off, so a server that locks them could go on reading.
+    @Test func aServerCantLockTheMacsFiles() async {
+        await inSync { c in #expect(!c.testServerMayLock) }
+    }
+
     /// A reconnect's MonitorReady announces what's on offer: once Windows has copied, that's nothing of the Mac's.
     @Test func aReconnectDoesNotAnnounceWhatWindowsReplaced() async {
         await inSync { c in
@@ -246,13 +251,65 @@ import xpndRDP
         c.detachTestChannel()
     }
 
-    @Test func anEmptyListFreeRDPDropsIsNotWaitedFor() async {
+    /// FreeRDP sends empty lists too, so Windows answers them: that answer isn't the next offer's.
+    @Test func anEmptyListsAnswerIsNotTheNextOffers() async {
         await inSync { c in
-            c.offerText(nil, fileURIList: nil) // a concealed copy: an empty list, which never reaches the wire
+            c.offerText("copied on the Mac", fileURIList: nil)
+            c.offerText(nil, fileURIList: nil) // a concealed copy withdraws it
             let answers = offer(c)
+            c.testServerAnswersFormatList(true)
+            c.testServerAnswersFormatList(true)
+            await settled()
+            #expect(answers.all.isEmpty)
             c.testServerAnswersFormatList(true)
             await settled()
             #expect(answers.all == [true])
+        }
+    }
+
+    /// An empty list empties Windows' clipboard, so it only ever withdraws the Mac's own offer.
+    @Test func aConcealedCopyLeavesWhatWindowsCopiedAlone() async {
+        await inSync { c in
+            c.testServerSendsFormatList()
+            let sent = c.testListsOnWire
+            c.offerText(nil, fileURIList: nil)
+            #expect(c.testListsOnWire == sent)
+            c.offerText("copied on the Mac", fileURIList: nil)
+            c.offerText(nil, fileURIList: nil)
+            #expect(c.testListsOnWire == sent + 2)
+        }
+    }
+
+    @Test func turningSyncOffLeavesWhatWindowsCopiedAlone() async {
+        await inSync { c in
+            c.testServerSendsFormatList()
+            let sent = c.testListsOnWire
+            c.enabled = false
+            #expect(c.testListsOnWire == sent)
+            c.enabled = true
+            c.offerText("copied on the Mac", fileURIList: nil)
+            c.enabled = false
+            #expect(c.testListsOnWire == sent + 2)
+        }
+    }
+
+    /// Windows gave the Mac "a", the Mac then copied "b" and "a" again: Windows holds "b" and must hear about "a".
+    @Test func textFromWindowsIsOfferedOnceTheMacReplacedIt() async {
+        await inSync { c in
+            c.testServerSendsFormatList()
+            c.testServerWroteText("a")
+            c.offerText("b", fileURIList: nil)
+            let sent = c.testListsOnWire
+            c.offerText("a", fileURIList: nil)
+            #expect(c.testListsOnWire == sent + 1)
+        }
+    }
+
+    /// Half of a surrogate pair has no UTF-8 form; reading it as a C string gave NULL and crashed.
+    @Test func textWithoutAUTF8FormIsNotACrash() async {
+        await inSync { c in
+            let half = NSString(characters: [0xD800], length: 1)
+            c.perform(#selector(XPRDPClipboard.offerText(_:fileURIList:)), with: half, with: nil)
         }
     }
 

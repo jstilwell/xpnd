@@ -71,6 +71,39 @@ private struct FakeActions: ActionRunning {
         #expect(sender.log.isEmpty)
     }
 
+    /// ⌘Tab to a chat during `#{delay}`: the rest, and its Return, must not go there.
+    @Test func anotherAppInFrontAfterADelayStopsTheRest() async {
+        let sender = FakeSender()
+        var front = [true, false]
+        await #expect(throws: ExpansionError.targetAppChanged) {
+            try await Player(sender: sender, actions: FakeActions()).play(
+                [.paste("a"), .delay(milliseconds: 1), .paste("secret"), .key(.enter, count: 1)], deletingCharacters: 3,
+                targetInFront: { front.removeFirst() })
+        }
+        #expect(sender.log == ["bs 3", "paste a", "restore"])
+    }
+
+    /// Looking up a Shortcut's name can take seconds.
+    @Test func anotherAppInFrontBeforeTheDeleteChangesNothing() async {
+        let sender = FakeSender()
+        await #expect(throws: ExpansionError.targetAppChanged) {
+            try await Player(sender: sender, actions: FakeActions()).play([.paste("a")], deletingCharacters: 3, targetInFront: { false })
+        }
+        #expect(sender.log.isEmpty)
+    }
+
+    /// A Shortcut, an opened app or ⌘Space changes the front app on purpose, so what follows is meant for it.
+    @Test func aStepThatMaySwitchAppsEndsTheCheck() async throws {
+        let combo = KeyCombo(command: true, option: false, control: false, shift: false, keyCode: 49)
+        for step in [PlayStep.runShortcut(name: "S"), .shortcut(combo)] {
+            let sender = FakeSender()
+            var front = [true, false]
+            try await Player(sender: sender, actions: FakeActions()).play(
+                [step, .delay(milliseconds: 1), .paste("b")], deletingCharacters: 0, targetInFront: { front.removeFirst() })
+            #expect(sender.log.suffix(2) == ["paste b", "restore"])
+        }
+    }
+
     @Test func nothingPastedNothingRestored() async throws {
         let sender = FakeSender()
         try await Player(sender: sender, actions: FakeActions()).play([.key(.tab, count: 1)], deletingCharacters: 0)

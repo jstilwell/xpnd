@@ -32,7 +32,7 @@ struct KeychainProvider: CredentialProvider {
             kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: ref.item,
             kSecMatchLimit: kSecMatchLimitOne, kSecReturnData: true,
         ] as CFDictionary, &result)
-        if status == errSecItemNotFound { throw .failed("“\(ref.title)” wasn't found in the keychain.") }
+        if status == errSecItemNotFound { throw .notFound(ref.title) }
         guard status == errSecSuccess else { throw Self.error(status) }
         guard let data = result as? Data, let password = String(data: data, encoding: .utf8), !password.isEmpty
         else { throw .noPassword(ref.title) }

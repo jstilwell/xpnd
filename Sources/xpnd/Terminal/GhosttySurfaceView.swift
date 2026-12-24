@@ -5,7 +5,7 @@ import GhosttyKit
 /// A libghostty surface: the view its Metal renderer draws into, and the keyboard, input-method and mouse events
 /// it turns into libghostty calls. A trimmed adaptation of Ghostty's SurfaceView_AppKit.swift (MIT, see
 /// "Ghostty License.txt"): no splits, search, inspector, drag and drop, QuickLook or services.
-@MainActor final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient {
+@MainActor final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient, NSMenuItemValidation {
     private(set) var surface: ghostty_surface_t?
     /// The process ended (libghostty's child-exited action).
     var onChildExited: (() -> Void)?
@@ -29,7 +29,10 @@ import GhosttyKit
     /// See Ghostty's notes on `lastPerformKeyEvent`: a ⌘ or ⌃ key AppKit sends back through `doCommand`.
     private var lastPerformKeyEvent: TimeInterval?
     private var cursorShape = NSCursor.iBeam
-    private var focused = false
+    private var focused = false { didSet { GhosttyRuntime.shared.updateSecureInput() } }
+    /// The program here is reading a password: the terminal's echo is off for a line of input.
+    var readsPassword = false { didSet { GhosttyRuntime.shared.updateSecureInput() } }
+    var wantsSecureInput: Bool { readsPassword && focused && window?.isKeyWindow == true && NSApp.isActive }
 
     /// `command`: nil runs the user's login shell (libghostty's default). `environment`: variables for the surface's
     /// process on top of the app's own.
@@ -60,10 +63,11 @@ import GhosttyKit
             config.env_var_count = buffer.count
             return ghostty_surface_new(app, &config)
         }
-        guard surface != nil else {
+        guard let surface else {
             runtime.unregister(pointer)
             return nil
         }
+        runtime.setColorScheme(surface)
         updateTrackingAreas()
     }
 
@@ -78,7 +82,10 @@ import GhosttyKit
         ghostty_surface_free(surface)
     }
 
-    func childExited() { onChildExited?() }
+    func childExited() {
+        readsPassword = false
+        onChildExited?()
+    }
 
     func setMouseShape(_ shape: ghostty_action_mouse_shape_e) {
         cursorShape = switch shape {
@@ -124,6 +131,7 @@ import GhosttyKit
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateScale()
+        if let surface { ghostty_surface_set_occlusion(surface, window != nil) } // a tab that isn't shown isn't drawn
         if let surface, let id = window?.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 {
             ghostty_surface_set_display_id(surface, id)
         }
@@ -310,27 +318,22 @@ import GhosttyKit
 
     /// Control and a letter key (⌃E, ⌃U), as the keys themselves; the shell's line editor acts on them.
     func sendControl(_ keyCode: UInt32, _ letter: Character) {
-        guard let surface, let scalar = letter.unicodeScalars.first else { return }
-        for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
-            var key = ghostty_input_key_s()
-            key.action = action
-            key.keycode = keyCode
-            key.mods = GHOSTTY_MODS_CTRL
-            key.consumed_mods = GHOSTTY_MODS_NONE
-            key.unshifted_codepoint = scalar.value
-            _ = ghostty_surface_key(surface, key)
-        }
+        guard let scalar = letter.unicodeScalars.first else { return }
+        sendKey(keyCode, mods: GHOSTTY_MODS_CTRL, codepoint: scalar.value)
     }
 
     /// Return, as the key itself.
-    func sendReturn() {
+    func sendReturn() { sendKey(UInt32(kVK_Return), mods: GHOSTTY_MODS_NONE) }
+
+    private func sendKey(_ keyCode: UInt32, mods: ghostty_input_mods_e, codepoint: UInt32 = 0) {
         guard let surface else { return }
         for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
             var key = ghostty_input_key_s()
             key.action = action
-            key.keycode = UInt32(kVK_Return)
-            key.mods = GHOSTTY_MODS_NONE
+            key.keycode = keyCode
+            key.mods = mods
             key.consumed_mods = GHOSTTY_MODS_NONE
+            key.unshifted_codepoint = codepoint
             _ = ghostty_surface_key(surface, key)
         }
     }
@@ -412,7 +415,7 @@ import GhosttyKit
         if let surface { ghostty_surface_mouse_pressure(surface, 0, 0) }
     }
     override func rightMouseDown(with event: NSEvent) {
-        if !button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, event) { super.rightMouseDown(with: event) }
+        if !programTakesMouse(event) || !button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, event) { super.rightMouseDown(with: event) }
     }
     override func rightMouseUp(with event: NSEvent) {
         if !button(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, event) { super.rightMouseUp(with: event) }
@@ -448,6 +451,12 @@ import GhosttyKit
                                      (precise ? 1 : 0) | momentum << 1)
     }
 
+    /// The program in the terminal (vim, tmux) reads the mouse; Shift keeps a click for the terminal, as in Ghostty.
+    private func programTakesMouse(_ event: NSEvent) -> Bool {
+        guard let surface else { return false }
+        return ghostty_surface_mouse_captured(surface) && !event.modifierFlags.contains(.shift)
+    }
+
     @discardableResult
     private func button(_ state: ghostty_input_mouse_state_e, _ button: ghostty_input_mouse_button_e, _ event: NSEvent) -> Bool {
         guard let surface else { return false }
@@ -458,6 +467,31 @@ import GhosttyKit
         guard let surface else { return }
         let point = convert(event.locationInWindow, from: nil)
         ghostty_surface_mouse_pos(surface, point.x, frame.height - point.y, Self.mods(event.modifierFlags))
+    }
+
+    // MARK: Edit menu and right-click menu
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard surface != nil, !programTakesMouse(event) else { return nil }
+        let menu = NSMenu()
+        for (title, action) in [("Copy", #selector(copySelection)), ("Paste", #selector(pasteClipboard)), ("Select All", #selector(selectAll))] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        return menu
+    }
+
+    @objc(copy:) func copySelection(_ sender: Any?) { perform("copy_to_clipboard") }
+    @objc(paste:) func pasteClipboard(_ sender: Any?) { perform("paste_from_clipboard") }
+    override func selectAll(_ sender: Any?) { perform("select_all") }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let surface else { return false }
+        return item.action != #selector(copySelection) || ghostty_surface_has_selection(surface)
+    }
+
+    /// One of libghostty's own actions, as its key would do it.
+    private func perform(_ action: String) {
+        if let surface { _ = ghostty_surface_binding_action(surface, action, UInt(action.utf8.count)) }
     }
 
     private static func otherButton(_ event: NSEvent) -> ghostty_input_mouse_button_e {

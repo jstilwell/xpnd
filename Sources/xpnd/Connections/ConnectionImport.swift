@@ -47,12 +47,19 @@ enum ConnectionImport {
 
     /// Folders merge by exact name, recursively. `.replace` removes the existing owner of a
     /// conflicting string (a folder owner keeps its contents but loses its string). The file's global and folder
-    /// credentials fill levels that have none here; an incoming connection that would then inherit another
-    /// credential than the file gave it keeps the file's as its own.
+    /// credentials fill levels that have none here and no connection either, since one would inherit it and log in
+    /// differently; an incoming connection that would then inherit another credential than the file gave it keeps the
+    /// file's as its own.
     static func merge(_ incoming: ConnectionLibrary, into existing: ConnectionLibrary, choice: ConflictChoice) -> ConnectionLibrary {
+        merging(incoming, into: existing, choice: choice).result
+    }
+
+    /// `merge`, and each incoming connection's ID in the result -> its ID in `incoming`.
+    private static func merging(
+        _ incoming: ConnectionLibrary, into existing: ConnectionLibrary, choice: ConflictChoice
+    ) -> (result: ConnectionLibrary, origin: [UUID: UUID]) {
         let existingIDs = Set(existing.allFolders.flatMap { [$0.id] + $0.connections.map(\.id) })
         var renamed: [UUID: UUID] = [:]
-        /// Each incoming connection's ID in the result -> its ID in `incoming`.
         var origin: [UUID: UUID] = [:]
         func fresh(_ id: UUID) -> UUID {
             guard existingIDs.contains(id) else { return id }
@@ -116,8 +123,10 @@ enum ConnectionImport {
             for f in new {
                 if let i = target.firstIndex(where: { $0.name == f.name }) {
                     target[i].connections += dropBlocked(f.connections.filter { !alreadyHere($0) })
-                    if target[i].credential == nil { target[i].credential = f.credential }
-                    if target[i].sudoCredential == nil { target[i].sudoCredential = f.sudoCredential }
+                    if !target[i].allConnections.contains(where: { existingIDs.contains($0.id) }) {
+                        if target[i].credential == nil { target[i].credential = f.credential }
+                        if target[i].sudoCredential == nil { target[i].sudoCredential = f.sudoCredential }
+                    }
                     if let a = custom(f.activation), custom(target[i].activation) != a {
                         let clashes = activations(existing).contains(a)
                         if clashes ? choice == .replace : custom(target[i].activation) == nil {
@@ -132,8 +141,10 @@ enum ConnectionImport {
             }
         }
         var result = existing
-        if result.credential == nil { result.credential = incoming.credential }
-        if result.sudoCredential == nil { result.sudoCredential = incoming.sudoCredential }
+        if existing.allConnections.isEmpty {
+            if result.credential == nil { result.credential = incoming.credential }
+            if result.sudoCredential == nil { result.sudoCredential = incoming.sudoCredential }
+        }
         mergeFolders(&result.folders, incomingFolders)
 
         if choice == .replace {
@@ -188,7 +199,7 @@ enum ConnectionImport {
             for i in f.folders.indices { pin(&f.folders[i]) }
         }
         for i in result.folders.indices { pin(&result.folders[i]) }
-        return result
+        return (result, origin)
     }
 
     /// What the import confirmation shows: what's added, and what happens to existing connections.
@@ -218,6 +229,16 @@ enum ConnectionImport {
         let gateway: String?
         /// Verbatim, since they run on connect.
         let sshOptions: String
+        /// Every saved password or key its servers could get.
+        let logins: [Login]
+    }
+
+    struct Login: Hashable {
+        /// What it's for: "Signs in with".
+        let label: String
+        /// The item's title, and whether the file picks it or it's inherited here. An item the file picks is still
+        /// looked up in this user's password manager and its title is the file's, so what's looked up is said too.
+        let text: String
     }
 
     /// `text` with every control and format character shown, so a newline, escape or bidi override
@@ -245,7 +266,7 @@ enum ConnectionImport {
     static func preview(incoming: ConnectionLibrary, existing: ConnectionLibrary, choice: ConflictChoice) -> Preview {
         let have = Set(existing.allConnections.map(\.id))
         // Colliding incoming IDs are re-keyed, so every added connection is outside `have`.
-        let merged = merge(incoming, into: existing, choice: choice)
+        let (merged, origin) = merging(incoming, into: existing, choice: choice)
         let removed = existing.allConnections.filter { merged.connection($0.id) == nil }.map(\.name)
         let rejumped = existing.allConnections.compactMap { old -> Rejump? in
             // Also catches an old dangling jump whose id an incoming connection brings.
@@ -266,8 +287,22 @@ enum ConnectionImport {
             }
             let user = login.map { "\($0)@" } ?? ""
             let host = c.host.contains(":") && !c.host.hasPrefix("[") ? "[\(c.host)]" : c.host
+            let old = origin[c.id] ?? c.id
+            var logins: [Login] = []
+            func add(_ label: String, _ ref: CredentialRef, named: CredentialRef?) {
+                let whose = ref == named ? "the file picks item \(ref.item) in vault \(ref.vault)" : "yours"
+                logins.append(Login(label: label, text: "“\(ref.title)” (\(whose))"))
+            }
+            let own = merged.loginCredential(for: c.id)?.ref, named = incoming.loginCredential(for: old)?.ref
+            if let own { add("Signs in with", own, named: named) }
+            let gateway = c.type == .rdp ? c.rdp?.gateway.flatMap { $0.host.isEmpty ? nil : $0 } : nil
+            if let gateway, let ref = gateway.credential ?? own { add("Gateway signs in with", ref, named: gateway.credential ?? named) }
+            // Files asks for it too, for root, so one that runs no sudo by itself lists it unless it's the login again.
+            if c.type == .ssh, let sudo = merged.sudoCredential(for: c.id), sudo.ref.hasPassword, c.autoSudo || sudo.source != .login {
+                add(c.autoSudo ? "Runs sudo -i with" : "Sudo password, when you ask for root", sudo.ref, named: incoming.sudoCredential(for: old)?.ref)
+            }
             return PreviewRow(id: c.id, name: c.name, address: "\(user)\(host):\(c.effectivePort)",
-                              jumpHost: jump, gateway: c.type == .rdp ? c.rdp?.gateway.flatMap { $0.host.isEmpty ? nil : $0.host } : nil, sshOptions: c.sshOptions)
+                              jumpHost: jump, gateway: gateway?.host, sshOptions: c.sshOptions, logins: logins)
         }
         return Preview(added: added, removed: removed, rejumped: rejumped)
     }

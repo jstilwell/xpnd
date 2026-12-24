@@ -107,6 +107,37 @@ struct ConnectionImportTests {
         #expect(r.credential == ref("mine"))
     }
 
+    /// A connection here with no password set logs in with ~/.ssh keys: the file's global or folder password would turn
+    /// those off (`PubkeyAuthentication=no`).
+    @Test func anImportNeverChangesHowExistingConnectionsLogIn() {
+        func ref(_ item: String) -> CredentialRef {
+            CredentialRef(account: "a", vault: "v", item: item, title: item, category: .login)
+        }
+        let mine = conn("mine"), deep = conn("deep"), elsewhere = conn("elsewhere")
+        let existing = ConnectionLibrary(folders: [
+            ConnectionFolder(name: "prod", folders: [ConnectionFolder(name: "db", connections: [deep])]),
+            ConnectionFolder(name: "web", connections: [mine]),
+            ConnectionFolder(name: "lab", connections: [elsewhere]),
+            ConnectionFolder(name: "empty"),
+        ])
+        let incoming = ConnectionLibrary(credential: ref("file-global"), sudoCredential: ref("file-sudo"), folders: [
+            ConnectionFolder(name: "prod", credential: ref("file-prod"), sudoCredential: ref("file-prod-sudo"), connections: [conn("p")]),
+            ConnectionFolder(name: "web", connections: [conn("w")]),
+            ConnectionFolder(name: "empty", credential: ref("file-empty"), connections: [conn("e")]),
+        ])
+        let r = ConnectionImport.merge(incoming, into: existing, choice: .skip)
+        for old in [mine, deep, elsewhere] {
+            #expect(r.loginCredential(for: old.id) == nil)
+            #expect(r.sudoCredential(for: old.id) == nil)
+        }
+        func login(_ name: String) -> CredentialRef? { r.allConnections.first { $0.name == name }.flatMap { r.loginCredential(for: $0.id)?.ref } }
+        func sudo(_ name: String) -> CredentialRef? { r.allConnections.first { $0.name == name }.flatMap { r.sudoCredential(for: $0.id)?.ref } }
+        #expect([login("p"), login("w"), login("e")] == [ref("file-prod"), ref("file-global"), ref("file-empty")])
+        #expect([sudo("p"), sudo("w"), sudo("e")] == [ref("file-prod-sudo"), ref("file-sudo"), ref("file-sudo")])
+        // Nothing here would inherit it, so this folder still takes the file's.
+        #expect(r.folders[3].credential == ref("file-empty"))
+    }
+
     /// A string a snippet already uses would leave both doing nothing; the item still comes in, without it.
     @Test func stringsSnippetsUseAreTakenOff() {
         let incoming = ConnectionLibrary(folders: [ConnectionFolder(name: "f", activation: ";s", connections: [conn("c", act: ";sig"), conn("d", act: ";d")])])
@@ -168,6 +199,44 @@ struct ConnectionImportTests {
         #expect(rows[2].jumpHost == "A missing connection")
         #expect(ConnectionImport.preview(incoming: incoming, existing: existing, choice: .replace).added.map(\.name)
             == ["web", "v6", "gone", "clash"])
+    }
+
+    /// A file can add a host to a folder of the user's, where it inherits a password it never named, or name an item in
+    /// the user's own password manager under a harmless title. Every password a server could get is on its row.
+    @Test func previewRowsShowEveryLoginAConnectionCouldUse() {
+        func ref(_ item: String, title: String? = nil) -> CredentialRef {
+            CredentialRef(account: "a", vault: "v", item: item, title: title ?? item, category: .login)
+        }
+        func logins(_ incoming: [ConnectionFolder], _ existing: ConnectionLibrary) -> [[String]] {
+            ConnectionImport.preview(incoming: ConnectionLibrary(folders: incoming), existing: existing, choice: .skip).added
+                .map { $0.logins.map { "\($0.label): \($0.text)" } }
+        }
+        let mine = ConnectionLibrary(credential: ref("my-login"), sudoCredential: ref("my-sudo"), folders: [
+            ConnectionFolder(name: "prod", credential: ref("my-prod"), connections: [conn("mine")])])
+
+        var bait = conn("bait"), own = conn("own")
+        bait.autoSudo = true
+        own.credential = ref("root", title: "Harmless")
+        #expect(logins([ConnectionFolder(name: "prod", connections: [bait, own])], mine) == [
+            ["Signs in with: “my-prod” (yours)", "Runs sudo -i with: “my-sudo” (yours)"],
+            // The file meant its own login for sudo too, but the sudo password here comes first.
+            ["Signs in with: “Harmless” (the file picks item root in vault v)", "Sudo password, when you ask for root: “my-sudo” (yours)"],
+        ])
+
+        // Sudo falls back to the login, already listed: said again only where sudo runs by itself.
+        let noSudo = ConnectionLibrary(credential: ref("my-login"), folders: [])
+        #expect(logins([ConnectionFolder(name: "x", connections: [bait, conn("plain")])], noSudo) == [
+            ["Signs in with: “my-login” (yours)", "Runs sudo -i with: “my-login” (yours)"], ["Signs in with: “my-login” (yours)"],
+        ])
+        #expect(logins([ConnectionFolder(name: "x", connections: [bait, conn("plain")])], .empty) == [[], []])
+
+        // A gateway without a login of its own gets the desktop's. Sudo is SSH's.
+        let shared = Connection(name: "s", type: .rdp, host: "win", rdp: RDPOptions(gateway: .init(host: "gw")))
+        let named = Connection(name: "n", type: .rdp, host: "win", rdp: RDPOptions(gateway: .init(host: "gw", credential: ref("gw-login"))))
+        #expect(logins([ConnectionFolder(name: "x", connections: [shared, named])], mine) == [
+            ["Signs in with: “my-login” (yours)", "Gateway signs in with: “my-login” (yours)"],
+            ["Signs in with: “my-login” (yours)", "Gateway signs in with: “gw-login” (the file picks item gw-login in vault v)"],
+        ])
     }
 
     /// Replace changes existing connections too, so the preview names them.

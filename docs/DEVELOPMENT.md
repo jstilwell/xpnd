@@ -68,7 +68,7 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   delay, Open App or Run Shortcut. Each paste is a promised string; xpnd waits until the app reads it (150 ms to 1 s).
   `SecretClipboard` waits for a set-aside clipboard to come back before clearing a password. It sends keys through `KeystrokeSender` (`SyntheticEvent`). In
   remote-desktop and VM apps (`CGEventKeystrokeSender.remoteDesktopApps`), or everywhere with the
-  General setting, text is typed instead: `KeyMap` finds each character's key on the current layout
+  Text Expansion setting, text is typed instead: `KeyMap` finds each character's key on the current layout
   and the modifier keys are pressed around it (CLAUDE.md explains why); it prefers main keys to the keypad,
   and follows a dead key with Space.
   `ActionRunner` opens apps and runs Shortcuts (`ShortcutsList` lists them), and `Player` has it `check` that every
@@ -128,7 +128,8 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   libghostty app: its config comes from `BuiltInTerminalSettings.ghosttyConfig` (fixed lines last, among them
   `clipboard-read = deny`, which refuses OSC 52 and Kitty reads inside libghostty, and a cleared keymap with only
   copy, paste, select all, font size, clear and scrolling), and it answers libghostty's callbacks (paste, copy,
-  child exited, cursor shape, scrollbar, web links only). `GhosttySurfaceView` is a surface's NSView (keys, input
+  child exited, cursor shape, scrollbar, web links only, and a password prompt, for which `SecureInput` hides typing
+  from other apps while that tab has the keyboard). `GhosttySurfaceView` is a surface's NSView (keys, input
   methods, mouse; trimmed from Ghostty's own), inside a `GhosttyScrollView`: the host's `view`, with an `NSScroller`
   beside the surface (libghostty owns the surface's layer) that sends `scroll_to_row:N`, and the "Copied 42 characters"
   label (`GhosttySurfaceView.onCopy`, after every clipboard write: ⌘C, a selection, OSC 52); `TerminalHost.focusView` is
@@ -241,7 +242,7 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
 - Tests never run `op` against an account: they inject a fake runner into `OnePasswordProvider` or a fake `CredentialProvider`.
   Keep it that way, because a real call prompts for Touch ID and reads a real vault.
 - The app is a Dock app (`LSUIElement` false) with `MainWindowController`; Settings has General,
-  Terminal, Files, Appearance, Remote Desktop, Passwords, and Import & Export.
+  Text Expansion, Terminal, Agents, Files, Appearance, Remote Desktop, Passwords, and Import & Export.
 - `./bin/run.sh --test-snippets` copies `Tests/Manual/test-snippets.yaml` (with `__MANUAL__` filled in)
   and `Tests/Manual/test-connections.yaml` into Application Support, first backing up any existing
   `snippets.yaml` and `connections.yaml` under a dated name. `manualTestSnippetsDecode` and
@@ -249,12 +250,14 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
 - `Updates` wraps Sparkle. It stays off (no menu item, no toggle) unless Info.plist has both
   `SUFeedURL` and `SUPublicEDKey`. Debug builds check only when asked.
 - Files drawer (`Sources/xpnd/Files/`): `SFTPPacket` encodes SFTP v3 and frames server bytes (`SFTPFramer`, every
-  length bounded); `SFTPClient` is the request/reply client over an `SFTPProcess`. `SFTPLaunch` builds the argv of
+  length bounded); `SFTPClient` is the request/reply client over an `SFTPProcess`; reads,
+  writes, and symlink STATs go out in windows (`replies(to:)`), one round trip each. `SFTPLaunch` builds the argv of
   `/usr/bin/ssh` over a tab's own socket (`base`) and holds the two fixed remote commands (`rootCommand`, the sudo
   `sftp-server`; `shellFolderCommand`, the shell's folder); `SudoHandshake` sends the sudo password to stdin only after
   sudo's own prompt, and `SFTPConnector` starts either. `FileSessions` keeps one session per tab socket and mode.
   `RemoteEditing` owns the opened copies: it uploads each save in place over the file's own connection
-  (`filesConnectionID`, each ssh run in a shell tab having its own socket and `runConnectionID`), checks the server's
+  (`filesConnectionID`, each ssh run in a shell tab having its own socket and `runConnectionID`), and over the login it was opened on while
+  that's up (`EditedFile.socket`, since two tabs of one connection can reach different machines), checks the server's
   size and time first, and never deletes an unsent edit. A connection's copies go once no open tab has it, or has run
   it (`TerminalSession.connections`). `EditFolder` makes the 0700 copy folders and quarantines
   copies. `FilesDrawerModel` is a tab's rows and actions, `FilesDrawer` the SwiftUI view, `FilesSettings` the stored

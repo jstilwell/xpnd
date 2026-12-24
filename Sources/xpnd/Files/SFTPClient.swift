@@ -25,8 +25,6 @@ protocol RemoteFiles: AnyObject, Sendable {
     func remove(_ path: String) async throws(SFTPError)
     func removeFolder(_ path: String) async throws(SFTPError)
     func rename(_ path: String, to: String) async throws(SFTPError)
-    /// Stays async and non-throwing.
-    func close() async
 }
 
 /// Chunks from a reader thread, handed to one consumer at a time; empty `Data` once the stream has ended.
@@ -174,18 +172,27 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
 
     private var isClosed: Bool { lock.lock(); defer { lock.unlock() }; return closed }
 
+    /// On a queue of its own: write(2) blocks while the pipe is full, most of a large upload, and the cooperative pool
+    /// has few threads.
+    private let writes = DispatchQueue(label: "com.jessestilwell.xpnd.sftp-write")
+
     func write(_ data: Data) async throws(SFTPError) {
         guard !isClosed else { throw .closed(stderrLastLine) }
-        // shortcut: a blocking write(2) holds a cooperative-pool thread while the pipe is full (the server not reading,
-        // at most one per session as requests are serialized); move it to its own thread, or a nonblocking fd with a
-        // write source, if many sessions upload at once.
+        let done = await withCheckedContinuation { finished in
+            writes.async { finished.resume(returning: self.writeAll(data)) }
+        }
+        guard done else { throw .closed(stderrLastLine) }
+    }
+
+    private func writeAll(_ data: Data) -> Bool {
         var sent = 0
         while sent < data.count {
             let n = data.withUnsafeBytes { Darwin.write(stdinFD, $0.baseAddress! + sent, data.count - sent) }
             if n < 0, errno == EINTR { continue }
-            guard n > 0 else { throw .closed(stderrLastLine) }
+            guard n > 0 else { return false }
             sent += n
         }
+        return true
     }
 
     func read() async throws(SFTPError) -> Data { await stdout.next() }
@@ -201,6 +208,15 @@ final class SFTPProcess: SFTPTransport, @unchecked Sendable {
         while !stderr.hasEnded, ContinuousClock.now < deadline {
             do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
         }
+    }
+
+    /// Its exit status, waiting up to `limit` for the process to end; nil if it's still running then.
+    func exitStatus(within limit: Duration) async -> Int32? {
+        let deadline = ContinuousClock.now + limit
+        while process.isRunning, ContinuousClock.now < deadline {
+            do { try await Task.sleep(for: .milliseconds(10)) } catch { break }
+        }
+        return process.isRunning ? nil : process.terminationStatus
     }
 
     func close() {
@@ -220,6 +236,9 @@ actor SFTPClient: RemoteFiles {
     /// Bytes asked for per READ. A server may send fewer (OpenSSH caps at 255 KiB, 64 KiB before 8.x), and the reply
     /// stays well under `SFTPFramer.maxPacket`; larger would risk one reply outlasting `replyTimeout` on a slow link.
     static let readLength = 131_072
+    /// WRITEs and READs in flight at once, 2 MiB and 1 MiB: one round trip carries them all. ssh's own channel window is
+    /// 2 MiB, so more would only wait there.
+    static let writeWindow = 64, readWindow = 8
     private let transport: any SFTPTransport
     private var framer = SFTPFramer()
     private var queue: [SFTPReply] = []
@@ -238,26 +257,38 @@ actor SFTPClient: RemoteFiles {
 
     private func nextReply() async throws(SFTPError) -> SFTPReply {
         guard queue.isEmpty else { return queue.removeFirst() }
-        let transport = transport, limit = replyTimeout
-        // Closing the transport ends a read that would otherwise wait forever.
-        let watchdog = Task { () -> Bool in
-            do { try await Task.sleep(for: limit) } catch { return false }
-            transport.close()
-            return true
-        }
-        do throws(SFTPError) {
+        try await timed { () throws(SFTPError) in
             while queue.isEmpty {
                 let data = try await transport.read()
                 guard !data.isEmpty else { throw .closed((transport as? SFTPProcess)?.stderrLastLine ?? "") }
                 queue = try framer.append(data)
             }
-        } catch {
+        }
+        return queue.removeFirst()
+    }
+
+    /// Writes `request` under the next id. On a dead link the pipe to ssh fills and a write waits as a read does.
+    private func send(_ request: SFTPRequest) async throws(SFTPError) {
+        nextID += 1
+        let packet = request.encoded(id: nextID)
+        try await timed { () throws(SFTPError) in try await transport.write(packet) }
+    }
+
+    /// Runs `work`, and closes the transport if it takes longer than `replyTimeout`: that ends a read or a write that
+    /// would otherwise wait forever.
+    private func timed(_ work: () async throws(SFTPError) -> Void) async throws(SFTPError) {
+        let transport = transport, limit = replyTimeout
+        let watchdog = Task { () -> Bool in
+            do { try await Task.sleep(for: limit) } catch { return false }
+            transport.close()
+            return true
+        }
+        do throws(SFTPError) { try await work() } catch {
             watchdog.cancel()
             if await watchdog.value { throw .closed("The server stopped answering.") }
             throw error
         }
         watchdog.cancel()
-        return queue.removeFirst()
     }
 
     private var busy = false
@@ -277,8 +308,12 @@ actor SFTPClient: RemoteFiles {
 
     private var lastUsed = ContinuousClock.now
 
-    /// Marks the session as just used, so `closeIfIdle` leaves it to whoever was handed it.
-    func touch() { lastUsed = .now }
+    /// Marks the session as just used, so `closeIfIdle` leaves it to whoever was handed it; false once it's broken or
+    /// closed. One step, so the sweep can't close it between the check and the mark.
+    @discardableResult func touch() -> Bool {
+        lastUsed = .now
+        return !isBroken
+    }
 
     /// Ends the session once nothing has used it for `limit`. The tab's ssh master waits for every channel it shares
     /// before it exits, so a session left open kept the tab running after `exit`. The next use starts a new one.
@@ -302,20 +337,39 @@ actor SFTPClient: RemoteFiles {
     private func exchange(_ request: SFTPRequest, sent: () -> Void) async throws(SFTPError) -> SFTPReply {
         await acquire()
         defer { lastUsed = .now; release() }
-        nextID += 1
-        try await transport.write(request.encoded(id: nextID))
+        try await send(request)
         sent()
         let reply = try await nextReply()
-        let id: UInt32
-        switch reply {
-        case .version: throw .protocolError("unexpected VERSION")
-        case .status(let i, _, _), .handle(let i, _), .data(let i, _), .name(let i, _), .attrs(let i, _): id = i
-        }
+        guard let id = reply.id else { throw .protocolError("unexpected VERSION") }
         guard id == nextID else { throw .protocolError("reply id \(id), expected \(nextID)") }
         if case .status(_, let code, let message) = reply, code != SFTPStatus.ok, code != SFTPStatus.eof {
             throw .status(code: code, message: message)
         }
         return reply
+    }
+
+    /// Sends `batch` in one turn and gives the replies in its order: one round trip for them all. Keep it small enough that
+    /// the replies can't fill the stdout buffer while requests are still being written, which would stall the server and
+    /// with it the write.
+    private func replies(to batch: [SFTPRequest]) async throws(SFTPError) -> [SFTPReply] {
+        await acquire()
+        defer { lastUsed = .now; release() }
+        do throws(SFTPError) {
+            let first = nextID + 1
+            for request in batch { try await send(request) }
+            var byID: [UInt32: SFTPReply] = [:]
+            for _ in batch {
+                let reply = try await nextReply()
+                guard let id = reply.id, (first ... nextID).contains(id), byID[id] == nil else {
+                    throw .protocolError("unexpected reply id \(reply.id.map(String.init) ?? "none")")
+                }
+                byID[id] = reply
+            }
+            return (first ... nextID).compactMap { byID[$0] }
+        } catch {
+            isBroken = true
+            throw error
+        }
     }
 
     private func expectOK(_ request: SFTPRequest) async throws(SFTPError) {
@@ -384,40 +438,20 @@ actor SFTPClient: RemoteFiles {
         return entries
     }
 
-    /// STATs in flight at once. Bounded so the replies can never fill the stdout buffer while requests are still
-    /// being written, which would stall the server and with it the write.
+    /// STATs in flight at once.
     static let statWindow = 64
 
-    /// The attributes of each path, nil where the server answered with a status (a dangling link). Sent in windows of
-    /// `statWindow` in one turn: one round trip per window instead of per path.
+    /// The attributes of each path, nil where the server answered with a status (a dangling link).
     private func stats(_ paths: [String]) async throws(SFTPError) -> [SFTPAttributes?] {
-        await acquire()
-        defer { lastUsed = .now; release() }
         var results: [SFTPAttributes?] = []
-        do throws(SFTPError) {
-            for start in stride(from: 0, to: paths.count, by: Self.statWindow) {
-                let window = paths[start ..< min(start + Self.statWindow, paths.count)]
-                let first = nextID + 1
-                for path in window {
-                    nextID += 1
-                    try await transport.write(SFTPRequest.stat(path).encoded(id: nextID))
+        for start in stride(from: 0, to: paths.count, by: Self.statWindow) {
+            for reply in try await replies(to: paths[start ..< min(start + Self.statWindow, paths.count)].map { .stat($0) }) {
+                switch reply {
+                case .attrs(_, let attributes): results.append(attributes)
+                case .status: results.append(nil)
+                default: throw .protocolError("expected ATTRS")
                 }
-                var byID: [UInt32: SFTPAttributes?] = [:]
-                for _ in window {
-                    let id: UInt32, attributes: SFTPAttributes?
-                    switch try await nextReply() {
-                    case .attrs(let i, let a): (id, attributes) = (i, a)
-                    case .status(let i, _, _): (id, attributes) = (i, nil)
-                    default: throw .protocolError("expected ATTRS")
-                    }
-                    guard (first ... nextID).contains(id), byID[id] == nil else { throw .protocolError("unexpected reply id \(id)") }
-                    byID[id] = attributes
-                }
-                results += (first ... nextID).map { byID[$0] ?? nil }
             }
-        } catch {
-            isBroken = true
-            throw error
         }
         return results
     }
@@ -426,23 +460,38 @@ actor SFTPClient: RemoteFiles {
 
     func download(_ path: String, to url: URL) async throws(SFTPError) -> SFTPAttributes {
         let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard fd >= 0 else { throw .status(code: SFTPStatus.failure, message: "cannot create local file") }
+        guard fd >= 0 else { throw .cannotSaveCopy }
         let local = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         do {
             return try await withHandle(.open(path, flags: SFTPOpenFlag.read)) { (h) throws(SFTPError) in
                 // Before reading: a change made mid-download then counts as a change, and the next save asks.
                 let baseline = try await self.attributes(.fstat(h))
                 guard baseline.isFile else { throw .status(code: SFTPStatus.failure, message: "only regular files can be opened") }
-                var offset: UInt64 = 0
+                var offset: UInt64 = 0, length = Self.readLength
                 while true {
-                    switch try await self.request(.read(h, offset: offset, length: UInt32(Self.readLength))) {
-                    case .data(_, let bytes) where !bytes.isEmpty:
-                        do { try local.write(contentsOf: bytes) } catch {
-                            throw .status(code: SFTPStatus.failure, message: "cannot write local file")
+                    // As many as the size says are left, and one for the end; a file without one (/proc) goes one by one.
+                    let left = (baseline.size ?? 0).subtractingReportingOverflow(offset)
+                    let count = left.overflow ? 1 : Int(min(left.partialValue / UInt64(length), UInt64(Self.readWindow - 1))) + 1
+                    let batch = try await self.replies(to: (0 ..< count).map {
+                        .read(h, offset: offset + UInt64($0 * length), length: UInt32(length))
+                    })
+                    let pieces = try batch.map { (reply) throws(SFTPError) -> Data? in
+                        switch reply {
+                        case .data(_, let bytes) where !bytes.isEmpty: return bytes
+                        case .status(_, SFTPStatus.eof, _): return nil
+                        case .status(_, let code, let message) where code != SFTPStatus.ok: throw .status(code: code, message: message)
+                        default: throw .protocolError("expected DATA") // an empty DATA would never advance
                         }
+                    }
+                    for (i, piece) in pieces.enumerated() {
+                        guard let bytes = piece else { return baseline }
+                        do { try local.write(contentsOf: bytes) } catch { throw .cannotSaveCopy }
                         offset += UInt64(bytes.count)
-                    case .status(_, SFTPStatus.eof, _): return baseline
-                    default: throw .protocolError("expected DATA") // an empty DATA would never advance
+                        guard bytes.count < length else { continue }
+                        // Short: the reads after it began too far on. With more of the file behind it, that's as much as
+                        // this server sends at once, so ask for that.
+                        if i + 1 < pieces.count, pieces[i + 1] != nil { length = bytes.count }
+                        break
                     }
                 }
             }
@@ -462,12 +511,12 @@ actor SFTPClient: RemoteFiles {
 
     func create(_ path: String, from url: URL) async throws(SFTPError) {
         guard let local = try? FileHandle(forReadingFrom: url) else {
-            throw .status(code: SFTPStatus.failure, message: "cannot read local file")
+            throw .cannotRead
         }
         defer { try? local.close() }
         _ = try await upload(path, flags: SFTPOpenFlag.write | SFTPOpenFlag.create | SFTPOpenFlag.truncate) { () throws(SFTPError) -> Data in
             do { return try local.read(upToCount: Self.chunk) ?? Data() } catch {
-                throw .status(code: SFTPStatus.failure, message: "cannot read local file")
+                throw .cannotRead
             }
         }
     }
@@ -479,17 +528,25 @@ actor SFTPClient: RemoteFiles {
             return try await withHandle(.open(path, flags: flags), sent: { sent = true }) { (h) throws(SFTPError) in
                 opened = true
                 var offset: UInt64 = 0
-                while case let bytes = try next(), !bytes.isEmpty {
-                    try await self.expectOK(.write(h, offset: offset, bytes: bytes))
-                    offset += UInt64(bytes.count)
+                while true {
+                    var batch: [SFTPRequest] = []
+                    while batch.count < Self.writeWindow, case let bytes = try next(), !bytes.isEmpty {
+                        batch.append(.write(h, offset: offset, bytes: bytes))
+                        offset += UInt64(bytes.count)
+                    }
+                    if batch.isEmpty { return try await self.attributes(.fstat(h)) }
+                    for reply in try await self.replies(to: batch) {
+                        guard case .status(_, let code, let message) = reply else { throw .protocolError("expected STATUS") }
+                        guard code == SFTPStatus.ok else { throw .status(code: code, message: message) }
+                    }
                 }
-                return try await self.attributes(.fstat(h))
             }
         } catch {
             // An OPEN never sent, or answered with a status, truncated nothing; anything later, or no answer, may have.
             switch error {
             case .status where !opened, .closed where !sent, .incompleteWrite: throw error
-            case .status(_, let message), .protocolError(let message), .closed(let message): throw .incompleteWrite(message)
+            case .status(_, let message), .protocolError(let message), .closed(let message), .local(let message), .sudo(let message):
+                throw .incompleteWrite(message)
             }
         }
     }
@@ -498,5 +555,5 @@ actor SFTPClient: RemoteFiles {
     func remove(_ path: String) async throws(SFTPError) { try await expectOK(.remove(path)) }
     func removeFolder(_ path: String) async throws(SFTPError) { try await expectOK(.rmdir(path)) }
     func rename(_ path: String, to new: String) async throws(SFTPError) { try await expectOK(.rename(path, new)) }
-    func close() async { transport.close() }
+    func close() { transport.close() }
 }

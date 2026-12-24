@@ -5,9 +5,6 @@ import SwiftUI
 /// with the mouse, closes when it loses key, remembers the app that was in front.
 @MainActor
 class LauncherPanel {
-    /// How long to wait for the app that was in front to come back before acting in it.
-    private static let refocusTimeout: Duration = .seconds(1)
-
     private let panel = KeyablePanel(
         contentRect: NSRect(x: 0, y: 0, width: 560, height: 360),
         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true
@@ -52,15 +49,31 @@ class LauncherPanel {
     /// Brings `previousApp` back to the front, waiting up to 1 s. Returns the frontmost pid afterwards.
     @discardableResult
     func refocusPrevious() async -> pid_t? {
-        if let app = previousApp {
-            NSApp.yieldActivation(to: app)
-            app.activate()
-            let deadline = ContinuousClock.now + Self.refocusTimeout
-            while NSWorkspace.shared.frontmostApplication != app, ContinuousClock.now < deadline {
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-        }
+        await previousApp?.returnToFront()
         return NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+
+    /// A connection picked in the panel: closes it and goes back to the app that was in front, then connects.
+    func choose(_ id: Connection.ID, sudo: Bool, connect: @escaping (Connection.ID, pid_t?, _ sudo: Bool) async -> Void) {
+        close()
+        // Guarded against the app that was in front when the panel opened, not whatever is in front after refocusing.
+        let target = previousApp?.processIdentifier
+        Task {
+            await refocusPrevious()
+            await connect(id, target, sudo)
+        }
+    }
+}
+
+extension NSRunningApplication {
+    /// Brings the app back in front, waiting up to 1 s, before something acts in it.
+    @MainActor func returnToFront() async {
+        NSApp.yieldActivation(to: self)
+        activate()
+        let deadline = ContinuousClock.now + .seconds(1)
+        while NSWorkspace.shared.frontmostApplication != self, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
     }
 }
 

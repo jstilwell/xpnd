@@ -88,6 +88,7 @@ import Foundation
         let text = buffer.text
         let snippet = snippetsOK ? Matcher.instant(text, in: candidates) : nil
         if connectionsOK, let target = activations[text], text.count > snippet?.keyword.count ?? 0 {
+            kept = .keeping("")
             start { await self.activate(target, deletingCharacters: text.count, in: $0) }
         } else if let snippet {
             kept = .keeping("")
@@ -215,7 +216,7 @@ import Foundation
             self.evaluation = nil
             guard !evaluation.isCancelled, frontmostPID() == target else { throw isEnabled ? .targetAppChanged : .expansionTurnedOff }
             let steps = try result.get()
-            try await player.play(steps, deletingCharacters: deletingCharacters) { [self] in
+            try await player.play(steps, deletingCharacters: deletingCharacters, tail: { [self] in
                 defer { kept = .off }
                 switch kept {
                 case .off: return ("", 0)
@@ -226,7 +227,7 @@ import Foundation
                     // After a trailing key (Enter), the boundary would land past it; the user's own keys still follow.
                     return ((steps.endsInText ? boundary ?? "" : "") + typed, typed.count)
                 }
-            }
+            }, targetInFront: { [self] in frontmostPID() == target })
             onExpanded()
         } catch {
             notify(error.message)
@@ -236,10 +237,17 @@ import Foundation
     /// `target`: the app the string was typed in. It must stay in front through the delete, so
     /// nothing is removed from, or connected relative to, the wrong app.
     private func activate(_ action: ActivationTarget, deletingCharacters: Int, in target: pid_t?) async {
-        defer { isExpanding = false }
+        defer {
+            isExpanding = false
+            kept = .off
+        }
         do throws(ExpansionError) {
             guard frontmostPID() == target else { throw .targetAppChanged }
-            try await player.play([], deletingCharacters: deletingCharacters)
+            try await player.play([], deletingCharacters: deletingCharacters, tail: { [self] in
+                defer { kept = .off }
+                if case .keeping(let typed) = kept { return (typed, typed.count) }
+                return nil
+            })
             if case .folder = action { try? await Task.sleep(for: Self.folderDeleteSettle) }
             guard frontmostPID() == target else { throw .targetAppChanged }
             await onActivate(action, target)

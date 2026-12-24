@@ -153,20 +153,39 @@ import xpndRDP
         }
     }
 
-    @Test func clearInTurnRemovesTheFolder() async throws {
+    /// Another tab of the connection, or a reconnect, may have the folder open as its drive: with the folder gone
+    /// Windows' drive fails until the next connect.
+    @Test func clearInTurnEmptiesTheFolderAndKeepsIt() async throws {
         try await inTemp { dir in
             let id = UUID()
             _ = try await RDPDropFolder.copyInTurn([try file("a.txt", in: dir)], folder: RDPDropFolder.url(for: id))
             try await RDPDropFolder.clearInTurn(folder: RDPDropFolder.url(for: id))
-            #expect(!FileManager.default.fileExists(atPath: RDPDropFolder.url(for: id).path))
+            #expect(try FileManager.default.contentsOfDirectory(atPath: RDPDropFolder.url(for: id).path).isEmpty)
         }
     }
 
-    @Test func clearAllInTurnRemovesEveryFolder() async throws {
+    @Test func clearAllInTurnEmptiesEveryFolderAndKeepsThem() async throws {
         try await inTemp { dir in
-            _ = try await RDPDropFolder.copyInTurn([try file("a.txt", in: dir)], folder: RDPDropFolder.url(for: UUID()))
+            let ids = [UUID(), UUID()]
+            for id in ids { _ = try await RDPDropFolder.copyInTurn([try file("a.txt", in: dir)], folder: RDPDropFolder.url(for: id)) }
             try await RDPDropFolder.clearAllInTurn()
-            #expect(!FileManager.default.fileExists(atPath: RDPDropFolder.root.path))
+            for id in ids { #expect(try FileManager.default.contentsOfDirectory(atPath: RDPDropFolder.url(for: id).path).isEmpty) }
+        }
+    }
+
+    /// Emptying a folder that's a link would empty the place it points to, which isn't xpnd's.
+    @Test func clearingNeverReachesThroughALink() throws {
+        try inTemp { dir in
+            let theirs = dir.appending(path: "theirs"), link = RDPDropFolder.url(for: UUID())
+            try FileManager.default.createDirectory(at: theirs, withIntermediateDirectories: true)
+            _ = try file("keep.txt", in: theirs)
+            try FileManager.default.createDirectory(at: RDPDropFolder.root, withIntermediateDirectories: true)
+            for clear in [{ try RDPDropFolder.clear(folder: link) }, { try RDPDropFolder.clearAll() }] {
+                try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: theirs.path)
+                try clear()
+                #expect(FileManager.default.fileExists(atPath: theirs.appending(path: "keep.txt").path))
+                #expect(!FileManager.default.fileExists(atPath: link.path))
+            }
         }
     }
 
@@ -290,7 +309,7 @@ extension RDPDropFolderTests {
             await host.retry?.value
             host.session(s, didDisconnectWithErrorName: "ERRCONNECT_CONNECT_TRANSPORT_FAILED")
             await host.clearing?.value
-            #expect(!FileManager.default.fileExists(atPath: folder.path))
+            #expect(RDPDropFolder.count(folder: folder) == 0)
         }
     }
 
@@ -302,7 +321,7 @@ extension RDPDropFolderTests {
         try await dropHost(.onDisconnect) { host, _, folder in
             host.terminate()
             await host.clearing?.value
-            #expect(!FileManager.default.fileExists(atPath: folder.path))
+            #expect(RDPDropFolder.count(folder: folder) == 0)
         }
     }
 }

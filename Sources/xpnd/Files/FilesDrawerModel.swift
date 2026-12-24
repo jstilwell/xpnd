@@ -5,14 +5,17 @@ import Observation
 /// them. Every failure becomes plain `problem` text, cleared by the next action that works.
 @MainActor @Observable final class FilesDrawerModel {
     struct Row: Identifiable, Equatable {
-        /// The full path.
-        let id: String
+        let path: String
         let entry: SFTPEntry
         let depth: Int
         var expanded: Bool
         /// False for a name that can't be sent back: names are decoded lossily, so U+FFFD marks bytes that weren't
         /// UTF-8, and a path with `/`, NUL or a control character would mean something else.
         let isUsable: Bool
+
+        /// The path's bytes: two names can be equal to Swift and still be two files on Linux (é as one character, or as
+        /// e and an accent), and an action on one must not take the other.
+        var id: Data { Data(path.utf8) }
     }
 
     private(set) var path = "/"
@@ -20,15 +23,17 @@ import Observation
     private(set) var asRoot = false
     var problem: String?
     private(set) var loading = false
+    @ObservationIgnored private var uploads = 0
+    var isUploading: Bool { uploads > 0 }
 
     @ObservationIgnored private let client: @MainActor (Bool) async throws(SFTPError) -> any RemoteFiles
     @ObservationIgnored private let shellFolder: @MainActor () async -> String?
     @ObservationIgnored private let lastFolder: String?
-    @ObservationIgnored private var expandedPaths: Set<String> = []
+    @ObservationIgnored private var expandedPaths: Set<Row.ID> = []
     /// Bumped by every action that replaces the rows, so a slower one that finishes later is dropped.
     @ObservationIgnored private var generation = 0
     /// Folders whose rows are being fetched, so a second tap doesn't insert them twice.
-    @ObservationIgnored private var expanding: Set<String> = []
+    @ObservationIgnored private var expanding: Set<Row.ID> = []
 
     private enum Outcome { case shown, failed, superseded }
 
@@ -71,12 +76,15 @@ import Observation
         if generation == began { problem = problem ?? failure }
     }
 
-    /// `folder` is what the user typed or picked: `~`, a relative path and a trailing slash all work.
-    func go(to folder: String) async {
-        let typed = folder.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty else { return }
-        _ = await show(typed, typed: true)
+    /// `folder` as the user typed it: `~`, a relative path and a trailing slash all work.
+    func go(typed folder: String) async {
+        let folder = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !folder.isEmpty else { return }
+        _ = await show(folder, typed: true)
     }
+
+    /// `folder` is a path the server gave, exactly: a name may end in a space.
+    func go(to folder: String) async { _ = await show(folder, typed: true) }
 
     func up() async { await go(to: Self.parent(of: path)) }
 
@@ -117,7 +125,7 @@ import Observation
         defer { if mine == generation { loading = false } }
         do {
             let files = try await client(asRoot)
-            let children = try await rowsIn(row.id, depth: row.depth + 1, files: files)
+            let children = try await rowsIn(row.path, depth: row.depth + 1, files: files)
             // A refresh, navigation or root switch since then owns the rows now.
             guard mine == generation, let now = rows.firstIndex(where: { $0.id == row.id }) else { return }
             expandedPaths.insert(row.id)
@@ -130,13 +138,21 @@ import Observation
     // MARK: File operations
 
     func newFolder(named name: String, in folder: String) async {
-        await act(checking: name) { files in try await files.makeFolder(Self.child(folder, name)); return nil }
+        await act(checking: name) { files in
+            let target = Self.child(folder, name)
+            guard try await !Self.exists(target, files) else { return "“\(name)” already exists." }
+            try await files.makeFolder(target)
+            return nil
+        }
     }
 
     func rename(_ row: Row, to name: String) async {
         guard row.isUsable else { return problem = Self.unusable }
         await act(checking: name) { files in
-            try await files.rename(row.id, to: Self.child(Self.parent(of: row.id), name))
+            // Asked first: OpenSSH says only "Failure" to a taken name, and some servers replace the file.
+            let target = Self.child(Self.parent(of: row.path), name)
+            guard try await !Self.exists(target, files) else { return "“\(name)” already exists." }
+            try await files.rename(row.path, to: target)
             return nil
         }
     }
@@ -147,10 +163,10 @@ import Observation
         await act { files in
             // A link to a folder is removed as a file.
             if row.entry.attributes.isDirectory, !row.entry.attributes.isSymlink {
-                guard try await files.isEmpty(row.id) else { return "“\(name)” isn't empty." }
-                try await files.removeFolder(row.id)
+                guard try await files.isEmpty(row.path) else { return "“\(name)” isn't empty." }
+                try await files.removeFolder(row.path)
             } else {
-                try await files.remove(row.id)
+                try await files.remove(row.path)
             }
             return nil
         }
@@ -162,21 +178,29 @@ import Observation
     /// whether more files follow) says so: OpenSSH answers an exclusive create of an existing file with a bare FAILURE,
     /// so each target is looked up first. A file the server refuses doesn't stop the rest; the problem names it.
     func upload(_ urls: [URL], into folder: String, replace: (_ name: String, _ more: Bool) async -> ReplaceChoice) async {
+        uploads += 1
+        defer { uploads -= 1 }
         await act { first in
             var files = first
             var refusal: String?
             var failed: [String] = [], reason = ""
             var replaceAll = false
-            for (index, url) in urls.enumerated() {
-                let name = url.lastPathComponent
-                let target = Self.child(folder, name)
+            files: for (index, url) in urls.enumerated() {
+                let name = url.lastPathComponent.precomposedStringWithCanonicalMapping // as Linux tools and people type é
+                var target = Self.child(folder, name)
                 if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                     refusal = "“\(name)” is a folder. Use Upload File… to send files."
                 } else if !Self.isSendable(name) {
                     refusal = Self.unusable
                 } else {
                     do throws(SFTPError) {
-                        if !replaceAll, try await Self.exists(target, files) {
+                        var taken = try await Self.exists(target, files)
+                        // Earlier versions, and other Macs, send the accents split off: that file is this one, not a twin.
+                        let split = Self.child(folder, name.decomposedStringWithCanonicalMapping)
+                        if !taken, !split.utf8.elementsEqual(target.utf8), try await Self.exists(split, files) {
+                            (target, taken) = (split, true)
+                        }
+                        if taken, !replaceAll {
                             let choice = await replace(name, index < urls.count - 1)
                             files = try await client(asRoot) // the question may outlast an idle session, Skip too
                             switch choice {
@@ -189,7 +213,13 @@ import Observation
                     } catch {
                         failed.append("“\(name)”")
                         reason = Self.text(error, missing: "Not found.")
-                        guard case .status = error else { break } // the connection is gone: the rest would fail too
+                        switch error {
+                        case .status, .local: continue
+                        default: break
+                        }
+                        // The connection is gone or the disk is full: the rest would fail too.
+                        failed += urls[(index + 1)...].map { "“\($0.lastPathComponent)”" }
+                        break files
                     }
                 }
             }
@@ -216,7 +246,7 @@ import Observation
             let folder = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true)
             defer { try? manager.removeItem(at: folder) }
             let whole = folder.appending(path: destination.lastPathComponent)
-            _ = try await client(asRoot).download(row.id, to: whole)
+            _ = try await client(asRoot).download(row.path, to: whole)
             EditFolder.quarantine(whole)
             if manager.fileExists(atPath: destination.path) {
                 _ = try manager.replaceItemAt(destination, withItemAt: whole)
@@ -297,14 +327,14 @@ import Observation
         }
         var out: [Row] = []
         for entry in entries {
-            let id = Self.child(folder, entry.name)
-            var row = Row(id: id, entry: entry, depth: depth, expanded: false, isUsable: Self.isSendable(entry.name))
+            let path = Self.child(folder, entry.name)
+            var row = Row(path: path, entry: entry, depth: depth, expanded: false, isUsable: Self.isSendable(entry.name))
             var inside: [Row] = []
-            if row.isUsable, entry.attributes.isDirectory, expandedPaths.contains(id) {
+            if row.isUsable, entry.attributes.isDirectory, expandedPaths.contains(row.id) {
                 do {
-                    inside = try await rowsIn(id, depth: depth + 1, files: files)
+                    inside = try await rowsIn(path, depth: depth + 1, files: files)
                     row.expanded = true
-                } catch { expandedPaths.remove(id) }
+                } catch { expandedPaths.remove(row.id) }
             }
             out.append(row)
             out += inside
@@ -333,6 +363,7 @@ import Observation
             }
         case .protocolError: "The server sent a reply xpnd couldn't read."
         case let .closed(detail): detail.isEmpty || detail == "not connected" ? "The connection is no longer up." : detail
+        case let .local(message), let .sudo(message): message
         case .incompleteWrite: "The upload didn't finish, so the server's file may be incomplete."
         }
     }

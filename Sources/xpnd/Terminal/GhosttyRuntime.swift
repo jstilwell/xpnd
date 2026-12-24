@@ -17,6 +17,7 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
     /// Live surface views by their userdata pointer, so a callback for a view that's gone does nothing.
     private var views: [UnsafeMutableRawPointer: Weak] = [:]
     private struct Weak { weak var view: GhosttySurfaceView? }
+    private let secureInput = SecureInput()
 
     /// The theme names the bundled themes folder offers.
     static let themes: [String] = {
@@ -50,10 +51,22 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
         ghostty_app_set_focus(app, NSApp.isActive)
         let center = NotificationCenter.default
         center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { if let app = GhosttyRuntime.shared.app { ghostty_app_set_focus(app, true) } }
+            MainActor.assumeIsolated {
+                if let app = GhosttyRuntime.shared.app { ghostty_app_set_focus(app, true) }
+                GhosttyRuntime.shared.updateSecureInput()
+            }
         }
         center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { if let app = GhosttyRuntime.shared.app { ghostty_app_set_focus(app, false) } }
+            MainActor.assumeIsolated {
+                if let app = GhosttyRuntime.shared.app { ghostty_app_set_focus(app, false) }
+                GhosttyRuntime.shared.secureInput.update(wanted: false) // it would keep the next app's keys from others
+            }
+        }
+        // A panel of xpnd's own (the launcher, a snippet's form) takes the keyboard without the app deactivating.
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { GhosttyRuntime.shared.updateSecureInput() }
+            }
         }
         center.addObserver(forName: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { if let app = GhosttyRuntime.shared.app { ghostty_app_keyboard_changed(app) } }
@@ -90,26 +103,52 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
     }
 
     func register(_ view: GhosttySurfaceView, at pointer: UnsafeMutableRawPointer) { views[pointer] = Weak(view: view) }
-    func unregister(_ pointer: UnsafeMutableRawPointer) { views[pointer] = nil }
+    func unregister(_ pointer: UnsafeMutableRawPointer) {
+        views[pointer] = nil
+        updateSecureInput()
+    }
     func view(_ pointer: UnsafeMutableRawPointer?) -> GhosttySurfaceView? { pointer.flatMap { views[$0]?.view } }
+
+    /// On while the tab with the keyboard is at a password prompt.
+    func updateSecureInput() {
+        secureInput.update(wanted: views.values.contains { $0.view?.wantsSecureInput == true })
+    }
 
     /// New settings, or the system appearance changed: every surface takes the new config.
     func apply(_ settings: BuiltInTerminalSettings) {
         let dark = Self.systemIsDark
         guard settings != self.settings || dark != self.dark else { return } // each tab asks; one update does them all
+        // Recorded only once it's made, so a config that couldn't be written is tried again.
+        guard let app, let next = Self.makeConfig(settings, dark: dark) else { return }
         self.settings = settings
         self.dark = dark
-        guard let app, let next = Self.makeConfig(settings, dark: dark) else { return }
-        ghostty_app_update_config(app, next)
-        if let config { ghostty_config_free(config) }
+        let old = config
         config = next
+        for surface in views.values.compactMap({ $0.view?.surface }) { setColorScheme(surface) }
+        ghostty_app_update_config(app, next)
+        if let old { ghostty_config_free(old) }
+    }
+
+    /// Which side of the config's theme pair a surface is on, and what a program hears when it asks (CSI ? 996 n) or
+    /// follows changes (mode 2031). A surface whose side changes asks for its config again (`reloadConfig`), so `config`
+    /// is set before this. Never `ghostty_app_set_color_scheme`: a surface made after it loses its command, and an ssh
+    /// tab runs a local shell instead (`GhosttySurfaceTests`).
+    func setColorScheme(_ surface: ghostty_surface_t) {
+        ghostty_surface_set_color_scheme(surface, settings.isDark(system: dark) ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
+    }
+
+    private func reloadConfig(_ surface: ghostty_surface_t) {
+        if let config { ghostty_surface_update_config(surface, config) }
     }
 
     /// A finalized config from the settings, read from a file since libghostty only parses files.
     private static func makeConfig(_ settings: BuiltInTerminalSettings, dark: Bool) -> ghostty_config_t? {
-        let text = settings.ghosttyConfig(dark: dark, themes: Set(themes))
-        let file = FileManager.default.temporaryDirectory.appending(path: "xpnd-ghostty-\(getpid()).conf")
+        let folder = FileManager.default.temporaryDirectory
+        let file = folder.appending(path: "xpnd-ghostty-\(getpid()).conf"), noTheme = folder.appending(path: "xpnd-no-theme").path
+        let text = settings.ghosttyConfig(dark: dark, themes: Set(themes), noTheme: noTheme)
         do {
+            // These two stay: every new surface loads its side again. With them gone it keeps the colors all the same.
+            for side in ["-light", "-dark"] { try Data().write(to: URL(filePath: noTheme + side)) }
             try text.write(to: file, atomically: true, encoding: .utf8)
         } catch {
             log.error("couldn't write the terminal config: \(error.localizedDescription, privacy: .public)")
@@ -139,6 +178,17 @@ struct GhosttyPointer: @unchecked Sendable { let raw: UnsafeMutableRawPointer }
         switch action.tag {
         case GHOSTTY_ACTION_SHOW_CHILD_EXITED:
             onMain { GhosttyRuntime.shared.view(view.raw)?.childExited() }
+            return true
+        case GHOSTTY_ACTION_RELOAD_CONFIG:
+            // Answered at once: libghostty reports the new side to the program as soon as this returns.
+            guard Thread.isMainThread else { return false }
+            let pointer = GhosttyPointer(raw: surface)
+            MainActor.assumeIsolated { GhosttyRuntime.shared.reloadConfig(pointer.raw) }
+            return true
+        case GHOSTTY_ACTION_SECURE_INPUT:
+            // libghostty saw the terminal's echo go off for a line of input (sudo, ssh, passwd), or come back.
+            let on = action.action.secure_input == GHOSTTY_SECURE_INPUT_ON
+            onMain { GhosttyRuntime.shared.view(view.raw)?.readsPassword = on }
             return true
         case GHOSTTY_ACTION_MOUSE_SHAPE:
             let shape = action.action.mouse_shape

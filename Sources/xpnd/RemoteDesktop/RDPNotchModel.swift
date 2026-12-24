@@ -30,9 +30,6 @@ struct RDPConnectionInfo: Equatable {
     var latencyText: String { latencyMs.map { "\($0) ms" } ?? "—" }
     var subjectText: String { certificateSubject ?? "—" }
     var fingerprintText: String { certificateFingerprint ?? "—" }
-    var certificateNote: String? {
-        certificateSubject == nil || certificateFingerprint == nil ? "Verified by a certificate authority, or not yet accepted" : nil
-    }
 
     func connectedForText(at now: Date) -> String {
         guard let connectedSince else { return "—" }

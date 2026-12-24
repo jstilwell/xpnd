@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.23.0 - 12-24-2026
+
+### Added
+- At a password prompt in a built-in tab (ssh, or sudo on your Mac), other apps can't see what you type, as with Secure Keyboard Entry in Terminal. It ends with the prompt, or when you leave the tab.
+
+### Fixed
+- Importing connections no longer changes how your existing ones log in. A file's global or folder password went to every connection here without one, which turned off your SSH keys for them. Imported connections still get the login their file gave them.
+- The connection import preview shows every saved login a connection could use, for the server, its gateway, and sudo, and whether the file picked it or it's yours. A file could add a server to a folder with the same name as yours, where it got your saved password without a word.
+- Snippets and connections no longer stay paused after a file that couldn't be read is back as it was, such as one saved as UTF-16 and then as UTF-8 again, or a link whose Dropbox or iCloud folder is there again. Every save failed until you quit xpnd.
+- A snippet with `#{delay:}` stops if you switch to another app during the wait. The rest of its text, and any Return, went to whatever app was in front. If your snippet types a command that opens an app and then waits, open that app with `#{openApp:}` instead.
+- Saving a file opened from the Files drawer goes to the server it came from, over that tab's login. With two tabs of one connection it went through the selected one, which can be another machine behind the same name.
+- In the Files drawer, deleting, renaming, or opening one of two files whose names only look alike (an é typed as one character, or as an e with an accent) acts on the one you picked, not always the first. Uploads use the usual form, and find a file already there in the other one, so they no longer make such a twin.
+- A folder whose name ends in a space opens in the Files drawer.
+- An upload from the Files drawer that stops partway names every file that wasn't sent, not only the one it stopped at, and a file your Mac can't read is no longer blamed on the server.
+- Save as Root says why it failed, such as no sudo password set, instead of that the server isn't connected.
+- Remote desktop: copying a password on your Mac, or turning clipboard sync off, no longer empties what you copied in Windows.
+- Remote desktop: text that came from Windows can be copied on the Mac again after something else and pasted in Windows. It pasted the something else.
+- Remote desktop: closing one of two tabs of a connection, clearing the drop folders in Settings, or reconnecting quickly no longer breaks the `xpnd` drive in the tab that's open.
+- Importing `~/.ssh/config` keeps every IdentityFile of a host, not only the first, and connects by the host's own name when only that gives the same result as before: `ProxyJump none` under a general rule, `IdentityFile none`, or a `Host 10.*` entry that matches the address alone.
+- A connection whose port is set to 22 uses it even when `~/.ssh/config` sets another.
+- In a built-in terminal, ⌘← and ⌘→ go to the ends of the line, ⌥← and ⌥→ move by word, and ⌘⌫ clears the line, as in other Mac terminals.
+- Right-clicking in a built-in terminal shows Copy, Paste, and Select All, and the Edit menu's items work there. With "Copy selected text" on, a right-click used to replace the clipboard with the word under the pointer.
+- Programs that ask a built-in terminal whether it's light or dark get the right answer, and hear about a change. The answer was always light.
+- Built-in tabs you aren't looking at no longer draw, which saves power while something prints in them.
+- Restore Defaults in Settings → Appearance changes only what that pane shows. It also reset where shells start, opening a shell at launch, connecting in a new tab, and asking before closing.
+- Uploads, downloads, and saves in the Files drawer are much faster to a server far away: up to 2 MB is on its way at once, where each 32 KB used to wait for the server's answer.
+- Connecting to a remote desktop whose saved password is no longer in the macOS Keychain asks for the password, as it does for 1Password, instead of failing.
+- `snippets.yaml` and `connections.yaml` keep accents and other alphabets readable (é, not `\xE9`) the next time xpnd saves them. Emoji are still written as codes.
+- A key typed right after a connection's or folder's string stays in the app. It was deleted in the string's place, which left the string's first letter behind.
+- Quitting xpnd in the middle of an expansion puts your clipboard back.
+- Closing a tab while the Files drawer is uploading asks first, even with "Ask before closing a running tab" off: only part of the file would be on the server.
+- Using the Files drawer just as its idle connection closes no longer fails with an error.
+- Images pasted into a built-in terminal are deleted the next time xpnd opens, once they're a day old.
+- Remote desktop: connection info shows the certificate the server really presented. It showed the last one you accepted for that name, and nothing for a server a certificate authority vouches for.
+- Remote desktop: a server can no longer keep reading files you copied on your Mac after you turn clipboard sync off.
+- Renaming a file in the Files drawer to a name that's taken, or making a folder with one, says so instead of "The server said: Failure", and never replaces the other file.
+
 ## 0.22.1 - 12-15-2026
 
 ### Fixed

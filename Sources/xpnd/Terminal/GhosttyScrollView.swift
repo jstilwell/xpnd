@@ -131,7 +131,6 @@ import SwiftUI
     }
 }
 
-/// Looks like the tab's other banners (`TerminalWorkspace.uploadBanner`).
 private struct CopiedLabel: View {
     let text: String
 
@@ -140,10 +139,7 @@ private struct CopiedLabel: View {
             Image(systemName: "doc.on.clipboard").foregroundStyle(.secondary)
             Text(text).monospacedDigit()
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(radius: 2)
+        .bannerStyle()
         .padding(4) // room for the shadow
     }
 }

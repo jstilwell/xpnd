@@ -254,12 +254,9 @@ private struct RDPInfoPanel: View {
             }
             if let gateway = info.gatewayHost { fact("Gateway", gateway) }
             Divider().gridCellUnsizedAxes(.horizontal)
-            Text("Certificate (last accepted)").font(.headline).gridCellColumns(2)
+            Text("Certificate").font(.headline).gridCellColumns(2)
             fact("Subject", info.subjectText)
             fact("SHA-256", info.fingerprintText)
-            if let note = info.certificateNote {
-                Text(note).font(.caption).foregroundStyle(.secondary).gridCellColumns(2)
-            }
         }
         .textSelection(.enabled)
         .padding(12)

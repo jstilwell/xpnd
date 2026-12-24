@@ -9,6 +9,8 @@ enum SSHConfigImport {
         /// The literal names on its `Host` line: one connection each.
         let names: [String]
         var values: [String: String] = [:]
+        /// Every IdentityFile: ssh tries them all.
+        var keys: [String] = []
         /// Keywords xpnd doesn't map, as written, each once.
         var others: [String] = []
     }
@@ -47,19 +49,21 @@ enum SSHConfigImport {
                 sawInclude = true
             default:
                 guard let index = current else { continue }
-                guard wanted.contains(keyword) else {
+                // `ssh -i` can't say `none`, and drops a path with a % token: only the config can.
+                let sayable = keyword != "identityfile" || !(value.lowercased() == "none" || value.contains("%"))
+                guard wanted.contains(keyword), sayable else {
                     let written = String(line.prefix { !$0.isWhitespace && $0 != "=" })
                     if !blocks[index].others.contains(where: { $0.lowercased() == keyword }) { blocks[index].others.append(written) }
                     continue
                 }
                 // ssh keeps the first value it reads for an option.
-                guard blocks[index].values[keyword] == nil else { continue }
+                guard keyword == "identityfile" || blocks[index].values[keyword] == nil else { continue }
                 guard !value.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
                     notes.append("Skipped a \(display(keyword)) for \(blocks[index].names[0]): it has a control character.")
                     blocks[index].values[keyword] = ""
                     continue
                 }
-                blocks[index].values[keyword] = value
+                if keyword == "identityfile" { blocks[index].keys.append(value) } else { blocks[index].values[keyword] = value }
             }
         }
         if patterns > 0 {
@@ -77,32 +81,43 @@ enum SSHConfigImport {
                     notes.append("Skipped Port “\(text)” for \(name): it isn't a port number.")
                 }
             }
-            let jump = value("proxyjump").flatMap { $0.lowercased() == "none" ? nil : JumpHost.text($0) }
+            let refusesJump = value("proxyjump")?.lowercased() == "none"
+            let jump = refusesJump ? nil : value("proxyjump").map { JumpHost.text($0) }
             // ssh applies a Host block to the name typed, so with options xpnd can't carry it connects by the alias,
-            // and ssh reads the whole block (HostName included) itself. So too when another Host line covers the alias
-            // but not the address (`Host prod-*`, or the name again), or the HostName has tokens (`%h`) only ssh expands.
+            // and ssh reads the whole block (HostName included) itself. So too when another Host line covers the alias or
+            // the address but not both (`Host prod-*`, `Host 10.*`, or the name again), when one covers it and may set the
+            // jump this block turns off, or when the HostName has tokens (`%h`) only ssh expands.
             let hostName = value("hostname")
-            let patterned = hostLines.contains { $0.block != index && matches($0.names, name) && !matches($0.names, hostName ?? name) }
+            let patterned = hostLines.contains {
+                guard $0.block != index else { return false }
+                let alias = matches($0.names, name), address = matches($0.names, hostName ?? name)
+                return alias != address || (refusesJump && alias)
+            }
             let tokens = hostName?.contains("%") == true
             if !block.others.isEmpty {
                 let list = block.others.count == 1 ? block.others[0]
                     : block.others.dropLast().joined(separator: ", ") + " and " + block.others.last!
                 notes.append("\(name) connects as “\(name)”, so ssh also reads its \(list) from ~/.ssh/config.")
             } else if patterned {
-                notes.append("\(name) connects as “\(name)”, so ssh also applies the other Host entries that cover it.")
+                notes.append("\(name) connects as “\(name)”, so ssh applies the same Host entries to it as before.")
             } else if tokens {
                 notes.append("\(name) connects as “\(name)”, so ssh expands the % in its HostName.")
             }
             let byAlias = !block.others.isEmpty || patterned || tokens
             return Connection(name: name, host: byAlias ? name : hostName ?? name, port: port, username: value("user"),
-                              jumpHost: jump, sshOptions: value("identityfile").map { "-i " + ShellQuote.quote($0) } ?? "")
+                              jumpHost: jump, sshOptions: block.keys.map { "-i " + ShellQuote.quote($0) }.joined(separator: " "))
         }
         // A name on two Host lines is one host to ssh, which reads both blocks: its first block makes the connection.
         var seen = Set<String>()
         let parsed = blocks.enumerated().flatMap { index, block in
-            block.names.filter { seen.insert($0).inserted }.map { name in connection(name, block, index) }
+            block.names.filter { seen.insert($0).inserted }.map { name in
+                (connection(name, block, index), block.values["hostname"] ?? name)
+            }
         }
-        let connections = parsed.filter { !have.contains([$0.name, $0.host]) }
+        // By alias or by address: the same host may have been imported either way.
+        let connections = parsed.filter { new, hostName in
+            ![new.host, new.name, hostName].contains { have.contains([new.name, $0]) }
+        }.map(\.0)
         if parsed.count > connections.count {
             let n = parsed.count - connections.count
             notes.append("Skipped \(n == 1 ? "1 host" : "\(n) hosts") already in your connections.")

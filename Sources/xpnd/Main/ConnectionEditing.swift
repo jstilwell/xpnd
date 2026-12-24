@@ -1,4 +1,5 @@
 import Foundation
+import xpndRDP
 
 /// A field the sidebar's Rename and Set Activation… ask the Details editor to focus.
 enum EditorFocus: Hashable {
@@ -34,7 +35,7 @@ enum EditorRules {
 
     /// A password manager's item, or xpnd's own copied password.
     static func isConcealed(_ types: [String]) -> Bool {
-        types.contains { $0 == "org.nspasteboard.ConcealedType" || $0.hasPrefix(SecretClipboard.secretTypePrefix) }
+        !XPRDPClipboardFilter.shouldOfferPasteboardTypes(types) // one rule: what a remote desktop never sees
     }
 
     /// Where a drop between rows of a folder (or group) list lands when the dragged item can't sit
@@ -115,13 +116,13 @@ enum EditorRules {
         (1...).lazy.map { $0 == 1 ? base : "\(base) \($0)" }.first { !taken.contains($0) } ?? base
     }
 
-    /// The `port` to store: nil when empty or the type's default.
+    /// The `port` to store: nil when empty or the type's default. A typed 22 stays: ~/.ssh/config may set another.
     static func parsePort(_ text: String, type: ConnectionType) -> (port: Int?, problem: String?) {
         let text = text.trimmingCharacters(in: .whitespaces)
         if text.isEmpty { return (nil, nil) }
         guard let port = Int(text) else { return (nil, "The port must be a number.") }
         guard (1...65535).contains(port) else { return (nil, "The port must be between 1 and 65535.") }
-        return (port == type.defaultPort ? nil : port, nil)
+        return (port == type.defaultPort && type != .ssh ? nil : port, nil)
     }
 
     /// "1 connection", "2 connections".

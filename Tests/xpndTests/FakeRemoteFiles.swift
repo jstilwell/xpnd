@@ -9,6 +9,8 @@ import Foundation
     var denied: Set<String> = []
     /// Thrown by that operation ("stat", "list", ...) after the checks above.
     var failures: [String: SFTPError] = [:]
+    /// What `list` answers instead of `files`, which can't hold two names that only look alike.
+    var listing: [SFTPEntry]?
     /// `overwrite` truncates the file, as the OPEN does, then fails mid-write with `.incompleteWrite` of this message.
     var failWrite: String?
     /// Runs as `overwrite` starts: an editor saving again while the upload is under way.
@@ -48,7 +50,9 @@ import Foundation
     }
 
     private func existing(_ path: String) throws(SFTPError) -> (Data, SFTPAttributes) {
-        guard let entry = files[path] else { throw .status(code: SFTPStatus.noSuchFile, message: "No such file") }
+        // By bytes, as Linux does: to Swift an é in one character equals an e with an accent.
+        guard let entry = files.first(where: { $0.key.utf8.elementsEqual(path.utf8) })?.value
+        else { throw .status(code: SFTPStatus.noSuchFile, message: "No such file") }
         return entry
     }
 
@@ -70,6 +74,7 @@ import Foundation
     func list(_ path: String) async throws(SFTPError) -> [SFTPEntry] {
         try check("list", path)
         try? await Task.sleep(for: listDelay)
+        if let listing { return listing }
         return try entries(path)
     }
 
@@ -95,7 +100,7 @@ import Foundation
         try check("download", path)
         let (data, attrs) = try existing(path)
         guard FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-            throw .status(code: SFTPStatus.failure, message: "cannot create local file")
+            throw .local("Couldn't save a copy on this Mac.")
         }
         return attrs
     }
@@ -116,7 +121,7 @@ import Foundation
 
     func create(_ path: String, from url: URL) async throws(SFTPError) {
         try check("create", path)
-        guard let data = try? Data(contentsOf: url) else { throw .status(code: SFTPStatus.failure, message: "cannot read local file") }
+        guard let data = try? Data(contentsOf: url) else { throw .local("Couldn't read that file on this Mac.") }
         write(path, data)
     }
 
@@ -144,5 +149,4 @@ import Foundation
         files[path] = nil
     }
 
-    func close() async { calls.append("close") }
 }

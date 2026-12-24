@@ -52,6 +52,34 @@ import Testing
         #expect(try ShellQuote.split(c.sshOptions) == ["-i", "~/.ssh/my key"])
     }
 
+    /// ssh tries every IdentityFile a host lists, where other options keep the first.
+    @Test func everyIdentityFileIsKept() throws {
+        let c = try #require(connections("Host a\n  IdentityFile ~/.ssh/old\n  IdentityFile ~/.ssh/new\n").first)
+        #expect(try ShellQuote.split(c.sshOptions) == ["-i", "~/.ssh/old", "-i", "~/.ssh/new"])
+    }
+
+    /// `ssh -i none` and `-i %d/key` warn and use the default keys instead (checked with `ssh -G`).
+    @Test(arguments: ["none", "%d/.ssh/key"])
+    func anIdentityFileOnlyTheConfigCanSayKeepsTheAlias(file: String) throws {
+        let result = SSHConfigImport.parse("Host a\n  HostName 10.0.0.5\n  IdentityFile \(file)\n")
+        let c = try #require(result.library.allConnections.first)
+        #expect(c.host == "a" && c.sshOptions.isEmpty)
+        #expect(result.notes == ["a connects as “a”, so ssh also reads its IdentityFile from ~/.ssh/config."])
+    }
+
+    /// `ssh 10.0.0.5` would take the bastion from `Host *`, which this host turns off for itself.
+    @Test func noJumpUnderAGeneralJumpKeepsTheAlias() throws {
+        let result = SSHConfigImport.parse("Host web\n  HostName 10.0.0.5\n  ProxyJump none\nHost *\n  ProxyJump bastion\n")
+        #expect(try #require(result.library.allConnections.first).host == "web")
+        #expect(result.notes.contains("web connects as “web”, so ssh applies the same Host entries to it as before."))
+        #expect(connections("Host web\n  HostName 10.0.0.5\n  ProxyJump none\n").first?.host == "10.0.0.5")
+    }
+
+    /// `ssh web` never reads `Host 10.*`, but `ssh 10.0.0.5` would log in as root.
+    @Test func aPatternThatCoversOnlyTheAddressKeepsTheAlias() throws {
+        #expect(connections("Host web\n  HostName 10.0.0.5\nHost 10.*\n  User root\n").first?.host == "web")
+    }
+
     @Test func proxyJumpBecomesATextJumpHost() {
         let list = connections("Host a\n  ProxyJump bastion\nHost b\n  ProxyJump none\n")
         #expect(list.first?.jumpHost == .text("bastion"))
@@ -72,6 +100,16 @@ import Testing
 
     @Test func nothingToImport() {
         #expect(SSHConfigImport.parse("# only comments\n").library.allConnections.isEmpty)
+    }
+
+    /// Imported by address before, by alias now (another entry covers the address), or the other way round.
+    @Test func hostsImportedAnEarlierWayAreSkipped() {
+        let config = "Host web\n  HostName 10.0.0.5\nHost 10.*\n  User ops\nHost db\n  HostName db.example\n"
+        let existing = ConnectionLibrary(folders: [ConnectionFolder(name: "prod", connections: [
+            Connection(name: "web", host: "10.0.0.5"), Connection(name: "db", host: "db")])])
+        let result = SSHConfigImport.parse(config, existing: existing)
+        #expect(result.library.allConnections.isEmpty)
+        #expect(result.notes.contains("Skipped 2 hosts already in your connections."))
     }
 
     @Test func hostsAlreadyThereAreSkipped() {
@@ -110,7 +148,7 @@ import Testing
         """)
         let hosts = result.library.allConnections.map(\.host)
         #expect(hosts == ["prod-web", "10.1.2.4"]) // `Host *` covers the address too; `!prod-db` leaves it out
-        #expect(result.notes.contains("prod-web connects as “prod-web”, so ssh also applies the other Host entries that cover it."))
+        #expect(result.notes.contains("prod-web connects as “prod-web”, so ssh applies the same Host entries to it as before."))
     }
 
     /// `ssh db.corp` logs in as admin: the pattern shares its line with a name, and still counts.

@@ -95,7 +95,7 @@ extension TerminalSessions {
         let root = claudeRoot
         session.pastSessionsLoad = Task { [weak self, weak session] in
             let list = await Task.detached { ClaudeSessions.list(folder: folder, root: root, isAlive: ClaudeSessions.isAlive) }.value
-            guard let self, let session, !Task.isCancelled, session.pastSessionsFolder == folder else { return }
+            guard self != nil, let session, !Task.isCancelled, session.pastSessionsFolder == folder else { return }
             session.pastSessions = list
             if opens(list.count) {
                 session.pastSessionsShown = true

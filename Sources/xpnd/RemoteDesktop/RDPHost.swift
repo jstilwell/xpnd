@@ -127,7 +127,7 @@ extension XPRDPSession: RDPSessionControlling {}
         ensureDropFolder()
     }
 
-    /// In FreeRDP 3.33 a gateway refuses only with ACCESS_DENIED (rdg.c, rpc_client.c, wst.c); a logon failure or
+    /// In FreeRDP 3.34.1 a gateway refuses only with ACCESS_DENIED (rdg.c, rpc_client.c, wst.c); a logon failure or
     /// wrong password comes from the server's NLA, so a gateway password of its own was fine and stays. With the same
     /// credentials, FreeRDP would copy the gateway's back to the login, so it goes too.
     static func gatewayMayHaveRefused(_ error: String?, sameCredentials: Bool) -> Bool {

@@ -40,6 +40,18 @@ import Testing
         #expect(try Data(contentsOf: url).prefix(4) == Data([0x89, 0x50, 0x4E, 0x47]))
     }
 
+    @Test func onlyImagesOverADayOldAreRemoved() throws {
+        let dir = try folder(), fm = FileManager.default
+        defer { try? fm.removeItem(at: dir) }
+        for (name, hours) in [("xpnd-image-0A1B2C3D.png", 25.0), ("xpnd-image-4E5F6071.png", 23), ("mine.png", 99), ("xpnd-image-notes.txt", 99)] {
+            let file = dir.appending(path: name)
+            try Data([1]).write(to: file)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -hours * 3600)], ofItemAtPath: file.path)
+        }
+        PastedImage.cleanUp(in: dir, now: Date())
+        #expect(try fm.contentsOfDirectory(atPath: dir.path).sorted() == ["mine.png", "xpnd-image-4E5F6071.png", "xpnd-image-notes.txt"])
+    }
+
     @Test func textAloneIsNoImage() throws {
         let pb = board(), dir = try folder()
         defer { try? FileManager.default.removeItem(at: dir) }

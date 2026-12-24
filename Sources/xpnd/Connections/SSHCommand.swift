@@ -78,7 +78,8 @@ enum SSHCommandBuilder {
         for connection: Connection, visited: Set<Connection.ID>, _ library: ConnectionLibrary, _ keysDirectory: URL
     ) throws(SSHCommandError) -> [String] {
         var arguments: [String] = []
-        if connection.effectivePort != ConnectionType.ssh.defaultPort { arguments += ["-p", String(connection.effectivePort)] }
+        // Port 22 too: ~/.ssh/config may set another for this host.
+        if let port = connection.port { arguments += ["-p", String(port)] }
         switch connection.jumpHost {
         case .text(let text): arguments += ["-J", text]
         case .connection(let id): arguments += ["-o", "ProxyCommand=" + (try proxyCommand(id, visited: visited, library, keysDirectory))]

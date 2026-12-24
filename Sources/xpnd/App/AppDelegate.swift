@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// The HUD said Secure Keyboard Entry is hiding typing; cleared on each app switch, so once per visit.
     private var warnedSecureInput = false
     private var tap: KeyEventTap!
+    private var sender: CGEventKeystrokeSender!
     private var picker: PickerPanel!
     private let pickerHotKey = GlobalShortcut()
     private var launcher: ConnectionLauncherPanel!
@@ -54,9 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         connections.startWatching()
         let policy = AppSettings.shared.remoteDesktop.dropFolderCleanup
         Task { await RDPDropFolder.applyLaunchCleanupInTurn(policy: policy, now: Date()) }
-        Task.detached(priority: .utility) { EditFolder.cleanUp(root: EditFolder.root(), now: Date()) }
+        Task.detached(priority: .utility) {
+            EditFolder.cleanUp(root: EditFolder.root(), now: Date())
+            PastedImage.cleanUp(now: Date())
+        }
         let store = store, hud = hud
         let sender = CGEventKeystrokeSender(focusedSessionKind: { [weak self] in self?.mainWindow?.focusedSessionKind })
+        self.sender = sender
         service = makeConnectionService(sender: sender)
         engine = ExpansionEngine(
             store: store, connections: connections, player: Player(sender: sender, actions: ActionRunner()),
@@ -108,6 +113,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self?.warnedSecureInput = false
                 // xpnd itself comes forward for a snippet's form; any other app ends the expansion.
                 if pid != ProcessInfo.processInfo.processIdentifier { self?.engine.cancelEvaluation() }
+                self?.store.retryIfBroken()
+                self?.connections.retryIfBroken()
             }
         }
 
@@ -149,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationWillTerminate(_ notification: Notification) {
         tap.stop()
+        sender.restoreClipboard() // mid-paste; before the next line, since what comes back may be a copied password
         SecretClipboard.clearIfOwned()
     }
 

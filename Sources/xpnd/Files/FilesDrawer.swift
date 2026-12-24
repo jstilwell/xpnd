@@ -50,7 +50,7 @@ private struct FilesList: View {
     let connectionName: String
     let editing: RemoteEditing
     @State private var typedPath = ""
-    @State private var selection: Set<String> = []
+    @State private var selection: Set<FilesDrawerModel.Row.ID> = []
 
     private var window: NSWindow? { session.host.view.window }
 
@@ -79,7 +79,7 @@ private struct FilesList: View {
             HStack(spacing: 4) {
                 TextField("Folder", text: $typedPath)
                     .textFieldStyle(.roundedBorder)
-                    .onSubmit { Task { await model.go(to: typedPath) } }
+                    .onSubmit { Task { await model.go(typed: typedPath) } }
                     .accessibilityLabel("Folder on the server")
                 if model.loading { ProgressView().controlSize(.small) }
             }
@@ -118,7 +118,7 @@ private struct FilesList: View {
             }
         }
         .listStyle(.inset)
-        .contextMenu(forSelectionType: String.self) { ids in
+        .contextMenu(forSelectionType: FilesDrawerModel.Row.ID.self) { ids in
             menu(ids.count == 1 ? model.rows.first { $0.id == ids.first } : nil)
         } primaryAction: { ids in
             if ids.count == 1, let row = model.rows.first(where: { $0.id == ids.first }) { activate(row) }
@@ -151,7 +151,7 @@ private struct FilesList: View {
             }
             Button("Copy Path") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(row.id, forType: .string)
+                NSPasteboard.general.setString(row.path, forType: .string)
             }
             Divider()
             Button("Rename…") { rename(row) }.disabled(!row.isUsable)
@@ -169,14 +169,14 @@ private struct FilesList: View {
     private func activate(_ row: FilesDrawerModel.Row) {
         guard row.isUsable else { return }
         if row.entry.attributes.isDirectory {
-            Task { await model.go(to: row.id) }
+            Task { await model.go(to: row.path) }
         } else if row.entry.attributes.isFile {
             open(row, editor: AppSettings.shared.files.editor(for: row.entry.name))
         }
     }
 
     private func open(_ row: FilesDrawerModel.Row, editor: String?) {
-        guard row.isUsable else { return }
+        guard row.isUsable, let socket = session.filesSocket else { return }
         let asRoot = model.asRoot
         Task {
             if FilesDrawerModel.needsSizeWarning(row.entry.attributes) {
@@ -189,7 +189,7 @@ private struct FilesList: View {
                 guard await ask(alert, in: window) == .alertFirstButtonReturn else { return }
             }
             do throws(SFTPError) {
-                try await editing.open(row.id, connectionID: connectionID, connectionName: connectionName, asRoot: asRoot, editor: editor)
+                try await editing.open(row.path, over: socket, connectionID: connectionID, connectionName: connectionName, asRoot: asRoot, editor: editor)
             } catch {
                 model.problem = FilesDrawerModel.text(error, missing: "That file is gone.")
             }
@@ -274,8 +274,8 @@ private struct FilesList: View {
     /// Where New Folder, an upload or a drop on `row` goes: into a folder row, else beside the row's file.
     private func folder(for row: FilesDrawerModel.Row?) -> String {
         guard let row else { return model.path }
-        if row.isUsable, row.entry.attributes.isDirectory { return row.id }
-        return FilesDrawerModel.parent(of: row.id)
+        if row.isUsable, row.entry.attributes.isDirectory { return row.path }
+        return FilesDrawerModel.parent(of: row.path)
     }
 
     private func askName(_ message: String, initial: String, button: String) async -> String? {

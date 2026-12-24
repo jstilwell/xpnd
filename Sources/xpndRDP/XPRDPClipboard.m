@@ -28,7 +28,6 @@ static UINT XPServerFormatDataResponse(CliprdrClientContext *, const CLIPRDR_FOR
     CliprdrFileContext *_file;
     CliprdrClientContext *_cliprdr;  // while attached
     BOOL _sync;                      // MonitorReady seen: the server takes format lists
-    BOOL _firstList;                 // the next list is the one FreeRDP sends even when empty
     NSUInteger _listsInFlight;       // format lists on the wire with no response yet
     void (^_Nullable _offerDone)(BOOL);  // the file offer waiting for its response; always the newest list
     NSUInteger _offerNumber;         // bumped by each offer, so an old timeout finds a newer one alone
@@ -108,6 +107,9 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
     // Sets cliprdr->custom to the file context, and the lock, unlock and FileContents callbacks.
     const BOOL ok = _clip && _fileClip && _file && cliprdr_file_context_init(_file, cliprdr);
     if (ok) {
+        // Locked files outlive cliprdr_file_context_clear, so a server that locked them could read on with sync off. xpnd
+        // never offers locking, but FreeRDP lets a server that announces its capabilities twice turn it on.
+        cliprdr->ServerLockClipboardData = NULL;
         cliprdr->MonitorReady = XPMonitorReady;
         cliprdr->ServerCapabilities = XPServerCapabilities;
         cliprdr->ServerFormatList = XPServerFormatList;
@@ -146,17 +148,20 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
         });
 }
 
+/// The text as winpr's source for every text format it can make; NO for text with no UTF-8 form (half a surrogate pair).
+static BOOL XPSetText(wClipboard *clip, NSString *text) {
+    const char *utf8 = text.UTF8String;
+    return utf8 && ClipboardSetData(clip, ClipboardRegisterFormat(clip, XPMimeText), utf8, (UINT32)strlen(utf8) + 1);
+}
+
 /// Lock held, attached and in sync. `_text` as every text format winpr converts it to, and the files.
 /// Whatever this announces takes the place of a file offer still waiting, so that offer has failed.
 - (UINT)sendFormatList {
     [self finishOffer:NO];
     _serverListed = NO;
     UINT32 *ids = NULL, count = 0;
-    if (_text) {
-        const char *utf8 = _text.UTF8String;
-        if (ClipboardSetData(_clip, ClipboardRegisterFormat(_clip, XPMimeText), utf8, (UINT32)strlen(utf8) + 1))
-            count = ClipboardGetFormatIds(_clip, &ids);
-    }
+    if (_text && XPSetText(_clip, _text))
+        count = ClipboardGetFormatIds(_clip, &ids);
     CLIPRDR_FORMAT *formats = calloc(count + 1, sizeof(CLIPRDR_FORMAT));
     if (!formats) {
         free(ids);
@@ -179,12 +184,8 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
     UINT rc = cliprdr_file_context_notify_new_client_format_list(_file);
     if (rc == CHANNEL_RC_OK)
         rc = _cliprdr->ClientFormatList(_cliprdr, &list);
-    // cliprdr_client_format_list says OK but drops an empty list after the first: no response will come for it.
-    // shortcut: so Windows keeps its old list and offers a Paste that fails, with nothing sent; try a one-format
-    // placeholder list if a stale Paste bothers anyone.
-    if (rc == CHANNEL_RC_OK && (n || _firstList))
-        _listsInFlight++;
-    _firstList = NO;
+    if (rc == CHANNEL_RC_OK)
+        _listsInFlight++;  // an empty list too: FreeRDP sends it since 3.34, and Windows answers
     ClipboardEmpty(_clip);
     free(formats);
     free(ids);
@@ -205,7 +206,6 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
     UINT rc = cliprdr->ClientCapabilities(cliprdr, &capabilities);
     if (rc == CHANNEL_RC_OK && _cliprdr == cliprdr) {
         _sync = YES;
-        _firstList = YES;
         rc = [self sendFormatList];
     }
     [_lock unlock];
@@ -318,8 +318,7 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
     if (formatId == ClipboardRegisterFormat(_clip, XPFileGroupDescriptorW)) {
         uriList = _uriList;
     } else if (_text) {
-        const char *utf8 = _text.UTF8String;
-        if (ClipboardSetData(_clip, ClipboardRegisterFormat(_clip, XPMimeText), utf8, (UINT32)strlen(utf8) + 1))
+        if (XPSetText(_clip, _text))
             data = ClipboardGetData(_clip, formatId, &size);
         ClipboardEmpty(_clip);
     }
@@ -411,15 +410,14 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
     const BOOL changed = enabled != _enabled;
     _enabled = enabled;
     if (changed && !enabled) {
+        const BOOL offered = _text || _uriList;
         _text = nil;
         _uriList = nil;
         _requestedFormatId = 0;  // a reply still on its way stays off the Mac pasteboard
-        // shortcut: local_stream_discard skips locked streams and a Lock PDU isn't capability-checked, so a hostile
-        // server that sent Lock first may keep reading files already offered; upgrade by failing FileContents
-        // requests here while disabled if offers to untrusted servers matter.
         if (_file)
             (void)cliprdr_file_context_clear(_file);
-        if (_cliprdr && _sync)
+        // An empty list empties Windows' clipboard: right for the Mac's own offer, wrong for what Windows copied.
+        if (offered && _cliprdr && _sync)
             (void)[self sendFormatList];
     }
     [_lock unlock];
@@ -477,11 +475,12 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
     // last offer, and its richer copy (Excel cells...) if it is the text Windows gave the Mac.
     const BOOL sameOffer = (text || uriList) && !_serverListed && (text == _text || [text isEqualToString:_text]) &&
                            (uriList == _uriList || [uriList isEqualToData:_uriList]);
-    const BOOL fromServer = text && !uriList && [text isEqualToString:_writtenText];
+    const BOOL fromServer = _serverListed && text && !uriList && [text isEqualToString:_writtenText];
     if (sameOffer || fromServer) {
         [_lock unlock];
         return;
     }
+    const BOOL offered = _text || _uriList;  // never while Windows holds a copy of its own: its list ends the offer
     _text = [text copy];
     _uriList = [uriList copy];
     _requestedFormatId = 0;  // copied on the Mac since: a server reply still on its way mustn't overwrite it
@@ -489,7 +488,7 @@ static XPRDPClipboard *_Nullable XPClipboardFor(CliprdrClientContext *cliprdr) {
     // FileGroupDescriptorW request replaces them. With nothing on offer (a concealed copy), none can be read.
     if (_file && !_text && !_uriList)
         (void)cliprdr_file_context_clear(_file);
-    if (_cliprdr && _sync)
+    if ((offered || _text || _uriList) && _cliprdr && _sync)
         (void)[self sendFormatList];
     [_lock unlock];
 }
@@ -500,11 +499,8 @@ static UINT XPTestCapabilities(CliprdrClientContext *cliprdr, const CLIPRDR_CAPA
     return CHANNEL_RC_OK;
 }
 
-/// As cliprdr_client_format_list: an empty list after the first is dropped.
 static UINT XPTestFormatList(CliprdrClientContext *cliprdr, const CLIPRDR_FORMAT_LIST *list) {
-    XPRDPClipboard *c = XPClipboardFor(cliprdr);
-    if (list->numFormats || !c->_testListsOnWire)
-        c->_testListsOnWire++;
+    XPClipboardFor(cliprdr)->_testListsOnWire++;
     return CHANNEL_RC_OK;
 }
 
@@ -529,6 +525,10 @@ static UINT XPTestFormatDataRequest(CliprdrClientContext *cliprdr, const CLIPRDR
     CliprdrClientContext *cliprdr = _cliprdr;
     [self detachChannel:cliprdr];
     free(cliprdr);
+}
+
+- (BOOL)testServerMayLock {
+    return _cliprdr->ServerLockClipboardData != NULL;
 }
 
 - (void)testServerReady {
