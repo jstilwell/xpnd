@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+- Google Antigravity CLI (`agy`) support: tabs running `agy` show the folder name and Antigravity's app icon (when installed), appear in the sidebar's Agents list with status, notifications, and sounds, and folders with Antigravity sessions appear in the past sessions panel (`agy --resume` and `agy --continue`, plus Trash). When a folder has both Claude Code and Antigravity sessions, the panel lets you switch between them.
+
 ## 0.23.0 - 12-24-2026
 
 ### Added

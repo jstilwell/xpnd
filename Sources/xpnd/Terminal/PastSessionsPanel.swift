@@ -1,24 +1,48 @@
 import SwiftUI
 
-/// A shell tab's past Claude Code sessions for the folder it's in, floating over the terminal's right edge: Continue
+/// A shell tab's past agent sessions for the folder it's in, floating over the terminal's right edge: Continue
 /// latest, a row per session that resumes it, and the trash. Typing stays with the shell: nothing here takes focus.
 struct PastSessionsPanel: View {
     let session: TerminalSession
     let sessions: TerminalSessions
+    @State private var selectedAgent: PastSessionAgent?
     @State private var clearing = false
 
     static let width = 280.0
 
-    private var resumable: [PastSession] { session.pastSessions.filter { !$0.isOpen } }
+    /// The agents with sessions in this folder, most recently used first.
+    static func agents(in pastSessions: [PastSession]) -> [PastSessionAgent] {
+        var seen: [PastSessionAgent] = []
+        for item in pastSessions where !seen.contains(item.agent) {
+            seen.append(item.agent)
+        }
+        return seen
+    }
+
+    private var presentAgents: [PastSessionAgent] { Self.agents(in: session.pastSessions) }
+
+    private var activeAgent: PastSessionAgent {
+        if let selectedAgent, presentAgents.contains(selectedAgent) { return selectedAgent }
+        return presentAgents.first ?? .claude
+    }
+
+    private var shownSessions: [PastSession] {
+        session.pastSessions.filter { $0.agent == activeAgent }
+    }
+
+    private var resumable: [PastSession] { shownSessions.filter { !$0.isOpen } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            if presentAgents.count > 1 {
+                agentPicker
+            }
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     continueLatest
-                    ForEach(session.pastSessions) { row($0) }
+                    ForEach(shownSessions) { row($0) }
                 }
                 .padding(6)
             }
@@ -30,11 +54,12 @@ struct PastSessionsPanel: View {
                     .padding(10)
             }
         }
+        .onChange(of: session.pastSessionsFolder) { selectedAgent = nil }
         .confirmationDialog(Self.clearQuestion(count: resumable.count, folder: session.pastSessionsFolder ?? ""),
                             isPresented: $clearing) {
-            Button("Move to Trash", role: .destructive) { sessions.trashAllPastSessions(in: session) }
+            Button("Move to Trash", role: .destructive) { sessions.trashAllPastSessions(for: activeAgent, in: session) }
         } message: {
-            Text("Claude Code won't offer them any more. You can put them back from the Trash.")
+            Text("\(activeAgent.displayName) won't offer them any more. You can put them back from the Trash.")
         }
     }
 
@@ -45,9 +70,11 @@ struct PastSessionsPanel: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            AgentIcon(agent: "claude")
+            if presentAgents.count == 1 {
+                AgentIcon(agent: activeAgent.program)
+            }
             VStack(alignment: .leading, spacing: 0) {
-                Text("Claude Code").font(.headline)
+                Text(presentAgents.count > 1 ? "Past Sessions" : activeAgent.displayName).font(.headline)
                 Text(session.pastSessionsFolder.map { TerminalSessions.folderName(URL(filePath: $0)) } ?? "")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
@@ -63,9 +90,36 @@ struct PastSessionsPanel: View {
         .padding(10)
     }
 
-    /// `claude --continue` picks the newest, which mustn't be one already open.
+    /// Switches between agents when the folder has sessions from more than one, without taking keyboard focus.
+    private var agentPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(presentAgents, id: \.self) { agent in
+                let isSelected = agent == activeAgent
+                let count = session.pastSessions.filter { $0.agent == agent }.count
+                Button { selectedAgent = agent } label: {
+                    HStack(spacing: 4) {
+                        AgentIcon(agent: agent.program).scaleEffect(0.85)
+                        Text(agent.displayName).font(.callout).lineLimit(1)
+                        Text("\(count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4).padding(.horizontal, 4)
+                    .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.2)) : AnyShapeStyle(.clear),
+                                in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HoverButtonStyle())
+                .focusable(false)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
+    }
+
+    /// `--continue` picks the newest, which mustn't be one already open.
     private var continueLatest: some View {
-        Button { sessions.resume(nil, in: session) } label: {
+        Button { sessions.resume(nil, agent: activeAgent, in: session) } label: {
             Label("Continue latest", systemImage: "play.fill")
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 6).padding(.horizontal, 8)
@@ -73,13 +127,13 @@ struct PastSessionsPanel: View {
         }
         .buttonStyle(HoverButtonStyle())
         .focusable(false)
-        .disabled(session.pastSessions.first?.isOpen ?? true)
-        .help("Type claude --continue in this tab")
+        .disabled(shownSessions.first?.isOpen ?? true)
+        .help("Type \(activeAgent.continueCommand) in this tab")
     }
 
     private func row(_ past: PastSession) -> some View {
         HStack(spacing: 4) {
-            Button { sessions.resume(past.id, in: session) } label: {
+            Button { sessions.resume(past.id, agent: past.agent, in: session) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(past.title ?? "Untitled session").lineLimit(2)
                         .foregroundStyle(past.title == nil ? .secondary : .primary)
@@ -93,7 +147,7 @@ struct PastSessionsPanel: View {
             .buttonStyle(HoverButtonStyle())
             .focusable(false)
             .disabled(past.isOpen)
-            .help(past.isOpen ? "Open now in a terminal" : "Type claude --resume in this tab")
+            .help(past.isOpen ? "Open now in a terminal" : "Type \(past.agent.resumeVerb) in this tab")
             if past.isOpen {
                 Text("Open").font(.caption).foregroundStyle(.secondary).padding(.trailing, 8)
             } else {

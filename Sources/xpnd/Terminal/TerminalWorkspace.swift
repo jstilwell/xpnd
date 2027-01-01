@@ -405,17 +405,24 @@ struct TerminalWorkspace: View {
                         }
                         if AppSettings.shared.pastSessions != .off, !session.pastSessions.isEmpty {
                             let count = session.pastSessions.count
+                            let agents = PastSessionsPanel.agents(in: session.pastSessions)
                             Button {
                                 sessions.showPastSessions(!session.pastSessionsShown, in: session)
                             } label: {
                                 HStack(spacing: 3) {
-                                    AgentIcon(agent: "claude").scaleEffect(0.8)
+                                    ForEach(agents, id: \.self) { agent in
+                                        AgentIcon(agent: agent.program).scaleEffect(0.8)
+                                    }
                                     Text("\(count)").monospacedDigit()
                                 }
                                 .padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
-                            .help(session.pastSessionsShown ? "Hide Past Sessions" : "Past Claude Code sessions in this folder")
+                            .help(session.pastSessionsShown
+                                  ? "Hide Past Sessions"
+                                  : agents.count == 1
+                                      ? "Past \(agents[0].displayName) sessions in this folder"
+                                      : "Past sessions in this folder")
                             .accessibilityLabel(count == 1 ? "1 past session" : "\(count) past sessions")
                         }
                         if session.offersFiles {
