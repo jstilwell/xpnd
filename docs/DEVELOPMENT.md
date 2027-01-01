@@ -163,12 +163,13 @@ heavier, glow-free version for 16 and 32 pt. The menu bar symbol is drawn in `Me
   sidebar's Agents list; `AgentNotifier` posts and withdraws the notification, and
   `tabToSwitchTo` is the optional switch (never within `typingPause` of a key, from the controller's key-down clock).
   Past sessions (`PastSessions.swift`): after `follow`, `TerminalSessions.followPastSessions` gives each local shell at
-  its prompt its folder's Claude Code sessions, read off the main thread by `ClaudeSessions` (Claude Code's private
-  files in `~/.claude`: see CLAUDE.md) when the folder changes; `PastSessionsRule` decides when the selected tab's
-  panel opens by itself and when a key or click (`TerminalHost.lastClick`) hides it, per `AppSettings.pastSessions`.
-  `PastSessionsPanel` floats over the terminal's right edge (`edgePanel`, or `HoverEdge` trailing in mouse-over mode);
-  a row types `ClaudeSessions.command` through `run` without installing a socket, and the trash goes through
-  `FileManager.trashItem`.
+  its prompt its folder's Claude Code and Antigravity CLI sessions, read off the main thread by `ClaudeSessions`
+  (`~/.claude`) and `AntigravitySessions` (`~/.gemini/antigravity-cli`: see CLAUDE.md) when the folder changes;
+  `PastSessionsRule` decides when the selected tab's panel opens by itself and when a key or click
+  (`TerminalHost.lastClick`) hides it, per `AppSettings.pastSessions`. `PastSessionsPanel` floats over the terminal's
+  right edge (`edgePanel`, or `HoverEdge` trailing in mouse-over mode) and switches between agents when a folder has
+  more than one; a row types `PastSessionAgent.command` through `run` without installing a socket, and the trash goes
+  through `FileManager.trashItem`.
   The sidebar's sections (`SidebarSection`: Terminals, Agents, Connections, Snippets) show in
   `AppSettings.sidebarSections`' order, changed by dropping one heading on another (a heading drags as its own type, never as text: see `SidebarSection`). A heading is its section's first
   row, not the `Section`'s header, which gets the system's show/hide toggle on mouse-over. With

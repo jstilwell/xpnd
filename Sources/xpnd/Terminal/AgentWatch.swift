@@ -72,12 +72,15 @@ struct AgentWatch: Equatable, Sendable {
 
     // MARK: Which tabs hold an agent
 
-    /// Agents by the name they run under (`GhosttyTerminalHost.programName`). Only `claude` is checked on a real
-    /// install; one that shows as `node` or `python` is watched from the tab's menu instead.
-    static let programs: Set<String> = ["claude", "codex", "gemini", "opencode", "aider", "amp", "goose"]
+    /// Agents by the name they run under (`GhosttyTerminalHost.programName`). `claude` and `agy` are checked on real
+    /// installs; one that shows as `node` or `python` is watched from the tab's menu instead.
+    static let programs: Set<String> = ["claude", "agy", "codex", "gemini", "opencode", "aider", "amp", "goose"]
 
     /// The Mac app whose icon stands for an agent, by bundle id: the user's own copy, so no logo ships with xpnd.
-    static let apps = ["claude": "com.anthropic.claudefordesktop"]
+    static let apps = [
+        "claude": "com.anthropic.claudefordesktop",
+        "agy": "com.google.antigravity",
+    ]
 
     /// The agent in a tab: its program on this Mac, else (`titleCounts`: something runs in the tab that could be
     /// showing a server's agent) the one whose title this is.

@@ -273,8 +273,10 @@ extension TerminalHost {
     private let makeHost: @MainActor (TabRequest) -> any TerminalHost
     private(set) var sessions: [TerminalSession] = []
     var selected: TerminalSession.ID?
-    /// Where Claude Code keeps its sessions, and how one goes to the Trash; tests use their own.
+    /// Where agents keep their sessions, and how one goes to the Trash; tests use their own.
     @ObservationIgnored var claudeRoot = ClaudeSessions.root
+    @ObservationIgnored var antigravityRoot = AntigravitySessions.root
+    @ObservationIgnored var isAntigravityOpen: @Sendable (URL, UUID) -> Bool = AntigravitySessions.isOpen
     @ObservationIgnored var trashItem: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
 
     /// The live tabs closing the window or quitting asks about; a shell at its prompt goes quietly.

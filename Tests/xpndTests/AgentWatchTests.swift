@@ -109,7 +109,9 @@ import Testing
 
     @Test func agentsByProgramAndByClaudesTitle() {
         #expect(AgentWatch.agent(program: "claude", title: nil, titleCounts: true) == "claude")
+        #expect(AgentWatch.agent(program: "agy", title: nil, titleCounts: true) == "agy")
         #expect(AgentWatch.agent(program: "codex", title: nil, titleCounts: true) == "codex")
+        #expect(AgentWatch.apps["agy"] == "com.google.antigravity")
         #expect(AgentWatch.agent(program: "vim", title: "notes.txt", titleCounts: true) == nil)
         // Over SSH the program is ssh (or unknown): Claude Code's title gives it away.
         #expect(AgentWatch.agent(program: "ssh", title: "◐ Fix the login", titleCounts: true) == "claude")

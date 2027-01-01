@@ -1,4 +1,6 @@
 import AppKit
+import os
+import SQLite3
 import Testing
 @testable import xpnd
 
@@ -72,6 +74,8 @@ import Testing
             log.all.append(host)
             return host
         }
+        // Keep unit tests isolated from the host Mac's real ~/.gemini/antigravity-cli.
+        sessions.antigravityRoot = FileManager.default.temporaryDirectory.appending(path: "no-agy-\(UUID().uuidString)")
     }
 
     @discardableResult private func open(_ name: String) -> TerminalSession.ID {
@@ -219,6 +223,26 @@ import Testing
         #expect(tab.agentState == nil)
         #expect(tab.agentName == nil)
         #expect(tab.agentTopic == nil)
+        #expect(sessions.agentTabs.isEmpty)
+    }
+
+    @Test func antigravityTabShowsFolderNameAndJoinsAgentsList() throws {
+        let start = ContinuousClock.now
+        sessions.openLocal(URL(filePath: "/tmp"))
+        let tab = try #require(sessions.sessions.first), host = try #require(hosts.all.first)
+        host.runningProgram = "agy"
+        host.workingDirectory = "/Users/someone/code/xpnd"
+        #expect(follow(host, seconds: 0..<4, working: true, from: start).isEmpty)
+        #expect(tab.agentState == .working)
+        #expect(tab.agentName == "agy")
+        // Shows the directory name instead of "agy".
+        #expect(tab.title == "xpnd")
+        #expect(sessions.agentTabs.map(\.id) == [tab.id])
+        // When agy exits, it goes back to an ordinary shell tab.
+        host.runningProgram = nil
+        #expect(follow(host, seconds: 4..<5, working: false, from: start).isEmpty)
+        #expect(tab.agentState == nil)
+        #expect(tab.agentName == nil)
         #expect(sessions.agentTabs.isEmpty)
     }
 
@@ -846,11 +870,48 @@ import Testing
     }
 
     /// A fake `~/.claude` with one session for `folder`.
-    private func claudeRoot(folder: String) throws -> URL {
+    private func claudeRoot(folder: String, modified: Date = .now) throws -> URL {
         let root = FileManager.default.temporaryDirectory.appending(path: "claude-\(UUID().uuidString)")
         let projects = ClaudeSessions.projectFolder(for: folder, root: root)
         try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
-        try Data(#"{"type":"user"}"#.utf8).write(to: projects.appending(path: "\(UUID().uuidString.lowercased()).jsonl"))
+        let url = projects.appending(path: "\(UUID().uuidString.lowercased()).jsonl")
+        try Data(#"{"type":"user"}"#.utf8).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
+        return root
+    }
+
+    /// A fake `~/.gemini/antigravity-cli` with one session for `folder`.
+    private func antigravityRoot(folder: String, id: UUID = UUID(), title: String = "Agy task",
+                                 modified: String = "2027-01-01 14:00:00+00:00") throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appending(path: "agy-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        var db: OpaquePointer?
+        #expect(sqlite3_open(root.appending(path: "conversation_summaries.db").path, &db) == SQLITE_OK)
+        defer { if let db { sqlite3_close(db) } }
+        let create = """
+            CREATE TABLE conversation_summaries (
+                conversation_id text PRIMARY KEY, title text NOT NULL DEFAULT "",
+                step_count integer NOT NULL DEFAULT 0, last_modified_time datetime NOT NULL,
+                workspace_uris text NOT NULL, non_top_level numeric NOT NULL DEFAULT false
+            );
+            """
+        #expect(sqlite3_exec(db, create, nil, nil, nil) == SQLITE_OK)
+        let uri = URL(filePath: folder).absoluteString
+        let urisJSON = String(decoding: try JSONSerialization.data(withJSONObject: [uri]), as: UTF8.self)
+        let sql = "INSERT INTO conversation_summaries VALUES (?, ?, 3, ?, ?, 0);"
+        var stmt: OpaquePointer?
+        #expect(sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK)
+        defer { sqlite3_finalize(stmt) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        let name = id.uuidString.lowercased()
+        sqlite3_bind_text(stmt, 1, name, -1, transient)
+        sqlite3_bind_text(stmt, 2, title, -1, transient)
+        sqlite3_bind_text(stmt, 3, modified, -1, transient)
+        sqlite3_bind_text(stmt, 4, urisJSON, -1, transient)
+        #expect(sqlite3_step(stmt) == SQLITE_DONE)
+        let conversations = root.appending(path: "conversations", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: conversations, withIntermediateDirectories: true)
+        try Data("db".utf8).write(to: conversations.appending(path: "\(name).db"))
         return root
     }
 
@@ -975,5 +1036,64 @@ import Testing
         sessions.trashPastSession(id, in: session)
         await session.pastSessionsLoad?.value
         #expect(trashed.count == 1 && session.pastSessions.isEmpty)
+    }
+
+    @Test func antigravityAndClaudePastSessionsMergeResumeAndTrash() async throws {
+        let agyID = UUID()
+        let emptyClaude = FileManager.default.temporaryDirectory.appending(path: "empty-claude-\(UUID().uuidString)")
+        sessions.claudeRoot = try claudeRoot(folder: "/b", modified: Date(timeIntervalSince1970: 1_700_000_000))
+        sessions.antigravityRoot = try antigravityRoot(folder: "/b", id: agyID, title: "Agy session",
+                                                       modified: "2027-01-01 14:00:00+00:00")
+        let openAgy = OSAllocatedUnfairLock(initialState: Set<UUID>())
+        sessions.isAntigravityOpen = { _, id in openAgy.withLock { $0.contains(id) } }
+        var trashed: [URL] = []
+        sessions.trashItem = { trashed.append($0); try FileManager.default.removeItem(at: $0) }
+
+        sessions.openLocal(URL(filePath: "/a"))
+        let session = try #require(sessions.selectedSession)
+        hosts.all[0].workingDirectory = "/a"
+        hosts.all[0].takesLines = true
+        sessions.followPastSessions(mode: .automatic)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.isEmpty)
+
+        // cd into /b loads both agents, newest first (Antigravity is newer here).
+        hosts.all[0].workingDirectory = "/b"
+        sessions.followPastSessions(mode: .automatic)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.count == 2 && session.pastSessionsShown)
+        #expect(PastSessionsPanel.agents(in: session.pastSessions) == [.agy, .claude])
+
+        // Resuming Antigravity types agy commands without installing a socket.
+        #expect(sessions.resume(agyID, agent: .agy, in: session))
+        #expect(sessions.resume(nil, agent: .agy, in: session))
+        #expect(hosts.all[0].lines == ["agy --resume \(agyID.uuidString.lowercased())", "agy --continue"])
+        #expect(hosts.all[0].installedSockets == [false, false])
+
+        // If the Antigravity session opens meanwhile, resuming it is refused and Claude's still works.
+        openAgy.withLock { $0 = [agyID] }
+        #expect(!sessions.resume(agyID, agent: .agy, in: session))
+        #expect(!sessions.resume(nil, agent: .agy, in: session))
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.first(where: { $0.id == agyID })?.isOpen == true)
+        #expect(sessions.resume(nil, agent: .claude, in: session))
+        #expect(hosts.all[0].lines.last == "claude --continue")
+
+        // Trashing only Antigravity clears it while leaving Claude's session intact.
+        openAgy.withLock { $0 = [] }
+        sessions.showPastSessions(true, in: session)
+        await session.pastSessionsLoad?.value
+        sessions.trashAllPastSessions(for: .agy, in: session)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.map(\.agent) == [.claude])
+        #expect(trashed.contains { $0.lastPathComponent == "\(agyID.uuidString.lowercased()).db" })
+
+        // With no Claude root, a folder with only Antigravity sessions still shows them.
+        sessions.claudeRoot = emptyClaude
+        sessions.antigravityRoot = try antigravityRoot(folder: "/c")
+        hosts.all[0].workingDirectory = "/c"
+        sessions.followPastSessions(mode: .automatic)
+        await session.pastSessionsLoad?.value
+        #expect(session.pastSessions.map(\.agent) == [.agy])
     }
 }

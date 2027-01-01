@@ -16,8 +16,9 @@ struct AgentsSettingsView: View {
                 }
             } footer: {
                 Text("""
-                    A tab running an agent (Claude Code, Codex and others, here or on a server) shows what it's doing, \
-                    and the sidebar lists them all. For anything xpnd doesn't recognise, choose Watch This Tab from the tab's menu.
+                    A tab running an agent (Claude Code, Antigravity, Codex, and others, here or on a server) shows \
+                    what it's doing, and the sidebar lists them all. For anything xpnd doesn't recognise, choose Watch \
+                    This Tab from the tab's menu.
                     """)
                     .font(.callout).foregroundStyle(.secondary)
             }
@@ -32,11 +33,10 @@ struct AgentsSettingsView: View {
                 Text("Past sessions")
             } footer: {
                 Text("""
-                    When a terminal tab goes into a folder where you've used Claude Code, xpnd offers that folder's \
-                    sessions in a panel at the right: pick one to type claude --resume in the tab, or Continue latest for \
-                    claude --continue. The tab bar's button shows how many there are. On mouse-over, point at the \
-                    terminal's right edge to see them. The trash moves a session to the Trash; one that's open now \
-                    can't be moved.
+                    When a terminal tab goes into a folder where you've used Claude Code or Antigravity, xpnd offers \
+                    that folder's sessions in a panel at the right: pick one to resume it in the tab, or Continue \
+                    latest. The tab bar's button shows how many there are. On mouse-over, point at the terminal's \
+                    right edge to see them. The trash moves a session to the Trash; one that's open now can't be moved.
                     """)
                     .font(.callout).foregroundStyle(.secondary)
             }

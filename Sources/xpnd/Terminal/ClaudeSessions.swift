@@ -1,14 +1,55 @@
 import Darwin
 import Foundation
 
-/// One of a folder's past Claude Code sessions, as the past-sessions panel lists it.
+/// An agent whose past sessions xpnd lists in the past-sessions panel.
+enum PastSessionAgent: String, CaseIterable, Hashable, Sendable {
+    case claude
+    case agy
+
+    /// Program name as `AgentWatch` and `AgentIcon` know it.
+    var program: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .agy: "Antigravity"
+        }
+    }
+
+    var continueCommand: String { command(resuming: nil) }
+
+    var resumeVerb: String {
+        switch self {
+        case .claude: "claude --resume"
+        case .agy: "agy --resume"
+        }
+    }
+
+    func command(resuming id: UUID?) -> String {
+        switch self {
+        case .claude: ClaudeSessions.command(resuming: id)
+        case .agy: AntigravitySessions.command(resuming: id)
+        }
+    }
+}
+
+/// One of a folder's past agent sessions, as the past-sessions panel lists it.
 struct PastSession: Identifiable, Equatable, Sendable {
+    let agent: PastSessionAgent
     let id: UUID
-    /// Claude Code's own title for it; nil shows "Untitled session".
+    /// The agent's own title for it; nil shows "Untitled session".
     let title: String?
     let modified: Date
-    /// Running now, here or elsewhere: no resume and no trash, so its file never moves while Claude writes it.
+    /// Running now, here or elsewhere: no resume and no trash, so its files never move while the agent writes them.
     let isOpen: Bool
+
+    init(agent: PastSessionAgent = .claude, id: UUID, title: String?, modified: Date, isOpen: Bool) {
+        self.agent = agent
+        self.id = id
+        self.title = title
+        self.modified = modified
+        self.isOpen = isOpen
+    }
 }
 
 /// Claude Code's saved sessions for a folder (read from its private format, checked against 2.1.345):
